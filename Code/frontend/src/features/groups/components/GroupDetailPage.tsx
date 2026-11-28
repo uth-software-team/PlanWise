@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft, Crown, LogOut, RefreshCw, UserMinus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { GroupAssignmentsPanel } from '@/features/assignments/components/GroupAssignmentsPanel'
 import { useCurrentUser } from '@/features/auth/session'
 
 import { isLeaderOf, type GroupMember } from '../api/groupsApi'
@@ -240,6 +241,10 @@ function GroupDetailView() {
           </div>
         )}
       </div>
+
+      {isLeader && myId !== undefined && group.id !== undefined && (
+        <GroupAssignmentsPanel groupId={group.id} members={members} myUserId={myId} />
+      )}
 
       {action && (
         <ConfirmDialog
