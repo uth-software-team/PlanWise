@@ -6,6 +6,8 @@ const PUBLIC_ONLY_PATHS: ReadonlySet<string> = new Set([
   '/register',
   '/forgot-password',
   '/reset-password',
+  '/register/check-email',
+  '/verify-email',
 ])
 
 /**

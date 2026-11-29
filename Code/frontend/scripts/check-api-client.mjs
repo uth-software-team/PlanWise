@@ -12,6 +12,8 @@
 //     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
 //         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
 //     T18 forgot / reset password (FE-AU-04): exact requests without a token, invalid-link detection, field errors.
+//     T19 email verification (AU-05): register 202 → void, verify / resend requests, 403 EMAIL_NOT_VERIFIED and 429
+//         messages, token read from the URL fragment, new public-only pages refused as redirect targets.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -80,6 +82,7 @@ async function load(server) {
   )
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
+  const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
   return {
     api,
     auth,
@@ -95,6 +98,7 @@ async function load(server) {
     assignmentsApi,
     authApi,
     authErrors,
+    verifyLink,
   }
 }
 
@@ -430,6 +434,8 @@ async function unitChecks() {
           ['/register?redirect=/x', '/tasks'],
           ['/forgot-password', '/tasks'],
           ['/reset-password?token=abc', '/tasks'],
+          ['/register/check-email', '/tasks'],
+          ['/verify-email#token=abc', '/tasks'],
         ]
         for (const [input, expected] of cases) {
           expectEqual(
@@ -1900,7 +1906,7 @@ async function unitChecks() {
         const invalid = await caught(
           authApi.resetPassword({ token: 't', newPassword: 'newpass123' }),
         )
-        expectEqual(authErrors.isInvalidResetLink(invalid), true, 'token error')
+        expectEqual(authErrors.isInvalidTokenLink(invalid), true, 'token error')
 
         useFakeFetch(() =>
           json(400, {
@@ -1911,7 +1917,7 @@ async function unitChecks() {
           }),
         )
         const weak = await caught(authApi.resetPassword({ token: 't', newPassword: 'x' }))
-        expectEqual(authErrors.isInvalidResetLink(weak), false, 'password error')
+        expectEqual(authErrors.isInvalidTokenLink(weak), false, 'password error')
         expectEqual(
           authErrors.fieldErrorsOf(weak).newPassword,
           'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
@@ -1922,14 +1928,136 @@ async function unitChecks() {
         const server500 = await caught(
           authApi.resetPassword({ token: 't', newPassword: 'newpass123' }),
         )
-        expectEqual(authErrors.isInvalidResetLink(server500), false, '500')
+        expectEqual(authErrors.isInvalidTokenLink(server500), false, '500')
         expectEqual(
-          authErrors.isInvalidResetLink(new TypeError('Failed to fetch')),
+          authErrors.isInvalidTokenLink(new TypeError('Failed to fetch')),
           false,
           'network',
         )
       },
     )
+
+    await check('T19a', 'register: POST /auth/register, no token, 202 → void', async () => {
+      reset()
+      const { authApi } = await load(server)
+      useFakeFetch(() =>
+        json(202, { success: true, message: 'If the email can be used…', data: null }),
+      )
+      const body = {
+        email: 'a@x.test',
+        password: 'secret123',
+        fullName: 'A',
+        timezone: 'Asia/Ho_Chi_Minh',
+      }
+      const result = await authApi.register(body)
+      expectEqual(calls.length, 1, 'requests')
+      expectEqual(calls[0].url, '/api/v1/auth/register', 'URL')
+      expectEqual(calls[0].method, 'POST', 'method')
+      expectEqual(calls[0].auth, null, 'Authorization')
+      expectEqual(calls[0].body, JSON.stringify(body), 'body')
+      expectEqual(result ?? null, null, 'result')
+    })
+
+    await check(
+      'T19b',
+      'verifyEmail and resendVerification send exact requests without a token',
+      async () => {
+        reset()
+        const { authApi } = await load(server)
+        useFakeFetch(() => noContent())
+        await authApi.verifyEmail({ token: 'verify-abc' })
+        expectEqual(calls[0].url, '/api/v1/auth/email/verify', 'verify URL')
+        expectEqual(calls[0].method, 'POST', 'verify method')
+        expectEqual(calls[0].auth, null, 'verify Authorization')
+        expectEqual(calls[0].body, JSON.stringify({ token: 'verify-abc' }), 'verify body')
+
+        useFakeFetch(() => json(202, { success: true, message: 'If…', data: null }))
+        const result = await authApi.resendVerification({ email: 'a@x.test' })
+        expectEqual(calls[0].url, '/api/v1/auth/email/verification/resend', 'resend URL')
+        expectEqual(calls[0].method, 'POST', 'resend method')
+        expectEqual(calls[0].auth, null, 'resend Authorization')
+        expectEqual(calls[0].body, JSON.stringify({ email: 'a@x.test' }), 'resend body')
+        expectEqual(result ?? null, null, 'resend result')
+      },
+    )
+
+    await check(
+      'T19c',
+      'verify 400 {token} is an invalid link; 403 / 429 get their own messages',
+      async () => {
+        reset()
+        const { authApi, authErrors } = await load(server)
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Verification link is invalid or expired. Please request a new one',
+            data: { token: 'invalid or expired' },
+          }),
+        )
+        const invalid = await caught(authApi.verifyEmail({ token: 't' }))
+        expectEqual(authErrors.isInvalidTokenLink(invalid), true, 'token error')
+        expectEqual(authErrors.isEmailNotVerified(invalid), false, '400 is not unverified')
+
+        useFakeFetch(() =>
+          json(403, {
+            success: false,
+            code: 'EMAIL_NOT_VERIFIED',
+            message: 'Please confirm…',
+            data: null,
+          }),
+        )
+        const unverified = await caught(authApi.login({ email: 'a@x.test', password: 'secret123' }))
+        expectEqual(authErrors.isEmailNotVerified(unverified), true, '403 EMAIL_NOT_VERIFIED')
+        expectEqual(
+          authErrors.formErrorOf(unverified),
+          'Email của bạn chưa được xác nhận. Hãy mở liên kết trong email xác nhận, hoặc gửi lại email.',
+          '403 message',
+        )
+
+        useFakeFetch(() =>
+          json(403, { success: false, code: 'FORBIDDEN', message: 'x', data: null }),
+        )
+        const forbidden = await caught(authApi.login({ email: 'a@x.test', password: 'secret123' }))
+        expectEqual(authErrors.isEmailNotVerified(forbidden), false, 'other 403')
+
+        useFakeFetch(() =>
+          json(429, { success: false, code: 'TOO_MANY_REQUESTS', message: 'Too many', data: null }),
+        )
+        const limited = await caught(authApi.resendVerification({ email: 'a@x.test' }))
+        expectEqual(
+          authErrors.formErrorOf(limited),
+          'Bạn đã thử quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.',
+          '429 message',
+        )
+        expectEqual(
+          authErrors.isEmailNotVerified(new TypeError('Failed to fetch')),
+          false,
+          'network',
+        )
+      },
+    )
+
+    await check('T19d', 'tokenFromHash reads only #token= from the fragment', async () => {
+      reset()
+      const { verifyLink } = await load(server)
+      const cases = [
+        ['#token=abc_DEF-123', 'abc_DEF-123'],
+        ['token=abc', 'abc'],
+        ['#token=%20abc%20', 'abc'],
+        ['#other=1&token=xyz', 'xyz'],
+        ['#token=', ''],
+        ['#tok=abc', ''],
+        ['', ''],
+      ]
+      for (const [input, expected] of cases) {
+        expectEqual(
+          verifyLink.tokenFromHash(input),
+          expected,
+          `tokenFromHash(${JSON.stringify(input)})`,
+        )
+      }
+    })
   } finally {
     await server.close()
   }

@@ -5,36 +5,36 @@ import { Link, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { login } from '@/features/auth/api/authApi'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
-import { fieldErrorsOf, formErrorOf } from '@/features/auth/errors'
+import { ResendVerification } from '@/features/auth/components/ResendVerification'
+import { fieldErrorsOf, formErrorOf, isEmailNotVerified } from '@/features/auth/errors'
 import { setCurrentUser } from '@/features/auth/session'
 import { setToken } from '@/lib/auth-token'
 
-/**
- * Set by RegisterPage when the account was created but signing in right after failed, and by ResetPasswordPage
- * after a successful password reset.
- */
-export type LoginLocationState = { registered?: boolean; email?: string; passwordReset?: boolean }
+/** Set by ResetPasswordPage after a successful reset and by VerifyEmailPage after the address is confirmed. */
+export type LoginLocationState = { passwordReset?: boolean; emailVerified?: boolean }
 
 function readState(state: unknown): LoginLocationState {
   if (state === null || typeof state !== 'object') return {}
-  const { registered, email, passwordReset } = state as Record<string, unknown>
-  return {
-    registered: registered === true,
-    email: typeof email === 'string' ? email : undefined,
-    passwordReset: passwordReset === true,
-  }
+  const { passwordReset, emailVerified } = state as Record<string, unknown>
+  return { passwordReset: passwordReset === true, emailVerified: emailVerified === true }
 }
 
-/** /login. Stores the token only; PublicOnlyRoute then sends the user to the safe `?redirect=` target. */
+/**
+ * /login. Stores the token only; PublicOnlyRoute then sends the user to the safe `?redirect=` target.
+ * 403 EMAIL_NOT_VERIFIED (right password, address not confirmed) offers to resend the confirmation link to the
+ * address that was typed.
+ */
 export function LoginPage() {
   const location = useLocation()
-  const { registered, email: registeredEmail, passwordReset } = readState(location.state)
+  const { passwordReset, emailVerified } = readState(location.state)
 
-  const [email, setEmail] = useState(registeredEmail ?? '')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  /** The address the last 403 EMAIL_NOT_VERIFIED was for; null hides the resend button. */
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -43,6 +43,7 @@ export function LoginPage() {
     if (!password) errors.password = 'Vui lòng nhập mật khẩu.'
     setFieldErrors(errors)
     setFormError(null)
+    setUnverifiedEmail(null)
     if (Object.keys(errors).length > 0) return
 
     setSubmitting(true)
@@ -57,6 +58,7 @@ export function LoginPage() {
     } catch (error) {
       setFieldErrors(fieldErrorsOf(error))
       setFormError(formErrorOf(error))
+      if (isEmailNotVerified(error)) setUnverifiedEmail(email.trim())
     } finally {
       setSubmitting(false)
     }
@@ -72,12 +74,12 @@ export function LoginPage() {
       </h1>
       <p className="mt-2 text-muted-foreground">Đăng nhập để tiếp tục với kế hoạch của bạn.</p>
 
-      {registered && (
+      {emailVerified && (
         <p
           role="status"
           className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground"
         >
-          Tài khoản đã được tạo. Vui lòng đăng nhập để tiếp tục.
+          Email đã được xác nhận. Vui lòng đăng nhập để tiếp tục.
         </p>
       )}
       {passwordReset && (
@@ -121,6 +123,7 @@ export function LoginPage() {
           </Link>
         </p>
         <FormAlert message={formError} />
+        {unverifiedEmail && <ResendVerification key={unverifiedEmail} email={unverifiedEmail} />}
         <Button type="submit" className="h-11 w-full" disabled={submitting}>
           {submitting ? 'Đang đăng nhập…' : 'Đăng nhập'}
           {!submitting && <ArrowRight aria-hidden="true" />}

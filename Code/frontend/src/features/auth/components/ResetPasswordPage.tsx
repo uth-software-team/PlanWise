@@ -9,7 +9,7 @@ import type { LoginLocationState } from '@/features/auth/components/LoginPage'
 import {
   fieldErrorsOf,
   formErrorOf,
-  isInvalidResetLink,
+  isInvalidTokenLink,
   passwordProblem,
 } from '@/features/auth/errors'
 
@@ -51,7 +51,7 @@ export function ResetPasswordPage() {
       const state: LoginLocationState = { passwordReset: true }
       navigate('/login', { replace: true, state })
     } catch (error) {
-      if (isInvalidResetLink(error)) {
+      if (isInvalidTokenLink(error)) {
         setLinkInvalid(true)
       } else {
         setFieldErrors(fieldErrorsOf(error))

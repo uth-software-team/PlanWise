@@ -5,11 +5,13 @@ import { AppLayout } from '@/app/layouts/AppLayout'
 import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { APP_PAGES, DEFAULT_APP_PATH } from '@/app/nav'
 import { AiAssistantPage } from '@/features/ai/components/AiAssistantPage'
+import { CheckEmailPage } from '@/features/auth/components/CheckEmailPage'
 import { ForgotPasswordPage } from '@/features/auth/components/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/components/LoginPage'
 import { RegisterPage } from '@/features/auth/components/RegisterPage'
 import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage'
 import { SettingsPage } from '@/features/auth/components/SettingsPage'
+import { VerifyEmailPage } from '@/features/auth/components/VerifyEmailPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
 import { GroupsPage } from '@/features/groups/components/GroupsPage'
 import { SchedulePage } from '@/features/schedule/components/SchedulePage'
@@ -41,6 +43,9 @@ export const router = createBrowserRouter([
           // UC-05 / BR-14. Signed-in users are sent on like /login (PublicOnlyRoute, TV1 2026-11-30).
           { path: '/forgot-password', element: <ForgotPasswordPage /> },
           { path: '/reset-password', element: <ResetPasswordPage /> },
+          // Email verification (TV1 2026-11-30): register → check-email; the emailed link opens /verify-email#token=.
+          { path: '/register/check-email', element: <CheckEmailPage /> },
+          { path: '/verify-email', element: <VerifyEmailPage /> },
         ],
       },
     ],
