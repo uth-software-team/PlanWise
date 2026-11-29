@@ -10,12 +10,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * JSON schema sent to Gemini as {@code generationConfig.responseJsonSchema} for task parsing. Mirrors five
- * optional fields of {@link group16.webapp.modules.ai.dto.TaskDraftResponse} (no {@code required});
- * {@code estimatedDurationGuessed} is added here together with the prompt and validator in AI-02. Two
+ * JSON schema sent to Gemini as {@code generationConfig.responseJsonSchema} for task parsing. Mirrors the six
+ * optional fields of {@link group16.webapp.modules.ai.dto.TaskDraftResponse} (no {@code required}). Two
  * constraints exist only in this provider schema: {@code minimum: 1} (V4 {@code ck_tasks_estimated_duration_positive})
- * and {@code additionalProperties: false}. The provider may ignore schema keywords, so AI-02 still validates
- * every field.
+ * and {@code additionalProperties: false}. The provider may ignore schema keywords, so
+ * {@link group16.webapp.modules.ai.service.TaskDraftValidator} still validates every field.
  */
 public final class TaskDraftJsonSchema {
 
@@ -31,6 +30,7 @@ public final class TaskDraftJsonSchema {
         properties.put("priority", Map.of("type", "string", "enum", names(TaskPriority.values())));
         properties.put("category", Map.of("type", "string", "enum", names(TaskCategory.values())));
         properties.put("estimatedDurationMinutes", Map.of("type", "integer", "minimum", 1));
+        properties.put("estimatedDurationGuessed", Map.of("type", "boolean"));
 
         Map<String, Object> schema = new LinkedHashMap<>();
         schema.put("type", "object");

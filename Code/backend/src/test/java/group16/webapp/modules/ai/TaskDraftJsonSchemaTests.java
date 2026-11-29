@@ -8,15 +8,15 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * AI-01 K1: the provider schema has five TaskDraftResponse fields plus the two agreed constraints. The sixth field,
- * estimatedDurationGuessed, joins the provider schema in AI-02 (with prompt and validator), not in the contract PR.
+ * AI-01 K1 / AI-02: the provider schema has the six optional TaskDraftResponse fields (no source, no required) plus
+ * the two agreed constraints.
  */
 class TaskDraftJsonSchemaTests {
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	@Test
-	void k1SchemaIsTheFiveOptionalDraftFieldsWithMinimumAndNoExtraProperties() {
+	void k1SchemaIsTheSixOptionalDraftFieldsWithMinimumAndNoExtraProperties() {
 		String expected = """
 				{
 				  "type": "object",
@@ -25,7 +25,8 @@ class TaskDraftJsonSchemaTests {
 				    "deadline": { "type": "string", "format": "date-time" },
 				    "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
 				    "category": { "type": "string", "enum": ["STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER"] },
-				    "estimatedDurationMinutes": { "type": "integer", "minimum": 1 }
+				    "estimatedDurationMinutes": { "type": "integer", "minimum": 1 },
+				    "estimatedDurationGuessed": { "type": "boolean" }
 				  },
 				  "additionalProperties": false
 				}
