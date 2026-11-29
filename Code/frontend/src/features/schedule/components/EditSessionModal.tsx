@@ -72,16 +72,16 @@ export function EditSessionModal({
       description={`Task #${session.taskId} • Session #${session.sessionId}`}
     >
       <div className="space-y-4">
-        <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
-          <span className="text-xs font-medium text-slate-500">Current Status</span>
+        <div className="flex items-center justify-between rounded-lg bg-muted px-3 py-2">
+          <span className="text-xs font-medium text-muted-foreground">Current Status</span>
           <Badge variant={isProposed ? 'proposed' : 'confirmed'}>
             {isProposed ? 'PROPOSED (Suggestion)' : `${session.status} (Protected)`}
           </Badge>
         </div>
 
         {(localError || errorMessage) && (
-          <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          <div className="flex items-start gap-2 rounded-lg border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div>{localError ?? errorMessage}</div>
           </div>
         )}
@@ -90,7 +90,7 @@ export function EditSessionModal({
           <form onSubmit={handleSave} className="space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Start Time
                 </label>
                 <input
@@ -98,11 +98,11 @@ export function EditSessionModal({
                   required
                   value={startLocal}
                   onChange={(e) => setStartLocal(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   End Time
                 </label>
                 <input
@@ -110,7 +110,7 @@ export function EditSessionModal({
                   required
                   value={endLocal}
                   onChange={(e) => setEndLocal(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
                 />
               </div>
             </div>
@@ -139,8 +139,8 @@ export function EditSessionModal({
           </form>
         ) : (
           <div className="space-y-4">
-            <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50/80 p-3 text-sm text-emerald-900">
-              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="flex items-start gap-2.5 rounded-lg border border-success-border bg-success-soft p-3 text-sm text-success-soft-foreground">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-success" />
               <div>
                 Confirmed sessions are protected on your calendar (
                 {formatTimeRange(session.startAt, session.endAt)}). Generate a new proposal if you
