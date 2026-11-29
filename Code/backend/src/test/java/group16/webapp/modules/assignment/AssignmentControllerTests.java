@@ -512,6 +512,10 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/decline", "{\"reason\":\"No\"}")
 				.andExpect(status().isForbidden());
+		// Shared guard (D18): membership is checked before the assignment status, so 403 even though PENDING.
+		callAs(memberC, HttpMethod.PATCH, "/v1/assignments/" + pending + "/task-status",
+				"{\"status\":\"IN_PROGRESS\",\"version\":0}")
+				.andExpect(status().isForbidden());
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
 				.isEqualTo("PENDING");
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, accepted))
@@ -548,7 +552,12 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data[*].id").value(contains((int) inOther)));
-		assertThat(taskIdOf(inFirst)).isNotEqualTo(taskIdOf(inOther));
+		// Read-time filter: the left group's row is untouched and its LEADER still sees it.
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, inFirst))
+				.isEqualTo("ACCEPTED");
+		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[*].id").value(contains((int) inFirst)));
 	}
 
 	// ---------- AssignmentApi (HC-08, used by schedule generate/confirm) ----------
