@@ -25,7 +25,7 @@
 | AU-01 | `User` entity/repo + `UserApi` | TV1 | P0 | 2 | F-02 | `modules/auth` | `feature/auth-register-login` | Map đúng V1; email trim + lowercase | repository (H2) | 11-20 |
 | AU-02 | Register/login/logout + `JwtService` + expiry 24h | TV1 | P0 | 5 | AU-01 | `modules/auth`, `application.properties`, `.env.example` | (cùng AU-01) | Register 201; trùng email 409 `EMAIL_ALREADY_EXISTS`; sai mật khẩu 401 `INVALID_CREDENTIALS`; token có `sub`, `email`, `exp` = 24h; logout 204; default `JWT_EXPIRATION_MINUTES=1440` | WebMvc + service | 11-21 |
 | AU-03 | `GET/PUT /v1/users/me` | TV1 | P0 | 2 | AU-02 | `modules/auth` | `feature/auth-profile` | Timezone IANA hợp lệ; `planningStart < planningEnd` | validation | 11-21 |
-| AU-04 | Forgot/reset password (log link) | TV1 | P1 | 4 | gate 11-30 | `modules/auth` | `feature/auth-password-reset` | BR-14: token có hạn, dùng 1 lần, phản hồi giống nhau cho email lạ | tests | sau 11-30 / CUT |
+| AU-04 | Forgot/reset password (log link) | TV1 | P1 | 4 | gate 11-30 | `modules/auth` | `feature/auth-password-reset` | BR-14: token có hạn, dùng 1 lần, phản hồi giống nhau cho email lạ | tests | BE làm 11-29 (TV1 duyệt trước gate); FE chưa làm |
 
 ## Tasks, Availability, Calendar (TV3)
 

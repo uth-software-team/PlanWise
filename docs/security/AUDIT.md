@@ -20,7 +20,7 @@ Persistent audit state. Follow CHECKLIST.md. Update after each completed module.
 |---|---|---|
 | 1 Auth bypass / token lifecycle | REVIEWED | SecurityConfig.java:50-90 (public list, anyRequest authenticated, HS256 decoder); JwtService.java:35-48 |
 | 1 Password hashing | REVIEWED | BCrypt (SecurityConfig.java:99), 72-byte cap, timing equalizer AuthServiceImpl.java:41,71-75 |
-| 1 Password recovery | N/A | `/v1/auth/password/**` permitted but no controller yet (BR-14 not implemented) |
+| 1 Password recovery | PENDING | BR-14 implemented on `feature/auth-password-reset` (AU-04, not merged): SHA-256 hash only, 30 min TTL, single use with row lock, same 202 body for any email. To review: raw token logged (D3), JWTs not revoked after reset, no rate limit (SA-01) |
 | 1 RBAC / IDOR / privilege escalation | REVIEWED | Group: membership/leader checks + group row lock GroupServiceImpl.java:83-149,186-230. Schedule: every query scoped by `userId` (ScheduleService.java:183,207,214,263,289,313) |
 | 1 Rate limiting | REVIEWED | None found (grep rate/limit/bucket/lockout: 0 hits) → SA-01 |
 | 2 Injection | REVIEWED | Only derived queries + 2 parameterized JPQL (TeamGroupRepository.java:19, ScheduleProposalRepository.java:25); no native SQL |
