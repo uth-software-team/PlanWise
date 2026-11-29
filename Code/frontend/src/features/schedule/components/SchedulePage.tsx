@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, KeyRound, RefreshCw, Sparkles, AlertCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, Sparkles, AlertCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { getAuthToken } from '@/lib/apiClient'
 import {
   INITIAL_SCHEDULE_STATE,
   createScheduleController,
@@ -14,10 +13,6 @@ import { CalendarGrid } from './CalendarGrid'
 import { EditSessionModal } from './EditSessionModal'
 import { GenerateScheduleModal } from './GenerateScheduleModal'
 import { ProposalReviewBar } from './ProposalReviewBar'
-
-// Dev-only (SA-11): a production build must never ask users to paste a token. Vite replaces
-// `import.meta.env.DEV` with `false` in `vite build`, so the bar is dropped from the bundle.
-const TOKEN_BAR_ENABLED = import.meta.env.DEV
 
 function getVisibleRange(anchor: Date, mode: 'week' | 'day'): { start: Date; end: Date } {
   const start = new Date(anchor)
@@ -44,18 +39,13 @@ export function SchedulePage() {
   const [isGenerateOpen, setIsGenerateOpen] = useState<boolean>(false)
   const [selectedSession, setSelectedSession] = useState<ProposedSession | null>(null)
 
-  // Quick JWT token bar for standalone local testing
-  const [tokenInput, setTokenInput] = useState<string>(() => getAuthToken())
-  const [showTokenBar, setShowTokenBar] = useState<boolean>(() => !getAuthToken())
-
   const controller = useMemo(
     () =>
       createScheduleController(setSchedule, {
         // Another account (this tab or another one): close everything that belonged to the previous one.
-        onAccountChange(token) {
+        onAccountChange() {
           setSelectedSession(null)
           setIsGenerateOpen(false)
-          setTokenInput(token)
         },
       }),
     [],
@@ -119,11 +109,6 @@ export function SchedulePage() {
     if (await controller.deleteSession(sessionId, batchVersion)) setSelectedSession(null)
   }
 
-  function handleApplyToken() {
-    // A different token closes the previous account's modals via onAccountChange.
-    void controller.applyToken(tokenInput).done
-  }
-
   return (
     <div className="min-h-screen bg-slate-50">
       {/* Top Navbar */}
@@ -144,17 +129,6 @@ export function SchedulePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {TOKEN_BAR_ENABLED && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowTokenBar((v) => !v)}
-              >
-                <KeyRound className="h-4 w-4" />
-                JWT Token
-              </Button>
-            )}
             <Button
               type="button"
               variant="outline"
@@ -179,25 +153,6 @@ export function SchedulePage() {
             </Button>
           </div>
         </div>
-
-        {/* Optional JWT Token Bar for Standalone Testing (dev server only) */}
-        {TOKEN_BAR_ENABLED && showTokenBar && (
-          <div className="border-t border-slate-200 bg-slate-100/80 px-4 py-2.5 sm:px-6">
-            <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-600">Bearer Token:</span>
-              <input
-                type="password"
-                placeholder="Paste JWT token from /v1/auth/login..."
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                className="min-w-[260px] flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
-              />
-              <Button type="button" size="sm" onClick={handleApplyToken}>
-                Apply & Reload
-              </Button>
-            </div>
-          </div>
-        )}
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
