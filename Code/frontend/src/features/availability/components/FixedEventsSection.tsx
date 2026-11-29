@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -13,9 +13,11 @@ import {
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useCurrentUser } from '@/features/auth/session'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { fromZonedLocalInput, isValidTimeZone, toZonedLocalInput } from '@/lib/zoned-time'
 import {
   createFixedEvent,
   deleteFixedEvent,
@@ -32,6 +34,8 @@ import {
   type RecurrenceType,
 } from '../types'
 
+const DEFAULT_TIME_ZONE = 'Asia/Ho_Chi_Minh'
+
 function formatTimeDisplay(timeStr: string | null): string {
   return timeStr ? timeStr.slice(0, 5) : ''
 }
@@ -41,27 +45,12 @@ function normalizeTimePayload(timeInput: string): string {
   return trimmed.length === 5 ? `${trimmed}:00` : trimmed
 }
 
-function toLocalDateTimeInput(iso: string | null): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function fromLocalDateTimeInput(localValue: string): string | null {
-  const trimmed = localValue.trim()
-  if (!trimmed) return null
-  const parsed = new Date(trimmed)
-  if (Number.isNaN(parsed.getTime())) return null
-  return parsed.toISOString()
-}
-
-function formatInstantDisplay(iso: string | null): string {
+function formatInstantDisplay(iso: string | null, timeZone: string): string {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
   return date.toLocaleString('vi-VN', {
+    timeZone,
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -71,6 +60,11 @@ function formatInstantDisplay(iso: string | null): string {
 }
 
 export function FixedEventsSection() {
+  const currentUserState = useCurrentUser()
+  const rawTimeZone =
+    currentUserState.status === 'ready' ? (currentUserState.user.timezone ?? '') : ''
+  const profileTimeZone = isValidTimeZone(rawTimeZone) ? rawTimeZone : DEFAULT_TIME_ZONE
+
   const [events, setEvents] = useState<FixedEventResponse[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -99,6 +93,8 @@ export function FixedEventsSection() {
   const [deleteTarget, setDeleteTarget] = useState<FixedEventResponse | null>(null)
   const [isDeleting, setIsDeleting] = useState<boolean>(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
 
   const fetchEvents = useCallback(async () => {
     setIsLoading(true)
@@ -144,8 +140,8 @@ export function FixedEventsSection() {
     setDayOfWeek(event.dayOfWeek ?? 1)
     setStartTime(formatTimeDisplay(event.startTime) || '09:00')
     setEndTime(formatTimeDisplay(event.endTime) || '11:00')
-    setStartAtLocal(toLocalDateTimeInput(event.startAt))
-    setEndAtLocal(toLocalDateTimeInput(event.endAt))
+    setStartAtLocal(event.startAt ? toZonedLocalInput(event.startAt, profileTimeZone) : '')
+    setEndAtLocal(event.endAt ? toZonedLocalInput(event.endAt, profileTimeZone) : '')
     setEffectiveFrom(event.effectiveFrom ?? '')
     setEffectiveUntil(event.effectiveUntil ?? '')
     setFormErrors({})
@@ -169,10 +165,11 @@ export function FixedEventsSection() {
         errors.timeRange = 'Giờ kết thúc phải sau giờ bắt đầu.'
       }
     } else {
-      const startIso = fromLocalDateTimeInput(startAtLocal)
-      const endIso = fromLocalDateTimeInput(endAtLocal)
+      const startIso = fromZonedLocalInput(startAtLocal.trim(), profileTimeZone)
+      const endIso = fromZonedLocalInput(endAtLocal.trim(), profileTimeZone)
       if (!startIso || !endIso) {
-        errors.instantRange = 'Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc.'
+        errors.instantRange =
+          'Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc hợp lệ theo múi giờ hồ sơ.'
       } else if (new Date(startIso).getTime() >= new Date(endIso).getTime()) {
         errors.instantRange = 'Thời điểm kết thúc phải sau thời điểm bắt đầu.'
       }
@@ -214,8 +211,8 @@ export function FixedEventsSection() {
             dayOfWeek: null,
             startTime: null,
             endTime: null,
-            startAt: fromLocalDateTimeInput(startAtLocal),
-            endAt: fromLocalDateTimeInput(endAtLocal),
+            startAt: fromZonedLocalInput(startAtLocal.trim(), profileTimeZone),
+            endAt: fromZonedLocalInput(endAtLocal.trim(), profileTimeZone),
             effectiveFrom: effectiveFrom || null,
             effectiveUntil: effectiveUntil || null,
           }
@@ -269,10 +266,17 @@ export function FixedEventsSection() {
     <div className="rounded-xl border border-border bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Lịch cố định</h2>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold text-foreground focus:outline-none"
+          >
+            Lịch cố định
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Các lịch học, lịch họp cố định hàng tuần hoặc sự kiện cá nhân một lần. Hệ thống sẽ tránh
-            các khung giờ này khi tạo lịch.
+            Các lịch học, lịch họp cố định hàng tuần hoặc sự kiện cá nhân một lần (theo múi giờ{' '}
+            <span className="font-medium text-foreground">{profileTimeZone}</span>). Hệ thống sẽ
+            tránh các khung giờ này khi tạo lịch.
           </p>
         </div>
 
@@ -285,16 +289,16 @@ export function FixedEventsSection() {
       {sessionAffectedWarning && (
         <div
           role="status"
-          className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900"
+          className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-warning-border bg-warning-soft px-3.5 py-2.5 text-sm text-warning-soft-foreground"
         >
           <div className="flex items-start gap-2">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <span>{sessionAffectedWarning}</span>
           </div>
           <button
             type="button"
             onClick={() => setSessionAffectedWarning(null)}
-            className="text-xs font-medium text-amber-800 hover:underline"
+            className="text-xs font-medium underline-offset-4 hover:underline"
           >
             Đóng
           </button>
@@ -369,7 +373,8 @@ export function FixedEventsSection() {
                     ) : (
                       <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                         <Clock className="h-3.5 w-3.5 text-primary" />
-                        {formatInstantDisplay(event.startAt)} – {formatInstantDisplay(event.endAt)}
+                        {formatInstantDisplay(event.startAt, profileTimeZone)} –{' '}
+                        {formatInstantDisplay(event.endAt, profileTimeZone)} ({profileTimeZone})
                       </span>
                     )}
 
@@ -416,13 +421,14 @@ export function FixedEventsSection() {
       </div>
 
       {/* Create / Edit Modal */}
-      <Dialog
+      <GroupDialog
         open={modalOpen}
         onOpenChange={(open) => {
           if (!open && !isSubmitting) setModalOpen(false)
         }}
         title={editingEvent ? 'Chỉnh sửa lịch cố định' : 'Thêm lịch cố định'}
         description="Thiết lập sự kiện lặp hàng tuần (WEEKLY) hoặc một lần duy nhất (ONCE)."
+        focusFallback={() => headingRef.current}
       >
         <div className="max-h-[75vh] overflow-y-auto pr-1">
           <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-4" noValidate>
@@ -463,7 +469,7 @@ export function FixedEventsSection() {
                       setRecurrenceType(type)
                       setFormErrors({})
                     }}
-                    className={`flex h-10 items-center justify-center gap-2 rounded-md border text-sm font-medium transition-colors cursor-pointer ${
+                    className={`flex h-10 cursor-pointer items-center justify-center gap-2 rounded-md border text-sm font-medium transition-colors ${
                       recurrenceType === type
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-muted-foreground/60 bg-background text-foreground hover:bg-muted'
@@ -532,6 +538,11 @@ export function FixedEventsSection() {
               </div>
             ) : (
               <div className="space-y-4">
+                <div className="flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
+                  <span>Múi giờ hồ sơ áp dụng</span>
+                  <span className="font-semibold text-foreground">{profileTimeZone}</span>
+                </div>
+
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="fixed-event-start-at">
@@ -615,10 +626,10 @@ export function FixedEventsSection() {
             </div>
           </form>
         </div>
-      </Dialog>
+      </GroupDialog>
 
       {/* Delete Confirmation Dialog */}
-      <Dialog
+      <GroupDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open && !isDeleting) setDeleteTarget(null)
@@ -627,6 +638,7 @@ export function FixedEventsSection() {
         description={
           deleteTarget ? `Bạn có chắc muốn xóa sự kiện cố định "${deleteTarget.title}"?` : undefined
         }
+        focusFallback={() => headingRef.current}
       >
         <div className="space-y-4">
           {deleteError && (
@@ -649,6 +661,7 @@ export function FixedEventsSection() {
             <Button
               type="button"
               variant="destructive"
+              className="focus-visible:ring-ring"
               disabled={isDeleting}
               onClick={() => void handleConfirmDelete()}
             >
@@ -656,7 +669,7 @@ export function FixedEventsSection() {
             </Button>
           </div>
         </div>
-      </Dialog>
+      </GroupDialog>
     </div>
   )
 }

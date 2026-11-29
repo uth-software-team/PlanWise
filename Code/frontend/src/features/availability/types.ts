@@ -1,4 +1,10 @@
-export type RecurrenceType = 'ONCE' | 'WEEKLY'
+import type { components } from '@/api/schema'
+
+type Schemas = components['schemas']
+type SchemaRuleResponse = Schemas['AvailabilityRuleResponse']
+type SchemaFixedEventResponse = Schemas['FixedEventResponse']
+
+export type RecurrenceType = NonNullable<SchemaFixedEventResponse['recurrenceType']>
 
 export const DAY_OF_WEEK_OPTIONS: ReadonlyArray<{
   value: number
@@ -29,27 +35,24 @@ export const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
   ONCE: 'Một lần',
 }
 
-export interface AvailabilityRuleResponse {
-  id: number
-  dayOfWeek: number
-  startTime: string
-  endTime: string
-  active: boolean
-  createdAt: string
-}
+export type AvailabilityRuleResponse = Required<SchemaRuleResponse>
 
-export interface AvailabilityRuleRequest {
-  dayOfWeek: number
-  startTime: string
-  endTime: string
-  active?: boolean
-}
+export type AvailabilityRuleRequest = Schemas['AvailabilityRuleRequest']
 
-export interface FixedEventResponse {
-  id: number
-  title: string
+export type FixedEventResponse = Required<
+  Omit<
+    SchemaFixedEventResponse,
+    | 'note'
+    | 'dayOfWeek'
+    | 'startTime'
+    | 'endTime'
+    | 'startAt'
+    | 'endAt'
+    | 'effectiveFrom'
+    | 'effectiveUntil'
+  >
+> & {
   note: string | null
-  recurrenceType: RecurrenceType
   dayOfWeek: number | null
   startTime: string | null
   endTime: string | null
@@ -57,9 +60,6 @@ export interface FixedEventResponse {
   endAt: string | null
   effectiveFrom: string | null
   effectiveUntil: string | null
-  warnings: string[]
-  createdAt: string
-  updatedAt: string
 }
 
 export interface FixedEventRequest {

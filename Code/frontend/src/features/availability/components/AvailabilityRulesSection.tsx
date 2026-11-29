@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertCircle, Clock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { cn } from '@/lib/utils'
 import {
   createAvailabilityRule,
@@ -14,7 +14,12 @@ import {
   updateAvailabilityRule,
 } from '../api/availabilityApi'
 import { availabilityErrorMessageOf, availabilityFieldErrorsOf } from '../errors'
-import { DAY_OF_WEEK_OPTIONS, getDayOfWeekLabel, type AvailabilityRuleResponse } from '../types'
+import {
+  DAY_OF_WEEK_OPTIONS,
+  getDayOfWeekLabel,
+  getDayOfWeekShortLabel,
+  type AvailabilityRuleResponse,
+} from '../types'
 
 function formatTimeDisplay(timeStr: string): string {
   return timeStr ? timeStr.slice(0, 5) : ''
@@ -48,6 +53,8 @@ export function AvailabilityRulesSection() {
   const [deleteTarget, setDeleteTarget] = useState<AvailabilityRuleResponse | null>(null)
   const [isDeleting, setIsDeleting] = useState<boolean>(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
 
   const fetchRules = useCallback(async () => {
     setIsLoading(true)
@@ -121,6 +128,9 @@ export function AvailabilityRulesSection() {
     if (!validateForm()) return
 
     setIsSubmitting(true)
+    const createdList: AvailabilityRuleResponse[] = []
+    const createdDays = new Set<number>()
+
     try {
       const normalizedStart = normalizeTimePayload(startTime)
       const normalizedEnd = normalizeTimePayload(endTime)
@@ -138,7 +148,6 @@ export function AvailabilityRulesSection() {
             .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime)),
         )
       } else {
-        const createdList: AvailabilityRuleResponse[] = []
         for (const day of selectedDays) {
           const created = await createAvailabilityRule({
             dayOfWeek: day,
@@ -147,18 +156,30 @@ export function AvailabilityRulesSection() {
             active,
           })
           createdList.push(created)
+          createdDays.add(day)
         }
+      }
+      setModalOpen(false)
+    } catch (error) {
+      setFormErrors(availabilityFieldErrorsOf(error))
+      const baseMessage = availabilityErrorMessageOf(error)
+      if (createdList.length > 0) {
+        const savedLabels = createdList.map((r) => getDayOfWeekShortLabel(r.dayOfWeek)).join(', ')
+        setSelectedDays((prev) => prev.filter((d) => !createdDays.has(d)))
+        setFormSubmitError(
+          `Đã lưu quy tắc cho ${savedLabels}, nhưng gặp lỗi ở các ngày còn lại: ${baseMessage} Bạn có thể thử lưu lại các ngày đang chọn.`,
+        )
+      } else {
+        setFormSubmitError(baseMessage)
+      }
+    } finally {
+      if (createdList.length > 0) {
         setRules((prev) =>
           [...prev, ...createdList].sort(
             (a, b) => a.dayOfWeek - b.dayOfWeek || a.startTime.localeCompare(b.startTime),
           ),
         )
       }
-      setModalOpen(false)
-    } catch (error) {
-      setFormErrors(availabilityFieldErrorsOf(error))
-      setFormSubmitError(availabilityErrorMessageOf(error))
-    } finally {
       setIsSubmitting(false)
     }
   }
@@ -205,7 +226,11 @@ export function AvailabilityRulesSection() {
     <div className="rounded-xl border border-border bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-lg font-semibold text-foreground focus:outline-none"
+          >
             Quy tắc thời gian rảnh hàng tuần
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -338,7 +363,7 @@ export function AvailabilityRulesSection() {
       </div>
 
       {/* Create / Edit Modal */}
-      <Dialog
+      <GroupDialog
         open={modalOpen}
         onOpenChange={(open) => {
           if (!open && !isSubmitting) setModalOpen(false)
@@ -349,6 +374,7 @@ export function AvailabilityRulesSection() {
             ? 'Cập nhật ngày trong tuần và khung giờ rảnh theo múi giờ của bạn.'
             : 'Chọn một hoặc nhiều ngày trong tuần để áp dụng cùng khung giờ rảnh.'
         }
+        focusFallback={() => headingRef.current}
       >
         <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-4" noValidate>
           {formSubmitError && (
@@ -396,7 +422,7 @@ export function AvailabilityRulesSection() {
                     aria-pressed={isSelected}
                     onClick={() => toggleDaySelection(day.value)}
                     className={cn(
-                      'flex h-10 items-center justify-center rounded-md border text-xs font-semibold transition-colors cursor-pointer',
+                      'flex h-10 cursor-pointer items-center justify-center rounded-md border text-xs font-semibold transition-colors',
                       isSelected
                         ? 'border-primary bg-primary text-primary-foreground'
                         : 'border-muted-foreground/50 bg-background text-foreground hover:bg-muted',
@@ -444,7 +470,7 @@ export function AvailabilityRulesSection() {
             </p>
           )}
 
-          <label className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer">
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-foreground">
             <input
               type="checkbox"
               checked={active}
@@ -468,10 +494,10 @@ export function AvailabilityRulesSection() {
             </Button>
           </div>
         </form>
-      </Dialog>
+      </GroupDialog>
 
       {/* Delete Confirmation Dialog */}
-      <Dialog
+      <GroupDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
           if (!open && !isDeleting) setDeleteTarget(null)
@@ -482,6 +508,7 @@ export function AvailabilityRulesSection() {
             ? `Bạn có chắc muốn xóa khung giờ rảnh ${getDayOfWeekLabel(deleteTarget.dayOfWeek)} (${formatTimeDisplay(deleteTarget.startTime)} – ${formatTimeDisplay(deleteTarget.endTime)})?`
             : undefined
         }
+        focusFallback={() => headingRef.current}
       >
         <div className="space-y-4">
           {deleteError && (
@@ -504,6 +531,7 @@ export function AvailabilityRulesSection() {
             <Button
               type="button"
               variant="destructive"
+              className="focus-visible:ring-ring"
               disabled={isDeleting}
               onClick={() => void handleConfirmDelete()}
             >
@@ -511,7 +539,7 @@ export function AvailabilityRulesSection() {
             </Button>
           </div>
         </div>
-      </Dialog>
+      </GroupDialog>
     </div>
   )
 }
