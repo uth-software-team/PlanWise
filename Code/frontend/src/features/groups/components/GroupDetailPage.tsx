@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronLeft, Crown, LogOut, RefreshCw, UserMinus } from 'lucide-react'
+import { ChevronLeft, Crown, LogOut, Plus, RefreshCw, UserMinus } from 'lucide-react'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { GroupAssignmentsPanel } from '@/features/assignments/components/GroupAssignmentsPanel'
+import { useGroupAssignments } from '@/features/assignments/groupAssignmentsStore'
 import { useCurrentUser } from '@/features/auth/session'
+import { cn } from '@/lib/utils'
 
 import { isLeaderOf, type GroupMember } from '../api/groupsApi'
 import { loadErrorOf, removeMemberErrorOf, transferErrorOf } from '../errors'
@@ -16,14 +19,14 @@ import {
   useGroupDetail,
   type WriteResult,
 } from '../groupDetailStore'
-import { roleLabel } from '../labels'
 import { AddMemberForm } from './AddMemberForm'
 import { ConfirmDialog } from './ConfirmDialog'
-import { Initials } from './Initials'
+import { GroupInfoCard } from './GroupInfoCard'
 import { LeaveGroupDialog } from './LeaveGroupDialog'
 import { MemberList } from './MemberList'
 
 const MEMBERS_HEADING_ID = 'members-heading'
+const DETAIL_DESCRIPTION = 'Theo dõi thành viên và phân công công việc của nhóm.'
 
 type MemberAction = { kind: 'transfer' | 'remove'; member: GroupMember; name: string }
 
@@ -80,9 +83,7 @@ function GroupMessage({ message, onRetry }: { message: string; onRetry?: () => v
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
       <BackLink />
-      <h1 id="page-title" className="mt-4 text-2xl font-semibold text-foreground">
-        Nhóm
-      </h1>
+      <PageHeader className="mt-2" eyebrow="Không gian cộng tác" title="Nhóm" />
       <div
         role="alert"
         className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-6"
@@ -115,14 +116,15 @@ function GroupDetailView() {
     setActionOpen(true)
   }
   const [leaveOpen, setLeaveOpen] = useState(false)
+  // "Phân công công việc" sits in the page header (team design 03.09.34); its dialog lives in the panel.
+  const [assignOpen, setAssignOpen] = useState(false)
+  const assignmentsState = useGroupAssignments()
 
   if (detail.status === 'idle' || detail.status === 'loading') {
     return (
       <section aria-labelledby="page-title" aria-busy="true" className="mx-auto w-full max-w-6xl">
         <BackLink />
-        <h1 id="page-title" className="mt-4 text-2xl font-semibold text-foreground">
-          Nhóm
-        </h1>
+        <PageHeader className="mt-2" eyebrow="Không gian cộng tác" title="Nhóm" />
         <p className="mt-6 rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
           Đang tải thông tin nhóm…
         </p>
@@ -142,6 +144,13 @@ function GroupDetailView() {
   const myId = currentUser.status === 'ready' ? currentUser.user.id : undefined
   const isLeader = isLeaderOf(group, myId)
   const myRole = members.find((member) => member.userId === myId)?.role
+  // The assignments panel (fe-assignments) is LEADER only and needs both ids.
+  const assignments =
+    isLeader && myId !== undefined && group.id !== undefined
+      ? { groupId: group.id, myUserId: myId }
+      : null
+  // Losing the LEADER role unmounts the panel and its dialog; don't reopen it if the role comes back.
+  if (!assignments && assignOpen) setAssignOpen(false)
 
   function renderLeaderActions(member: GroupMember, name: string) {
     if (!isLeader || member.userId === myId || member.userId === undefined) return null
@@ -157,15 +166,17 @@ function GroupDetailView() {
           <Crown aria-hidden="true" />
           Chuyển quyền
         </Button>
+        {/* Icon only, as in the team design; the aria-label names the action and the member. */}
         <Button
           variant="outline"
-          className="h-11 text-destructive hover:text-destructive"
+          size="icon"
+          className="size-11 text-destructive hover:text-destructive"
           disabled={pendingWrite}
           aria-label={`Xóa ${name} khỏi nhóm`}
+          title="Xóa khỏi nhóm"
           onClick={() => openAction({ kind: 'remove', member, name })}
         >
           <UserMinus aria-hidden="true" />
-          Xóa
         </Button>
       </span>
     )
@@ -182,69 +193,88 @@ function GroupDetailView() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
       <BackLink />
-      <p className="mt-4 text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-        Không gian cộng tác
-      </p>
-      <div className="mt-2 flex flex-wrap items-center gap-4">
-        <Initials name={group.groupName} className="size-14 text-lg" />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 id="page-title" className="text-3xl font-semibold tracking-tight text-foreground">
-              {group.groupName}
-            </h1>
-            {myRole && (
-              <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-                {roleLabel(myRole)}
-              </span>
+      <PageHeader
+        className="mt-2"
+        eyebrow="Không gian cộng tác"
+        title={group.groupName}
+        description={DETAIL_DESCRIPTION}
+        actions={
+          <>
+            {myId !== undefined && myRole && (
+              <Button
+                variant="outline"
+                className="h-11 text-destructive hover:text-destructive"
+                disabled={pendingWrite}
+                onClick={() => setLeaveOpen(true)}
+              >
+                <LogOut aria-hidden="true" />
+                Rời nhóm
+              </Button>
             )}
-          </div>
-          {group.description && <p className="mt-1 text-muted-foreground">{group.description}</p>}
-        </div>
-        {myId !== undefined && myRole && (
-          <Button
-            variant="outline"
-            className="ml-auto h-11 text-destructive hover:text-destructive"
-            disabled={pendingWrite}
-            onClick={() => setLeaveOpen(true)}
-          >
-            <LogOut aria-hidden="true" />
-            Rời nhóm
-          </Button>
+            {assignments && (
+              <Button
+                className="h-11"
+                disabled={
+                  assignmentsState.pendingWrite || assignmentsState.list.status === 'forbidden'
+                }
+                onClick={() => setAssignOpen(true)}
+              >
+                <Plus aria-hidden="true" />
+                Phân công công việc
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <GroupInfoCard group={group} myRole={myRole} />
+
+      {/* Team design 03.09.34: assignments on the left (LEADER only here), members on the right. */}
+      <div
+        className={cn(
+          'mt-6 grid items-start gap-6',
+          assignments && 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]',
         )}
-      </div>
+      >
+        {assignments && (
+          <GroupAssignmentsPanel
+            groupId={assignments.groupId}
+            members={members}
+            myUserId={assignments.myUserId}
+            assignOpen={assignOpen}
+            onAssignOpenChange={setAssignOpen}
+          />
+        )}
 
-      <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div className="rounded-xl border border-border bg-card p-6">
-          <h2
-            id={MEMBERS_HEADING_ID}
-            tabIndex={-1}
-            className="text-lg font-semibold text-foreground focus-visible:outline-none"
-          >
-            Thành viên
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">{members.length} người trong nhóm</p>
-          <div className="mt-4">
-            <MemberList
-              members={members}
-              headingId={MEMBERS_HEADING_ID}
-              renderActions={renderLeaderActions}
-            />
-          </div>
-        </div>
-
-        {isLeader && (
-          <div className="h-fit rounded-xl border border-border bg-card p-6">
-            <h2 className="text-lg font-semibold text-foreground">Quản lý thành viên</h2>
+        <div className="space-y-6">
+          <div className="rounded-xl border border-border bg-card p-6">
+            <h2
+              id={MEMBERS_HEADING_ID}
+              tabIndex={-1}
+              className="text-lg font-semibold text-foreground focus-visible:outline-none"
+            >
+              Thành viên
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">{members.length} người trong nhóm</p>
             <div className="mt-4">
-              <AddMemberForm pendingWrite={pendingWrite} />
+              <MemberList
+                members={members}
+                headingId={MEMBERS_HEADING_ID}
+                renderActions={renderLeaderActions}
+              />
             </div>
           </div>
-        )}
-      </div>
 
-      {isLeader && myId !== undefined && group.id !== undefined && (
-        <GroupAssignmentsPanel groupId={group.id} members={members} myUserId={myId} />
-      )}
+          {isLeader && (
+            <div className="rounded-xl border border-border bg-card p-6">
+              <h2 className="text-lg font-semibold text-foreground">Quản lý thành viên</h2>
+              <div className="mt-4">
+                <AddMemberForm pendingWrite={pendingWrite} />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
 
       {action && (
         <ConfirmDialog

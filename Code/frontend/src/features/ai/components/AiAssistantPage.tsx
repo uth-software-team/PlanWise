@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { CheckCircle2, PencilLine, RefreshCw, Sparkles, WandSparkles } from 'lucide-react'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
@@ -186,17 +187,11 @@ export function AiAssistantPage() {
 
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
-      <div>
-        <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-          PlanWise AI
-        </p>
-        <h1 id="page-title" className="mt-2 text-3xl font-semibold tracking-tight text-foreground">
-          Trợ lý AI
-        </h1>
-        <p className="mt-2 text-muted-foreground">
-          Mô tả công việc bằng lời, AI gợi ý bản nháp để bạn xem lại trước khi lưu.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="PlanWise AI"
+        title="Trợ lý AI"
+        description="Mô tả công việc bằng lời, AI gợi ý bản nháp để bạn xem lại trước khi lưu."
+      />
 
       {current.status === 'error' && (
         <div

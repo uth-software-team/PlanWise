@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -68,6 +68,12 @@ Don't add other UI/state libraries without approval.
 - A POST is sent once and never repeated. An item is removed only after a confirmed success and is `busy` (both actions disabled) during its POST. 409/404/5xx/network failure/unreadable 2xx: the item is locked and the list is reloaded with a GET; it is actionable again only if a successful reload shows it still PENDING, it shows "no longer pending" if absent, and stays locked with a GET retry if the reload fails.
 - The page is remounted per token (`key`), so dialog and messages never carry over to another account. The decline dialog (`GroupDialog`) closes by itself when its item leaves the list and returns focus to the heading (`focusFallback`).
 
+## Availability & Fixed Events (FE-AV-01/02)
+- `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).
+- Multi-day availability rule creation commits already-created rules in `finally` even if a subsequent day fails, keeping the dialog open with only remaining days selected so retries never duplicate rules.
+- `ONCE` fixed events convert wall-clock inputs using the account's IANA `timezone` via `src/lib/zoned-time.ts` (fallback `Asia/Ho_Chi_Minh`) and display the active timezone next to the inputs.
+- Modals use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and `SESSION_AFFECTED` warnings use semantic `warning` tokens.
+
 ## AI assistant (FE-AI)
 - `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
 - Text ≤ 1000 Unicode code points (`MAX_PARSE_CODE_POINTS`, same as backend); blank text is blocked in the form (no request).
@@ -85,6 +91,7 @@ Don't add other UI/state libraries without approval.
 
 ## Design & accessibility
 - Team design (`PlanWise Document/PlanWise AI Web Design/`) is the source of truth. Theme tokens (indigo) live in `src/index.css`; use semantic classes (`bg-primary`, `text-muted-foreground`, …), not raw colors, inside the app shell.
+- Page title (UI-02): every app page starts with `components/layout/PageHeader` (eyebrow, h1 `id="page-title"` `text-3xl font-bold`, description, actions bottom-right) inside `mx-auto w-full max-w-6xl`. The header shows the breadcrumb "Không gian cá nhân › <page>" from `findNavItem`. The auth panel preview (`app/layouts/AuthShowcase.tsx`) is decorative (`aria-hidden`).
 - Contrast: text ≥ 4.5:1, focus ring and UI boundaries ≥ 3:1. Focus rings are solid `ring-ring` (not `/50`).
 - Keyboard: skip link to `#main-content`, visible `focus-visible` rings, touch targets ≥ 44px on nav and header buttons.
 - Local edits to shadcn files (re-apply if a component is re-added with the CLI): `button.tsx` focus ring `ring-ring` instead of `ring-ring/50`, `cursor-pointer`, `active:translate-y-px`, 150 ms colour transitions, `shadow-xs` on default/destructive, and the destructive variant uses the solid app ring (UI-01); `input.tsx` focus ring `ring-ring` and border `border-muted-foreground/70` instead of `border-input` (boundary ≥ 3:1 on white), `hover:border-foreground/60`; `dropdown-menu.tsx` `DropdownMenuItem` and `DropdownMenuRadioItem` add `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring` (inset keyboard focus ring).

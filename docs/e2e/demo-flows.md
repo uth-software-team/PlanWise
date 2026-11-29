@@ -5,16 +5,16 @@ Nguồn: [06_TEST_DOD.md](../plan/06_TEST_DOD.md) (6 luồng, owner), `Code/back
 
 ## 0. Tình trạng sẵn sàng
 
-Kiểm trên `develop` = `1a91375` ngày 2026-11-28. **Cập nhật bảng này trước mỗi lần chạy.**
+Kiểm trên `develop` = `61061c2` ngày 2026-11-29 (đọc code + `gh`, chưa chạy UI). **Cập nhật bảng này trước mỗi lần chạy.**
 
 | Luồng | Backend trên `develop` | Frontend trên `develop` | Đang ở PR / nhánh | Chạy được qua UI? |
 |---|---|---|---|---|
-| 1 Auth + profile | Có (`/auth/*`, `/users/me`) | Chưa (login/register/settings ở PR #52) | #52 `feature/fe-auth` (TV1) | Sau khi #52 merge |
-| 2 Tasks | **501** (TaskController stub) | Chưa (FE-TK-01/02, TV3) | #35 `feature/task-crud` (TV3, CHANGES_REQUESTED) | Không |
-| 3 Lịch | Schedule có; availability-rules, fixed-events, calendar **501** | Có trang `/schedule`; chưa có FE-AV (TV3), FE-CAL (TV2) | #36, #39 (TV3, CHANGES_REQUESTED) | Không |
-| 4 Nhóm + giao việc | Group + members có; assignments **501** (AS-01/02, TV4) | Chưa (FE-GR-01, FE-AS-01/02, TV4) | Không có nhánh trên origin | Không |
-| 5 AI | **501** (AI-01/02, TV4) | Chưa (FE-AI, TV4) | Không có nhánh trên origin | Không |
-| 6 BUSY/FREE | `GET /v1/groups/{id}/availability` có, nhưng trả 501 khi chưa có calendar provider (CAL-01) | Chưa (FE-AS-02 lưới BUSY/FREE, TV4) | Phụ thuộc #39 | Không |
+| 1 Auth + profile | Có (`/auth/*`, `/users/me`) | Có: `/login`, `/register`, `/settings` (#52) | — | Có |
+| 2 Tasks | Có (TK-01, #55) | Chưa: `/tasks` còn là placeholder | #60 `feature/fe-tasks` (TV3), CHANGES_REQUESTED @ `d7fe6b7`, chưa có commit sửa (hạn 11-30 12:00) | Không |
+| 3 Lịch | Có: schedule, availability-rules, fixed-events, calendar (#56) | Một phần: `/schedule` (generate, sửa session, confirm); chưa có UI availability rules / fixed events | #62 `feature/fe-availability` (TV3), CHANGES_REQUESTED @ `6f4d3d3`, chưa có commit sửa; bước tạo task cần #60 | Không (thiếu #60, #62) |
+| 4 Nhóm + giao việc | Có: groups, members, assignments (#65). **Thiếu:** member không xem được task được giao trong `GET /tasks` và không đổi được status của nó (`TaskService` chỉ cho owner; task nhóm có owner = LEADER) → bước 4.9, 4.12 không chạy được | Một phần: `/groups`, `/groups/:id` (4.1–4.3, 4.13) | #77 `feature/fe-assignments` (TV4, LEADER giao/thu hồi: 4.4, 4.11), head `d8a82d8` (đã xoá 2 file Postman, 11-29 21:57), cần xác nhận approve còn hiệu lực, chưa merge; inbox member (4.5–4.8) chưa có trên origin (TV4 đang làm, FE-AS-02) | Không. 4.9/4.12 cần TV1 quyết (sửa backend hoặc sửa bước) |
+| 5 AI | Có (AI-02, #72) | Có: `/ai` (#76) | — | Một phần: 5.1, 5.4, 5.5, 5.7 được; 5.2, 5.3, 5.6 xem "danh sách task" cần #60. 5.1/5.7 cần key Gemini (TV1) |
+| 6 BUSY/FREE | Có: `GET /v1/groups/{id}/availability` (không còn 501: `CalendarService` cung cấp `CalendarApi`) | Chưa | `feature/fe-group-availability` @ `eb6290c` (TV1, FE-GA), chưa có PR; có thể trùng phần "lưới BUSY/FREE" của FE-AS-02 (TV4), cần TV1 chốt. Bước 7.1 cần #62, 7.2 cần #60 | Không |
 
 Gate 11-30 yêu cầu chạy **qua UI**. Kiểm bằng API (Swagger, curl) chỉ để tìm lỗi backend sớm, không tính là PASS cho gate.
 

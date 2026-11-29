@@ -21,20 +21,17 @@ export function MemberList({ members, headingId, renderActions }: MemberListProp
         return (
           <li key={member.userId} className="flex flex-wrap items-center gap-3 py-3">
             <Initials name={name} className="size-10 rounded-full text-sm" />
+            {/* Team design 03.09.34: role under the name, so the row fits the narrow members column. */}
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium text-foreground">{name}</span>
-              {member.email && member.email !== name && (
-                <span className="block truncate text-sm text-muted-foreground">{member.email}</span>
-              )}
-            </span>
-            <span
-              className={
-                member.role === 'LEADER'
-                  ? 'rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary'
-                  : 'rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground'
-              }
-            >
-              {roleLabel(member.role)}
+              <span className="block truncate text-sm text-muted-foreground">
+                <span
+                  className={member.role === 'LEADER' ? 'font-semibold text-primary' : undefined}
+                >
+                  {roleLabel(member.role)}
+                </span>
+                {member.email && member.email !== name && <> · {member.email}</>}
+              </span>
             </span>
             {renderActions?.(member, name)}
           </li>

@@ -94,6 +94,7 @@ export function LoginPage() {
           label="Mật khẩu"
           type="password"
           autoComplete="current-password"
+          placeholder="Tối thiểu 8 ký tự"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}

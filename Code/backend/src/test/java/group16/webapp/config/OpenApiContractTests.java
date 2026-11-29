@@ -23,9 +23,10 @@ import java.util.TreeSet;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
-	/** The 41 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11 and D16 transfer). */
+	/** The 43 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer and AU-04). */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
+			"POST /v1/auth/password/forgot", "POST /v1/auth/password/reset",
 			"GET /v1/users/me", "PUT /v1/users/me",
 			"GET /v1/tasks", "POST /v1/tasks", "GET /v1/tasks/{id}", "PUT /v1/tasks/{id}",
 			"DELETE /v1/tasks/{id}", "PATCH /v1/tasks/{id}/status",
@@ -60,7 +61,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(41);
+		assertThat(EXPECTED_OPERATIONS).hasSize(43);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 
@@ -70,6 +71,16 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 		assertThat(operation("/v1/auth/login", "post")).containsEntry("security", List.of());
 		assertThat(effectiveSecurity("/v1/auth/logout", "post")).isEqualTo(List.of(Map.of("bearerAuth", List.of())));
 		assertThat(effectiveSecurity("/v1/users/me", "get")).isEqualTo(List.of(Map.of("bearerAuth", List.of())));
+	}
+
+	@Test
+	void passwordRecoveryIsPublicAndDocuments202And204() {
+		assertThat(operation("/v1/auth/password/forgot", "post")).containsEntry("security", List.of());
+		assertThat(operation("/v1/auth/password/reset", "post")).containsEntry("security", List.of());
+		assertThat(responses("/v1/auth/password/forgot", "post")).containsKey("202").doesNotContainKey("200");
+		Map<String, Object> reset = responses("/v1/auth/password/reset", "post");
+		assertThat(reset).containsKey("204").doesNotContainKey("200");
+		assertThat(asMap(reset.get("204"))).doesNotContainKey("content");
 	}
 
 	@Test
