@@ -85,7 +85,7 @@ public class DashboardService {
             if (deadline != null) {
                 if (deadline.isBefore(now)) {
                     overdue++;
-                } else if (!deadline.isAfter(dueSoonCutoff)) {
+                } else if (deadline.isBefore(dueSoonCutoff)) {
                     dueSoon++;
                 }
             }

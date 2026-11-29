@@ -107,4 +107,34 @@ class DashboardControllerTests extends AuthenticatedMvcTest {
                 .andExpect(jsonPath("$.data.overdue").value(1))
                 .andExpect(jsonPath("$.data.dueSoon").value(1));
     }
+
+    @Test
+    void leaderOwnedGroupTaskWithoutAcceptedAssignmentIsExcluded() throws Exception {
+        Long callerId = userRepository.findByEmail("caller@example.com").orElseThrow().getId();
+        User member = userRepository.save(new User("member-dash@example.com", "$2a$10$hash", "Member", null));
+        Instant now = Instant.now();
+
+        // Group task owned by caller (LEADER) with no assignment -> must not be counted for caller
+        Long unassignedGroupTaskId = taskApi.createGroupTask(60L, callerId, new NewGroupTaskCommand(
+                "Leader unassigned group task", "", now.plus(Duration.ofHours(3)), TaskPriority.HIGH, TaskCategory.PROJECT, 60));
+        var unassignedEntity = taskRepository.findById(unassignedGroupTaskId).orElseThrow();
+        unassignedEntity.setStatus(TaskStatus.IN_PROGRESS);
+        taskRepository.saveAndFlush(unassignedEntity);
+
+        // Group task owned by caller (LEADER) accepted by another member -> must not be counted for caller
+        Long memberAcceptedGroupTaskId = taskApi.createGroupTask(60L, callerId, new NewGroupTaskCommand(
+                "Leader task accepted by member", "", now.minus(Duration.ofHours(1)), TaskPriority.URGENT, TaskCategory.PROJECT, 45));
+        jdbcTemplate.update(
+                "INSERT INTO task_assignments (task_id, assignee_user_id, assigned_by_user_id, status, responded_at, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, 'ACCEPTED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                memberAcceptedGroupTaskId, member.getId(), callerId);
+
+        callAuthenticated(HttpMethod.GET, "/v1/dashboard/summary", null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(0))
+                .andExpect(jsonPath("$.data.completed").value(0))
+                .andExpect(jsonPath("$.data.inProgress").value(0))
+                .andExpect(jsonPath("$.data.overdue").value(0))
+                .andExpect(jsonPath("$.data.dueSoon").value(0));
+    }
 }

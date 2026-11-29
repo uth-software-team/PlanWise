@@ -75,7 +75,7 @@ class DashboardServiceTests {
     }
 
     @Test
-    void dueSoonWindowIsInclusiveAtNowAnd24HoursAndExclusiveAfter() {
+    void dueSoonWindowIsInclusiveAtNowAndExclusiveAt24Hours() {
         TaskSummary atNow = new TaskSummary(
                 1L, null, "At now", FIXED_NOW, TaskPriority.MEDIUM, TaskStatus.TODO);
         TaskSummary at24h = new TaskSummary(
@@ -92,6 +92,6 @@ class DashboardServiceTests {
 
         assertThat(summary.total()).isEqualTo(4);
         assertThat(summary.overdue()).isZero();
-        assertThat(summary.dueSoon()).isEqualTo(2);
+        assertThat(summary.dueSoon()).isEqualTo(1);
     }
 }
