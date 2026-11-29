@@ -1,4 +1,4 @@
-import { clearToken, getToken, setToken } from '@/lib/auth-token'
+import { clearToken, getToken } from '@/lib/auth-token'
 
 export interface ConflictErrorDto {
   sessionId: number | null
@@ -94,16 +94,6 @@ const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/
 /** The current access token, or '' when signed out. The only store is `auth-token.ts` (CG-04). */
 export function getAuthToken(): string {
   return getToken() ?? ''
-}
-
-/** A blank token signs out. */
-export function setAuthToken(token: string): void {
-  const next = token.trim()
-  if (next) {
-    setToken(next)
-  } else {
-    clearToken()
-  }
 }
 
 /**

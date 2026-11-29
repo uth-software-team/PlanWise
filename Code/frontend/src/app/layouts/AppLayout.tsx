@@ -34,7 +34,7 @@ export function AppLayout() {
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-border bg-card px-4 py-6 md:flex">
         <Link
           to="/tasks"
-          aria-label="PlanWise AI, về trang Công việc"
+          aria-label="PlanWise, về trang Công việc"
           className="mb-8 rounded-lg px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
         >
           <BrandMark />
@@ -43,7 +43,7 @@ export function AppLayout() {
       </aside>
 
       <div className="flex min-h-svh flex-col md:pl-64">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-card px-4 md:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-card/85 px-4 backdrop-blur-md supports-[backdrop-filter]:bg-card/75 md:px-8">
           <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
             <SheetTrigger asChild>
               <Button
@@ -69,7 +69,7 @@ export function AppLayout() {
           </Sheet>
 
           <p className="truncate text-sm font-semibold text-foreground">
-            {current?.label ?? 'PlanWise AI'}
+            {current?.label ?? 'PlanWise'}
           </p>
 
           <div className="ml-auto flex items-center gap-2">

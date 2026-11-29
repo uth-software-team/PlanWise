@@ -5,6 +5,12 @@
 //     T1–T13 with a fake fetch and fake tokens. No backend or network needed.
 //     T10 field errors (ApiError.fieldErrors), T11 safe ?redirect= (SA-13), T12 shared logout,
 //     T13 current-user store bound to the token (FE-AU).
+//     T14 group detail store: stale responses after a write, a token change or leaving the page (FE-GR-01a, B2).
+//     T15 transfer / leave / remove with the same rules, plus the successor name shown in the leave dialog (FE-GR-01b).
+//     T16 AI parse page (FE-AI): account-zone deadline conversion, draft → form → TaskCreateRequest, text limit,
+//         parse/create requests, newest-request guard bound to the token.
+//     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
+//         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -59,7 +65,32 @@ async function load(server) {
   const auth = await server.ssrLoadModule('/src/lib/auth-token.ts')
   const session = await server.ssrLoadModule('/src/features/auth/session.ts')
   const redirect = await server.ssrLoadModule('/src/lib/safe-redirect.ts')
-  return { api, auth, session, redirect }
+  const groups = await server.ssrLoadModule('/src/features/groups/groupDetailStore.ts')
+  const groupsApi = await server.ssrLoadModule('/src/features/groups/api/groupsApi.ts')
+  const groupLabels = await server.ssrLoadModule('/src/features/groups/labels.ts')
+  const zoned = await server.ssrLoadModule('/src/lib/zoned-time.ts')
+  const aiDraft = await server.ssrLoadModule('/src/features/ai/draft.ts')
+  const aiApi = await server.ssrLoadModule('/src/features/ai/api/aiApi.ts')
+  const assignments = await server.ssrLoadModule(
+    '/src/features/assignments/groupAssignmentsStore.ts',
+  )
+  const assignmentsApi = await server.ssrLoadModule(
+    '/src/features/assignments/api/assignmentsApi.ts',
+  )
+  return {
+    api,
+    auth,
+    session,
+    redirect,
+    groups,
+    groupsApi,
+    groupLabels,
+    zoned,
+    aiDraft,
+    aiApi,
+    assignments,
+    assignmentsApi,
+  }
 }
 
 // ---------- fake fetch ----------
@@ -73,10 +104,56 @@ function useFakeFetch(handler) {
   respond = handler
   globalThis.fetch = async (url, init = {}) => {
     const auth = new Headers(init.headers).get('Authorization')
-    calls.push({ url: String(url), auth })
-    return respond({ url: String(url), auth })
+    const method = init.method ?? 'GET'
+    const request = { url: String(url), auth, method, body: init.body }
+    calls.push(request)
+    return respond(request)
   }
 }
+
+/** A response the test releases later: `gate.release(response)`. */
+function deferred() {
+  let release
+  const promise = new Promise((resolve) => (release = resolve))
+  return { promise, release }
+}
+
+const groupBody = (name, memberEmails) =>
+  json(200, {
+    success: true,
+    data: {
+      id: 7,
+      groupName: name,
+      members: memberEmails.map((email, index) => ({
+        userId: index + 1,
+        email,
+        role: index === 0 ? 'LEADER' : 'MEMBER',
+        status: 'ACTIVE',
+      })),
+    },
+  })
+/** Group 7 with explicit roles and successor: members = [[userId, role], ...]. */
+const groupWith = (name, members, successorUserId) =>
+  json(200, {
+    success: true,
+    data: {
+      id: 7,
+      groupName: name,
+      successorUserId,
+      members: members.map(([userId, role]) => ({
+        userId,
+        email: `u${userId}@x`,
+        role,
+        status: 'ACTIVE',
+      })),
+    },
+  })
+const noContent = () => new Response(null, { status: 204 })
+const stale = () =>
+  json(409, { success: false, code: 'STALE_VERSION', message: 'Data was changed' })
+const memberCreated = () =>
+  json(201, { success: true, data: { userId: 9, role: 'MEMBER', status: 'ACTIVE' } })
+const forbidden = () => json(403, { success: false, code: 'FORBIDDEN', message: 'Forbidden' })
 
 const json = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -446,6 +523,1316 @@ async function unitChecks() {
           expectEqual(session.getCurrentUserSnapshot().user?.fullName, 'New', 'name after the PUT')
         } finally {
           unsubscribe()
+        }
+      },
+    )
+
+    // ---------- T14: group detail store (FE-GR-01a, rules B2) ----------
+
+    const isGet = (req) => req.method === 'GET' && req.url.endsWith('/groups/7')
+    const isPost = (req) => req.method === 'POST' && req.url.endsWith('/groups/7/members')
+    const emailsOf = (snapshot) =>
+      snapshot.detail.status === 'ready' ? snapshot.detail.group.members.map((m) => m.email) : null
+
+    await check(
+      'T14a',
+      'groups: an older GET released after add + reload cannot undo the add',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups } = await load(server)
+        const firstGet = deferred()
+        let gets = 0
+        useFakeFetch((req) => {
+          if (isPost(req)) return memberCreated()
+          if (isGet(req)) {
+            gets += 1
+            return gets === 1 ? firstGet.promise : groupBody('G', ['a@x', 'b@x'])
+          }
+          return json(500, { success: false })
+        })
+        try {
+          groups.openGroup(7)
+          await settle()
+          expectEqual((await groups.addMember('b@x')).status, 'ok', 'add result')
+          firstGet.release(groupBody('G', ['a@x']))
+          await settle()
+          expectEqual(
+            JSON.stringify(emailsOf(groups.getGroupDetailSnapshot())),
+            JSON.stringify(['a@x', 'b@x']),
+            'members after the late first GET',
+          )
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    await check(
+      'T14b',
+      'groups: a token change clears the group at once and drops the old GET',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups, auth } = await load(server)
+        const getA = deferred()
+        const getB = deferred()
+        useFakeFetch((req) => (req.auth === 'Bearer fake-a' ? getA.promise : getB.promise))
+        try {
+          groups.openGroup(7)
+          auth.setToken('fake-b')
+          expectEqual(
+            groups.getGroupDetailSnapshot().detail.status,
+            'loading',
+            'status after switch',
+          )
+          getA.release(groupBody('Group of A', ['a@x']))
+          await settle()
+          expectEqual(
+            groups.getGroupDetailSnapshot().detail.status,
+            'loading',
+            'status after late A',
+          )
+          getB.release(groupBody('Group of B', ['b@x']))
+          await settle()
+          const detail = groups.getGroupDetailSnapshot().detail
+          expectEqual(
+            detail.status === 'ready' && detail.group.groupName,
+            'Group of B',
+            'group shown',
+          )
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    for (const outcome of ['success', '403']) {
+      await check(
+        'T14c',
+        `groups: A's pending add (${outcome}) does nothing after switching to B`,
+        async () => {
+          reset({ [KEY]: 'fake-a' })
+          const { groups, auth } = await load(server)
+          const postA = deferred()
+          useFakeFetch((req) => {
+            if (isPost(req)) return postA.promise
+            return req.auth === 'Bearer fake-a'
+              ? groupBody('Group of A', ['a@x'])
+              : groupBody('Group of B', ['b@x'])
+          })
+          try {
+            groups.openGroup(7)
+            await settle()
+            const pending = groups.addMember('c@x')
+            auth.setToken('fake-b')
+            await settle()
+            const fetchCount = calls.length
+            const counter = groups.getLoadCounter()
+            postA.release(outcome === 'success' ? memberCreated() : forbidden())
+            expectEqual((await pending).status, 'stale', 'add result')
+            await settle()
+            expectEqual(calls.length, fetchCount, 'requests after the stale add')
+            expectEqual(groups.getLoadCounter(), counter, 'GET counter')
+            const snapshot = groups.getGroupDetailSnapshot()
+            expectEqual(snapshot.detail.group?.groupName, 'Group of B', 'group shown')
+            expectEqual(snapshot.pendingWrite, false, 'pendingWrite')
+          } finally {
+            groups.closeGroup()
+          }
+        },
+      )
+    }
+
+    await check(
+      'T14d',
+      'groups: an add sent before leaving and reopening the page is dropped',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups } = await load(server)
+        const post = deferred()
+        let gets = 0
+        useFakeFetch((req) => {
+          if (isPost(req)) return post.promise
+          gets += 1
+          return groupBody(`G${gets}`, ['a@x'])
+        })
+        try {
+          groups.openGroup(7)
+          await settle()
+          const pending = groups.addMember('b@x')
+          groups.closeGroup()
+          groups.openGroup(7)
+          await settle()
+          post.release(memberCreated())
+          expectEqual((await pending).status, 'stale', 'add result')
+          await settle()
+          expectEqual(gets, 2, 'GETs (first open + reopen only)')
+          const snapshot = groups.getGroupDetailSnapshot()
+          expectEqual(snapshot.detail.group?.groupName, 'G2', 'group of the reopened page')
+          expectEqual(snapshot.pendingWrite, false, 'pendingWrite')
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    for (const outcome of ['success', '403']) {
+      await check(
+        'T14e',
+        `groups: the reload after an add (${outcome}) is dropped once the page closed`,
+        async () => {
+          reset({ [KEY]: 'fake-a' })
+          const { groups } = await load(server)
+          const reloadGet = deferred()
+          let gets = 0
+          useFakeFetch((req) => {
+            if (isPost(req)) return memberCreated()
+            gets += 1
+            return gets === 1 ? groupBody('G', ['a@x']) : reloadGet.promise
+          })
+          try {
+            groups.openGroup(7)
+            await settle()
+            const pending = groups.addMember('b@x')
+            await settle()
+            expectEqual(gets, 2, 'reload GET started')
+            groups.closeGroup()
+            const before = groups.getGroupDetailSnapshot()
+            reloadGet.release(outcome === 'success' ? groupBody('G', ['a@x', 'b@x']) : forbidden())
+            expectEqual((await pending).status, 'stale', 'add result')
+            await settle()
+            const after = groups.getGroupDetailSnapshot()
+            expectEqual(after, before, 'snapshot object after the late reload')
+            expectEqual(after.detail.status, 'idle', 'status')
+            expectEqual(after.pendingWrite, false, 'pendingWrite')
+          } finally {
+            groups.closeGroup()
+          }
+        },
+      )
+    }
+
+    await check(
+      'T14f',
+      'groups: a second add while one is in flight is busy until its reload ends',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups } = await load(server)
+        const firstPost = deferred()
+        const reloadGet = deferred()
+        let posts = 0
+        let gets = 0
+        useFakeFetch((req) => {
+          if (isPost(req)) {
+            posts += 1
+            return posts === 1 ? firstPost.promise : memberCreated()
+          }
+          gets += 1
+          return gets === 2 ? reloadGet.promise : groupBody('G', ['a@x'])
+        })
+        try {
+          groups.openGroup(7)
+          await settle()
+          const first = groups.addMember('x@x')
+          expectEqual(
+            (await groups.addMember('y@x')).status,
+            'busy',
+            'second add while POST pending',
+          )
+          expectEqual(posts, 1, 'POSTs sent')
+          expectEqual(
+            groups.getGroupDetailSnapshot().pendingWrite,
+            true,
+            'pendingWrite during POST',
+          )
+          firstPost.release(memberCreated())
+          await settle()
+          expectEqual(gets, 2, 'reload GET started')
+          expectEqual(
+            groups.getGroupDetailSnapshot().pendingWrite,
+            true,
+            'pendingWrite during reload',
+          )
+          expectEqual((await groups.addMember('y@x')).status, 'busy', 'second add during reload')
+          reloadGet.release(groupBody('G', ['a@x', 'x@x']))
+          expectEqual((await first).status, 'ok', 'first add result')
+          expectEqual(
+            groups.getGroupDetailSnapshot().pendingWrite,
+            false,
+            'pendingWrite after reload',
+          )
+          expectEqual((await groups.addMember('y@x')).status, 'ok', 'second add afterwards')
+          expectEqual(posts, 2, 'POSTs sent in total')
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    // ---------- T15: transfer / leave / remove (FE-GR-01b, rules B2) ----------
+
+    const isTransfer = (req) =>
+      req.method === 'POST' && req.url.endsWith('/groups/7/transfer-leadership')
+    const isDelete = (req) => req.method === 'DELETE' && req.url.includes('/groups/7/members/')
+    const navigationSpy = () => {
+      const spy = () => {
+        spy.calls += 1
+      }
+      spy.calls = 0
+      return spy
+    }
+
+    await check(
+      'T15a',
+      'groups: an older GET released after a transfer cannot make A leader again',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups, groupsApi } = await load(server)
+        const firstGet = deferred()
+        useFakeFetch((req) => {
+          if (isTransfer(req))
+            return groupWith(
+              'G',
+              [
+                [1, 'MEMBER'],
+                [2, 'LEADER'],
+              ],
+              1,
+            )
+          if (isGet(req)) return firstGet.promise
+          return json(500, { success: false })
+        })
+        try {
+          groups.openGroup(7)
+          await settle()
+          expectEqual((await groups.transferLeadership(2)).status, 'ok', 'transfer result')
+          firstGet.release(
+            groupWith(
+              'G',
+              [
+                [1, 'LEADER'],
+                [2, 'MEMBER'],
+              ],
+              2,
+            ),
+          )
+          await settle()
+          const snapshot = groups.getGroupDetailSnapshot()
+          expectEqual(groupsApi.isLeaderOf(snapshot.detail.group, 1), false, 'A is leader')
+          expectEqual(groupsApi.isLeaderOf(snapshot.detail.group, 2), true, 'B is leader')
+          expectEqual(snapshot.pendingWrite, false, 'pendingWrite')
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    await check(
+      'T15b',
+      'groups: a leave that ends after switching account never navigates',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups, auth } = await load(server)
+        const leave = deferred()
+        useFakeFetch((req) => {
+          if (isDelete(req)) return leave.promise
+          return req.auth === 'Bearer fake-a'
+            ? groupWith(
+                'Group of A',
+                [
+                  [1, 'LEADER'],
+                  [2, 'MEMBER'],
+                ],
+                2,
+              )
+            : groupWith('Group of B', [[3, 'LEADER']], null)
+        })
+        const navigate = navigationSpy()
+        try {
+          groups.openGroup(7)
+          await settle()
+          const pending = groups.leaveGroup(1, 2, navigate)
+          auth.setToken('fake-b')
+          await settle()
+          const before = groups.getGroupDetailSnapshot()
+          leave.release(noContent())
+          expectEqual((await pending).status, 'stale', 'leave result')
+          await settle()
+          expectEqual(navigate.calls, 0, 'navigations')
+          expectEqual(groups.getGroupDetailSnapshot(), before, 'snapshot of B')
+          expectEqual(before.detail.group?.groupName, 'Group of B', 'group shown')
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    await check(
+      'T15c',
+      'groups: STALE_VERSION on leave reloads the group and shows the new successor',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups } = await load(server)
+        let gets = 0
+        useFakeFetch((req) => {
+          if (isDelete(req)) return stale()
+          gets += 1
+          return gets === 1
+            ? groupWith(
+                'G',
+                [
+                  [1, 'LEADER'],
+                  [2, 'MEMBER'],
+                  [3, 'MEMBER'],
+                ],
+                2,
+              )
+            : groupWith(
+                'G',
+                [
+                  [1, 'LEADER'],
+                  [3, 'MEMBER'],
+                ],
+                3,
+              )
+        })
+        const navigate = navigationSpy()
+        try {
+          groups.openGroup(7)
+          await settle()
+          const counter = groups.getLoadCounter()
+          const result = await groups.leaveGroup(1, 2, navigate)
+          expectEqual(result.status, 'error', 'leave result')
+          expectEqual(result.error?.code, 'STALE_VERSION', 'error code')
+          expectEqual(groups.getLoadCounter() > counter, true, 'GET counter increased')
+          const snapshot = groups.getGroupDetailSnapshot()
+          expectEqual(snapshot.detail.group?.successorUserId, 3, 'successor after reload')
+          expectEqual(snapshot.pendingWrite, false, 'pendingWrite')
+          expectEqual(navigate.calls, 0, 'navigations')
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    for (const [id, outcome] of [
+      ['T15d', '204'],
+      ['T15e', 'STALE_VERSION'],
+    ]) {
+      await check(
+        id,
+        `groups: a leave (${outcome}) that ends after leaving the page does nothing`,
+        async () => {
+          reset({ [KEY]: 'fake-a' })
+          const { groups } = await load(server)
+          const leave = deferred()
+          useFakeFetch((req) => {
+            if (isDelete(req)) return leave.promise
+            return groupWith(
+              'G',
+              [
+                [1, 'MEMBER'],
+                [2, 'LEADER'],
+              ],
+              1,
+            )
+          })
+          const navigate = navigationSpy()
+          try {
+            groups.openGroup(7)
+            await settle()
+            const pending = groups.leaveGroup(1, undefined, navigate)
+            groups.closeGroup() // e.g. the user went to /tasks
+            const fetchCount = calls.length
+            const counter = groups.getLoadCounter()
+            leave.release(outcome === '204' ? noContent() : stale())
+            expectEqual((await pending).status, 'stale', 'leave result')
+            await settle()
+            expectEqual(navigate.calls, 0, 'navigations')
+            expectEqual(calls.length, fetchCount, 'requests after the dropped leave')
+            expectEqual(groups.getLoadCounter(), counter, 'GET counter')
+            expectEqual(groups.getGroupDetailSnapshot().detail.status, 'idle', 'status')
+          } finally {
+            groups.closeGroup()
+          }
+        },
+      )
+    }
+
+    await check(
+      'T15f',
+      'groups: leave and remove are busy while a transfer is in flight',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groups } = await load(server)
+        const transfer = deferred()
+        let gets = 0
+        useFakeFetch((req) => {
+          if (isTransfer(req)) return transfer.promise
+          if (isDelete(req)) return noContent()
+          gets += 1
+          return groupWith(
+            'G',
+            [
+              [1, 'LEADER'],
+              [2, 'MEMBER'],
+              [3, 'MEMBER'],
+            ],
+            2,
+          )
+        })
+        const navigate = navigationSpy()
+        try {
+          groups.openGroup(7)
+          await settle()
+          const pending = groups.transferLeadership(2)
+          expectEqual(
+            (await groups.leaveGroup(1, 2, navigate)).status,
+            'busy',
+            'leave while transferring',
+          )
+          expectEqual((await groups.removeMember(3)).status, 'busy', 'remove while transferring')
+          expectEqual(calls.filter(isTransfer).length, 1, 'transfer POSTs')
+          expectEqual(calls.filter(isDelete).length, 0, 'DELETEs')
+          transfer.release(
+            groupWith(
+              'G',
+              [
+                [1, 'MEMBER'],
+                [2, 'LEADER'],
+                [3, 'MEMBER'],
+              ],
+              1,
+            ),
+          )
+          expectEqual((await pending).status, 'ok', 'transfer result')
+          expectEqual(
+            groups.getGroupDetailSnapshot().pendingWrite,
+            false,
+            'pendingWrite right after',
+          )
+          expectEqual(gets, 1, 'GETs (no reload: the response is applied)')
+          expectEqual(navigate.calls, 0, 'navigations')
+        } finally {
+          groups.closeGroup()
+        }
+      },
+    )
+
+    await check(
+      'T15g',
+      'groups: the leave dialog names the successor, else email, else a fallback',
+      async () => {
+        reset()
+        const { groupLabels } = await load(server)
+        const members = [
+          { userId: 1, fullName: 'Anh A', email: 'a@x' },
+          { userId: 2, email: 'b@x' },
+          { userId: 3 },
+        ]
+        expectEqual(
+          groupLabels.successorNameOf({ successorUserId: 1, members }),
+          'Anh A',
+          'full name',
+        )
+        expectEqual(groupLabels.successorNameOf({ successorUserId: 2, members }), 'b@x', 'email')
+        expectEqual(
+          groupLabels.successorNameOf({ successorUserId: 3, members }),
+          'một thành viên khác',
+          'no name or email',
+        )
+        expectEqual(
+          groupLabels.successorNameOf({ successorUserId: 9, members }),
+          'một thành viên khác',
+          'not in members',
+        )
+      },
+    )
+
+    await check('T16a', 'AI: deadline shown and read in the account time zone', async () => {
+      reset()
+      const { zoned } = await load(server)
+      const hcm = 'Asia/Ho_Chi_Minh'
+      // demo-flows §6 example: Friday 00:00 +07:00 is 17:00Z the day before.
+      expectEqual(
+        zoned.toZonedLocalInput('2026-12-03T17:00:00Z', hcm),
+        '2026-12-04T00:00',
+        'to local',
+      )
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-12-04T00:00', hcm),
+        '2026-12-03T17:00:00.000Z',
+        'from local',
+      )
+      expectEqual(zoned.toZonedLocalInput('2026-12-03T17:00:00Z', 'UTC'), '2026-12-03T17:00', 'UTC')
+      expectEqual(zoned.toZonedLocalInput('not a date', hcm), '', 'bad instant')
+      expectEqual(zoned.fromZonedLocalInput('2026-02-31T10:00', hcm), null, 'no such day')
+      expectEqual(zoned.fromZonedLocalInput('2026-12-04T00:00', 'Mars/Base'), null, 'unknown zone')
+      expectEqual(zoned.isValidTimeZone(''), false, 'empty zone')
+      // DST (America/New_York): 02:30 on 2026-03-08 does not exist; 01:30 on 2026-11-01 happens twice.
+      const ny = 'America/New_York'
+      expectEqual(zoned.fromZonedLocalInput('2026-03-08T02:30', ny), null, 'DST gap')
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-11-01T01:30', ny),
+        '2026-11-01T05:30:00.000Z',
+        'DST overlap → first occurrence (EDT)',
+      )
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-07-01T09:00', ny),
+        '2026-07-01T13:00:00.000Z',
+        'summer',
+      )
+    })
+
+    await check(
+      'T16b',
+      'AI: draft fills the form; absent fields stay empty (no default)',
+      async () => {
+        reset()
+        const { aiDraft } = await load(server)
+        const hcm = 'Asia/Ho_Chi_Minh'
+        const full = aiDraft.formFromDraft(
+          {
+            title: 'Ôn thi CSDL',
+            deadline: '2026-12-03T17:00:00Z',
+            priority: 'HIGH',
+            category: 'STUDY',
+            estimatedDurationMinutes: 180,
+            estimatedDurationGuessed: false,
+          },
+          hcm,
+        )
+        expectEqual(full.title, 'Ôn thi CSDL', 'title')
+        expectEqual(full.deadline, '2026-12-04T00:00', 'deadline')
+        expectEqual(full.durationMinutes, '180', 'duration')
+        expectEqual(full.priority, 'HIGH', 'priority')
+        expectEqual(full.durationGuessed, false, 'guessed')
+        const sparse = aiDraft.formFromDraft(
+          { title: 'Đọc sách', estimatedDurationMinutes: 60, estimatedDurationGuessed: true },
+          hcm,
+        )
+        expectEqual(sparse.priority, '', 'priority absent')
+        expectEqual(sparse.category, '', 'category absent')
+        expectEqual(sparse.deadline, '', 'deadline absent')
+        expectEqual(sparse.durationGuessed, true, 'guessed flag')
+        const empty = aiDraft.formFromDraft({}, hcm)
+        expectEqual(JSON.stringify(empty), JSON.stringify(aiDraft.EMPTY_FORM), 'empty draft')
+      },
+    )
+
+    await check('T16c', 'AI: form validation and the TaskCreateRequest it builds', async () => {
+      reset()
+      const { aiDraft } = await load(server)
+      const hcm = 'Asia/Ho_Chi_Minh'
+      const blank = aiDraft.validateForm(aiDraft.EMPTY_FORM, hcm)
+      expectEqual(blank.ok, false, 'empty form rejected')
+      expectEqual(
+        Object.keys(blank.errors).sort().join(','),
+        'category,durationMinutes,priority,title',
+        'required fields',
+      )
+      const form = {
+        ...aiDraft.EMPTY_FORM,
+        title: '  Ôn thi  ',
+        durationMinutes: '150',
+        deadline: '2026-12-04T00:00',
+        priority: 'HIGH',
+        category: 'STUDY',
+      }
+      const ok = aiDraft.validateForm(form, hcm)
+      expectEqual(ok.ok, true, 'valid form')
+      expectEqual(
+        JSON.stringify(ok.request),
+        JSON.stringify({
+          title: 'Ôn thi',
+          deadline: '2026-12-03T17:00:00.000Z',
+          priority: 'HIGH',
+          category: 'STUDY',
+          estimatedDurationMinutes: 150,
+        }),
+        'request (no description, trimmed title)',
+      )
+      for (const bad of ['0', '-5', '1.5', 'abc', '2147483648']) {
+        const result = aiDraft.validateForm({ ...form, durationMinutes: bad }, hcm)
+        expectEqual(Boolean(result.errors?.durationMinutes), true, `duration ${bad} rejected`)
+      }
+      const long = aiDraft.validateForm({ ...form, title: 'a'.repeat(256) }, hcm)
+      expectEqual(Boolean(long.errors?.title), true, 'title > 255 rejected')
+      const noDeadline = aiDraft.validateForm({ ...form, deadline: '', description: ' x ' }, hcm)
+      expectEqual(noDeadline.request.deadline, undefined, 'no deadline sent')
+      expectEqual(noDeadline.request.description, 'x', 'description trimmed')
+      expectEqual(
+        JSON.stringify(
+          aiDraft.draftErrorsFrom({ estimatedDurationMinutes: 'must be > 0', unknown: 'x' }),
+        ),
+        JSON.stringify({ durationMinutes: 'must be > 0' }),
+        'backend field errors mapped',
+      )
+    })
+
+    await check('T16d', 'AI: text limit counts code points; blank text is not sent', async () => {
+      reset()
+      const { aiDraft } = await load(server)
+      expectEqual(aiDraft.codePointLength('😀a'), 2, 'emoji = 1')
+      expectEqual(aiDraft.parseTextError('   ') !== null, true, 'blank rejected')
+      expectEqual(aiDraft.parseTextError('😀'.repeat(1000)), null, '1000 emoji accepted')
+      expectEqual(aiDraft.parseTextError('a'.repeat(1001)) !== null, true, '1001 rejected')
+    })
+
+    await check(
+      'T16e',
+      'AI: parse and create send the right requests; 503 is an ApiError',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiApi } = await load(server)
+        useFakeFetch(({ url }) =>
+          url.endsWith('/ai/tasks/parse')
+            ? json(503, { success: false, code: 'AI_UNAVAILABLE', message: 'AI unavailable' })
+            : json(201, { success: true, data: { id: 5, title: 'Ôn thi' } }),
+        )
+        await expectApiError(aiApi.parseTask('Ôn thi'), 503, 'AI_UNAVAILABLE')
+        expectEqual(calls[0].method, 'POST', 'parse method')
+        expectEqual(calls[0].url, '/api/v1/ai/tasks/parse', 'parse URL')
+        expectEqual(calls[0].body, JSON.stringify({ text: 'Ôn thi' }), 'parse body')
+        expectEqual(store.get(KEY), 'tok-a', 'session kept on 503')
+        const task = await aiApi.createTask({
+          title: 'Ôn thi',
+          priority: 'HIGH',
+          category: 'STUDY',
+          estimatedDurationMinutes: 150,
+        })
+        expectEqual(task.id, 5, 'created task')
+        expectEqual(calls[1].url, '/api/v1/tasks', 'create URL')
+        expectEqual(calls[1].method, 'POST', 'create method')
+        expectEqual(calls.length, 2, 'no other request')
+      },
+    )
+
+    await check(
+      'T16f',
+      'AI: a late result after a newer request or a token change is dropped',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiDraft, auth } = await load(server)
+        const guard = aiDraft.createRequestGuard()
+        const first = guard.begin()
+        expectEqual(guard.isCurrent(first), true, 'current')
+        const second = guard.begin()
+        expectEqual(guard.isCurrent(first), false, 'older request dropped')
+        expectEqual(guard.isCurrent(second), true, 'newest kept')
+        auth.setToken('tok-b')
+        expectEqual(guard.isCurrent(second), false, 'other account dropped')
+        const third = guard.begin()
+        guard.cancel()
+        expectEqual(guard.isCurrent(third), false, 'cancelled (page closed)')
+      },
+    )
+
+    // ---------- T17: LEADER assignments (FE-AS-01) ----------
+
+    const isList = (req) => req.method === 'GET' && req.url === '/api/v1/assignments?groupId=7'
+    const isCreate = (req) => req.method === 'POST' && req.url === '/api/v1/assignments'
+    const isRevoke = (req, id) =>
+      req.method === 'POST' && req.url === `/api/v1/assignments/${id}/revoke`
+    const isGroupGet = (req) => req.method === 'GET' && req.url === '/api/v1/groups/7'
+    const assignment = (id, status = 'PENDING') => ({
+      id,
+      assigneeUserId: 2,
+      assignmentStatus: status,
+      task: { taskId: id + 100, title: `T${id}`, priority: 'HIGH', taskStatus: 'TODO' },
+    })
+    const listBody = (...items) => json(200, { success: true, data: items })
+    const createdBody = (id) => json(201, { success: true, data: assignment(id) })
+    const notFound = () => json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+    const conflict = (code) => json(409, { success: false, code, message: 'x' })
+    const postCount = () => calls.filter((c) => c.method === 'POST').length
+    const getCount = (pred) => calls.filter((c) => pred(c)).length
+    const NEW_TASK = {
+      title: 'Thiết kế ERD',
+      priority: 'HIGH',
+      category: 'PROJECT',
+      estimatedDurationMinutes: 90,
+      groupId: 7,
+    }
+    // Role of user 1 in the group answered by the fake server (user 1 is the signed-in LEADER).
+    let myRole = 'LEADER'
+    const settleMany = async () => {
+      for (let i = 0; i < 6; i += 1) await settle()
+    }
+    const assignmentCalls = () => calls.filter((c) => c.url.includes('/assignments')).length
+    const baseRoutes = (req) => {
+      if (isGroupGet(req))
+        return groupWith('G', [
+          [1, myRole],
+          [2, 'MEMBER'],
+        ])
+      if (isList(req)) return listBody()
+      if (isCreate(req)) return createdBody(5)
+      return json(500, { success: false })
+    }
+    /** Opens group 7 and its assignment list as the LEADER; `custom` may answer a request before `baseRoutes`. */
+    async function openLeader(custom = () => undefined) {
+      reset({ [KEY]: 'fake-a' })
+      myRole = 'LEADER'
+      const modules = await load(server)
+      useFakeFetch((req) => custom(req) ?? baseRoutes(req))
+      modules.groups.openGroup(7)
+      modules.assignments.openAssignments(7, 1)
+      await settle()
+      return modules
+    }
+    const closeAll = ({ assignments, groups }) => {
+      assignments.closeAssignments()
+      groups.closeGroup()
+    }
+
+    await check('T17a', 'assignments: create sends one exact POST /assignments', async () => {
+      const m = await openLeader()
+      try {
+        const deadline = '2026-12-01T03:00:00.000Z'
+        const result = await m.assignments.createAssignment(1, { ...NEW_TASK, deadline })
+        expectEqual(result.status, 'created', 'status')
+        expectEqual(await result.listRefresh, 'ok', 'list refresh')
+        const post = calls.find((c) => c.method === 'POST')
+        expectEqual(post.url, '/api/v1/assignments', 'URL')
+        expectEqual(post.auth, 'Bearer fake-a', 'Authorization')
+        const body = JSON.parse(post.body)
+        expectEqual(Object.keys(body).sort().join(), 'assigneeUserId,newTask', 'body keys')
+        expectEqual(body.assigneeUserId, 1, 'assigneeUserId (the LEADER may assign to self)')
+        expectEqual(
+          Object.keys(body.newTask).sort().join(),
+          'category,deadline,estimatedDurationMinutes,groupId,priority,title',
+          'newTask keys',
+        )
+        expectEqual(body.newTask.title, 'Thiết kế ERD', 'title')
+        expectEqual(body.newTask.priority, 'HIGH', 'priority')
+        expectEqual(body.newTask.category, 'PROJECT', 'category')
+        expectEqual(body.newTask.estimatedDurationMinutes, 90, 'duration')
+        expectEqual(body.newTask.groupId, 7, 'groupId')
+        expectEqual(body.newTask.deadline, deadline, 'deadline')
+        expectEqual(postCount(), 1, 'POSTs')
+        const last = calls[calls.length - 1]
+        expectEqual(`${last.method} ${last.url}`, 'GET /api/v1/assignments?groupId=7', 'reload')
+      } finally {
+        closeAll(m)
+      }
+    })
+
+    await check('T17b', 'assignments: form validation, payload and helper rules', async () => {
+      reset()
+      const { assignmentsApi: a } = await load(server)
+      const form = {
+        title: '  Thiết kế ERD ',
+        priority: 'HIGH',
+        category: 'PROJECT',
+        duration: '90',
+        deadline: '',
+      }
+      const ok = a.buildNewTask(form, 7)
+      expectEqual(ok.ok, true, 'valid form')
+      expectEqual(ok.task.title, 'Thiết kế ERD', 'trimmed title')
+      expectEqual('deadline' in ok.task, false, 'no deadline key when empty')
+      expectEqual(ok.task.groupId, 7, 'groupId')
+      const withDeadline = a.buildNewTask({ ...form, deadline: '2026-12-01T10:00' }, 7)
+      expectEqual(
+        withDeadline.task.deadline,
+        new Date('2026-12-01T10:00').toISOString(),
+        'ISO deadline',
+      )
+      for (const duration of ['', '0', '-1', '1.5', 'abc', '1e3', '2147483648']) {
+        const r = a.buildNewTask({ ...form, duration }, 7)
+        expectEqual(r.ok === false && typeof r.errors.duration, 'string', `duration "${duration}"`)
+      }
+      expectEqual(a.buildNewTask({ ...form, duration: '2147483647' }, 7).ok, true, 'int32 max')
+      expectEqual(
+        a.buildNewTask({ ...form, title: '   ' }, 7).errors?.title !== undefined,
+        true,
+        'blank title',
+      )
+      expectEqual(a.buildNewTask({ ...form, title: 'x'.repeat(256) }, 7).ok, false, 'title 256')
+      expectEqual(a.buildNewTask({ ...form, title: 'x'.repeat(255) }, 7).ok, true, 'title 255')
+      expectEqual(a.buildNewTask({ ...form, priority: '' }, 7).ok, false, 'priority')
+      expectEqual(a.buildNewTask({ ...form, category: '' }, 7).ok, false, 'category')
+      expectEqual(a.buildNewTask({ ...form, deadline: 'abc' }, 7).ok, false, 'bad deadline')
+      const members = [
+        { userId: 1, role: 'LEADER', status: 'ACTIVE' },
+        { userId: 2, role: 'MEMBER', status: 'ACTIVE' },
+        { userId: 3, role: 'MEMBER', status: 'INACTIVE' },
+        { role: 'MEMBER', status: 'ACTIVE' },
+      ]
+      expectEqual(
+        a
+          .assignableMembers(members)
+          .map((m) => m.userId)
+          .join(),
+        '1,2',
+        'assignable members (LEADER included)',
+      )
+      const row = (id, assignmentStatus) => ({ id, assignmentStatus })
+      expectEqual(a.canRevoke(row(5, 'PENDING')), true, 'PENDING')
+      expectEqual(a.canRevoke(row(5, 'ACCEPTED')), true, 'ACCEPTED')
+      expectEqual(a.canRevoke(row(5, 'DECLINED')), false, 'DECLINED')
+      expectEqual(a.canRevoke(row(5, 'REVOKED')), false, 'REVOKED')
+      expectEqual(a.canRevoke(row(0, 'PENDING')), false, 'id 0')
+      for (const bad of [undefined, null, {}, { id: 0 }, { id: -1 }, { id: 1.5 }, { id: '7' }]) {
+        expectEqual(a.isConfirmedAssignment(bad), false, `invalid ${JSON.stringify(bad)}`)
+      }
+      expectEqual(a.isConfirmedAssignment({ id: 7 }), true, 'valid id')
+    })
+
+    await check(
+      'T17c',
+      'assignments: revoke posts to the assignment id, then reloads',
+      async () => {
+        let listCalls = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            listCalls += 1
+            return listBody(assignment(5, listCalls === 1 ? 'PENDING' : 'REVOKED'))
+          }
+          if (isRevoke(req, 5)) return json(200, { success: true, data: assignment(5, 'REVOKED') })
+        })
+        try {
+          expectEqual(
+            m.assignments.getAssignmentsSnapshot().list.items[0].assignmentStatus,
+            'PENDING',
+            'before',
+          )
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.status, 'ok', 'status')
+          const post = calls.find((c) => c.method === 'POST')
+          expectEqual(post.url, '/api/v1/assignments/5/revoke', 'URL')
+          expectEqual(post.body, undefined, 'no body')
+          const list = m.assignments.getAssignmentsSnapshot().list
+          expectEqual(list.items[0].assignmentStatus, 'REVOKED', 'after')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check('T17d', 'assignments: a create sent before a token change is dropped', async () => {
+      const post = deferred()
+      const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
+      try {
+        const pending = m.assignments.createAssignment(2, NEW_TASK)
+        m.auth.setToken('fake-b')
+        await settle()
+        const sent = calls.length
+        post.release(createdBody(5))
+        expectEqual((await pending).status, 'stale', 'result')
+        await settle()
+        expectEqual(calls.length, sent, 'requests after the stale create')
+        expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+      } finally {
+        closeAll(m)
+      }
+    })
+
+    await check(
+      'T17e',
+      'assignments: a late list of another group or a closed panel is dropped',
+      async () => {
+        const m = await openLeader()
+        try {
+          const slow = deferred()
+          useFakeFetch((req) =>
+            req.url === '/api/v1/assignments?groupId=7' ? slow.promise : listBody(assignment(9)),
+          )
+          void m.assignments.refreshAssignments()
+          m.assignments.openAssignments(8, 1)
+          await settle()
+          slow.release(listBody(assignment(1)))
+          await settle()
+          const list = m.assignments.getAssignmentsSnapshot().list
+          expectEqual(list.items.map((i) => i.id).join(), '9', 'items of the open group only')
+          m.assignments.closeAssignments()
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'idle', 'closed')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17f',
+      'assignments: 403 clears the list and drops pending results before the group reload',
+      async () => {
+        const lateList = deferred()
+        let lists = 0
+        let atReload = null
+        let m
+        m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1 ? listBody(assignment(5)) : lateList.promise
+          }
+          if (isRevoke(req, 5)) return forbidden()
+          if (isGroupGet(req) && m) {
+            const { list } = m.assignments.getAssignmentsSnapshot()
+            atReload = `${list.status}:${list.items.length}`
+          }
+        })
+        try {
+          const groupGets = getCount(isGroupGet)
+          myRole = 'MEMBER'
+          const refresh = m.assignments.refreshAssignments()
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.kind, 'forbidden', 'kind')
+          expectEqual(getCount(isGroupGet), groupGets + 1, 'group reloaded once')
+          expectEqual(atReload, 'forbidden:0', 'list state when the group reload started')
+          lateList.release(listBody(assignment(5)))
+          await refresh
+          await settle()
+          const list = m.assignments.getAssignmentsSnapshot().list
+          expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'late list ignored')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17g',
+      'assignments: 403 on the list clears it and reloads the group',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        myRole = 'MEMBER'
+        const m = await load(server)
+        useFakeFetch((req) => (isList(req) ? forbidden() : baseRoutes(req)))
+        m.groups.openGroup(7)
+        m.assignments.openAssignments(7, 1)
+        await settle()
+        try {
+          const { list } = m.assignments.getAssignmentsSnapshot()
+          expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'list')
+          expectEqual(getCount(isGroupGet), 2, 'group GETs (open + permission refresh)')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17h',
+      'assignments: 409 on create reloads the list, then reports the conflict',
+      async () => {
+        const m = await openLeader((req) =>
+          isCreate(req) ? conflict('ASSIGNMENT_ALREADY_ACTIVE') : undefined,
+        )
+        try {
+          const before = getCount(isList)
+          const result = await m.assignments.createAssignment(2, NEW_TASK)
+          expectEqual(result.status, 'error', 'status')
+          expectEqual(result.error.status, 409, 'HTTP status')
+          expectEqual(result.error.code, 'ASSIGNMENT_ALREADY_ACTIVE', 'code')
+          expectEqual(getCount(isList), before + 1, 'list reloaded before the result')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    const unconfirmedCases = [
+      ['201 with an unreadable body', () => new Response('<html>oops', { status: 201 })],
+      ['201 with an empty body', () => new Response('', { status: 201 })],
+      ['204', () => new Response(null, { status: 204 })],
+      ['201 with null data', () => json(201, { success: true, data: null })],
+      ['201 without an id', () => json(201, { success: true, data: {} })],
+      ['201 with id 0', () => json(201, { success: true, data: { id: 0 } })],
+      ['201 with a string id', () => json(201, { success: true, data: { id: '7' } })],
+      ['201 with a fractional id', () => json(201, { success: true, data: { id: 1.5 } })],
+      ['POST 502 (JSON)', () => json(502, { success: false, code: 'BAD_GATEWAY', message: 'x' })],
+      ['POST 502 (not JSON)', () => new Response('Bad Gateway', { status: 502 })],
+      ['POST 500', () => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })],
+      ['network failure', () => Promise.reject(new TypeError('fetch failed'))],
+    ]
+    for (const [name, reply] of unconfirmedCases) {
+      await check(
+        'T17i',
+        `assignments: ${name} is unconfirmed and a refresh never resends`,
+        async () => {
+          const m = await openLeader((req) => (isCreate(req) ? reply() : undefined))
+          try {
+            const result = await m.assignments.createAssignment(2, NEW_TASK)
+            expectEqual(result.status, 'unconfirmed', 'status')
+            expectEqual(postCount(), 1, 'POSTs after the create')
+            expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+            const gets = getCount((c) => c.method === 'GET')
+            for (let i = 0; i < 3; i += 1) {
+              expectEqual(await m.assignments.refreshAssignments(), 'ok', 'refresh')
+            }
+            expectEqual(postCount(), 1, 'POSTs after three refreshes')
+            expectEqual(
+              getCount((c) => c.method === 'GET'),
+              gets + 3,
+              'GETs sent by the refreshes',
+            )
+            // A manual retry is a new, deliberate create with the same fields.
+            await m.assignments.createAssignment(2, NEW_TASK)
+            expectEqual(postCount(), 2, 'POSTs after a manual retry')
+            const [first, second] = calls.filter((c) => c.method === 'POST')
+            expectEqual(
+              JSON.stringify(JSON.parse(second.body)),
+              JSON.stringify(JSON.parse(first.body)),
+              'retry body',
+            )
+          } finally {
+            closeAll(m)
+          }
+        },
+      )
+    }
+
+    await check(
+      'T17j',
+      'assignments: a valid POST id is reported at once; the list reload is separate',
+      async () => {
+        const reload = deferred()
+        let created = false
+        const m = await openLeader((req) => {
+          if (isCreate(req)) {
+            created = true
+            return createdBody(5)
+          }
+          if (isList(req) && created) return reload.promise
+        })
+        try {
+          const result = await m.assignments.createAssignment(2, NEW_TASK)
+          expectEqual(result.status, 'created', 'create confirmed while the list GET is pending')
+          const snapshot = m.assignments.getAssignmentsSnapshot()
+          expectEqual(snapshot.listPending, true, 'list GET pending')
+          expectEqual(snapshot.pendingWrite, false, 'pendingWrite')
+          expectEqual(
+            (await m.assignments.createAssignment(2, NEW_TASK)).status,
+            'busy',
+            'a new create waits for the list GET',
+          )
+          expectEqual(postCount(), 1, 'POSTs while the list GET is pending')
+          reload.release(json(500, { success: false, code: 'X', message: 'x' }))
+          expectEqual(await result.listRefresh, 'error', 'list refresh outcome')
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'error', 'list status')
+          expectEqual(m.assignments.getAssignmentsSnapshot().listPending, false, 'listPending')
+          expectEqual(await m.assignments.refreshAssignments(), 'error', 'refresh while failing')
+          expectEqual(await m.assignments.refreshAssignments(), 'error', 'refresh again')
+          expectEqual(postCount(), 1, 'POSTs after the failed refreshes')
+          created = false
+          expectEqual(await m.assignments.refreshAssignments(), 'ok', 'refresh once the list loads')
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'ready', 'list status')
+          expectEqual(postCount(), 1, 'POSTs in total')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17k',
+      'assignments: a second write or a refresh during a write is busy',
+      async () => {
+        const post = deferred()
+        const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
+        try {
+          const first = m.assignments.createAssignment(2, NEW_TASK)
+          expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'busy', 'create')
+          expectEqual((await m.assignments.revokeAssignment(5)).status, 'busy', 'revoke')
+          expectEqual(await m.assignments.refreshAssignments(), 'busy', 'refresh')
+          expectEqual(postCount(), 1, 'POSTs')
+          post.release(createdBody(5))
+          expectEqual((await first).status, 'created', 'first create')
+          expectEqual(postCount(), 1, 'POSTs after release')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    for (const [name, listReply, kind, reloadsGroup] of [
+      ['the row is gone from a loadable list', () => listBody(), 'assignment-missing', false],
+      ['the list is 404 (group gone)', () => notFound(), 'group-missing', true],
+      ['the list is 403 (access lost)', () => forbidden(), 'forbidden', true],
+      ['the row is still listed', () => listBody(assignment(5)), 'other', false],
+    ]) {
+      await check('T17l', `assignments: revoke 404, ${name} → ${kind}`, async () => {
+        let lists = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1 ? listBody(assignment(5)) : listReply()
+          }
+          if (isRevoke(req, 5)) return notFound()
+        })
+        try {
+          const groupGets = getCount(isGroupGet)
+          myRole = 'MEMBER'
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.status, 'error', 'status')
+          expectEqual(result.kind, kind, 'kind')
+          expectEqual(getCount(isGroupGet), groupGets + (reloadsGroup ? 1 : 0), 'group reloads')
+          const { list } = m.assignments.getAssignmentsSnapshot()
+          if (reloadsGroup)
+            expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'list')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      })
+    }
+
+    await check(
+      'T17m',
+      'assignments: revoke 409 reloads the list and reports a conflict',
+      async () => {
+        const m = await openLeader((req) =>
+          isRevoke(req, 5) ? conflict('DATA_CONFLICT') : undefined,
+        )
+        try {
+          const before = getCount(isList)
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.kind, 'conflict', 'kind')
+          expectEqual(getCount(isList), before + 1, 'list reloaded')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    for (const [name, recheckReply, unlocks] of [
+      [
+        'the group says MEMBER',
+        () =>
+          groupWith('G', [
+            [1, 'MEMBER'],
+            [2, 'LEADER'],
+          ]),
+        false,
+      ],
+      [
+        'the user leads a different group',
+        () =>
+          json(200, {
+            success: true,
+            data: {
+              id: 8,
+              groupName: 'Other',
+              members: [{ userId: 1, email: 'u1@x', role: 'LEADER', status: 'ACTIVE' }],
+            },
+          }),
+        false,
+      ],
+      ['the group GET fails', () => json(500, { success: false, code: 'X', message: 'x' }), false],
+      [
+        'the group says ACTIVE LEADER',
+        () =>
+          groupWith('G', [
+            [1, 'LEADER'],
+            [2, 'MEMBER'],
+          ]),
+        true,
+      ],
+    ]) {
+      await check(
+        'T17o',
+        `assignments: after 403, nothing is sent until the group recheck (${name})`,
+        async () => {
+          const recheck = deferred()
+          let groupGets = 0
+          const m = await openLeader((req) => {
+            if (isGroupGet(req)) {
+              groupGets += 1
+              if (groupGets === 2) return recheck.promise
+            }
+            if (isRevoke(req, 5)) return forbidden()
+          })
+          try {
+            myRole = 'MEMBER' // any later group GET (not the pending recheck) says MEMBER
+            const revoked = await m.assignments.revokeAssignment(5)
+            expectEqual(revoked.kind, 'forbidden', 'revoke result')
+            expectEqual(groupGets, 2, 'recheck group GET started')
+            const { list } = m.assignments.getAssignmentsSnapshot()
+            expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'list')
+            // The role recheck is pending: GET, create and revoke are all locked and send nothing.
+            const sent = calls.length
+            expectEqual(await m.assignments.refreshAssignments(), 'locked', 'refresh')
+            expectEqual(
+              (await m.assignments.createAssignment(2, NEW_TASK)).status,
+              'locked',
+              'create',
+            )
+            expectEqual((await m.assignments.revokeAssignment(5)).status, 'locked', 'revoke')
+            expectEqual(calls.length, sent, 'requests while the recheck is pending')
+            recheck.release(recheckReply())
+            await settleMany()
+            const lists = getCount(isList)
+            if (unlocks) {
+              const after = m.assignments.getAssignmentsSnapshot().list
+              expectEqual(after.status, 'ready', 'list reloaded after the LEADER was confirmed')
+              expectEqual(await m.assignments.refreshAssignments(), 'ok', 'refresh after unlock')
+              expectEqual(getCount(isList), lists + 1, 'GETs after unlock')
+            } else {
+              const before = assignmentCalls()
+              const after = m.assignments.getAssignmentsSnapshot().list
+              expectEqual(`${after.status}:${after.items.length}`, 'forbidden:0', 'still locked')
+              expectEqual(
+                (await m.assignments.createAssignment(2, NEW_TASK)).status,
+                'locked',
+                'create',
+              )
+              expectEqual((await m.assignments.revokeAssignment(5)).status, 'locked', 'revoke')
+              expectEqual(assignmentCalls(), before, 'assignment requests while still locked')
+            }
+            expectEqual(postCount(), 1, 'POSTs (only the 403 revoke)')
+          } finally {
+            closeAll(m)
+          }
+        },
+      )
+    }
+
+    await check('T17p', 'assignments: a new create waits while a list GET is pending', async () => {
+      const slow = deferred()
+      const m = await openLeader()
+      try {
+        useFakeFetch((req) => (isList(req) ? slow.promise : baseRoutes(req)))
+        const refresh = m.assignments.refreshAssignments()
+        expectEqual(m.assignments.getAssignmentsSnapshot().listPending, true, 'listPending')
+        expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'busy', 'create')
+        expectEqual(postCount(), 0, 'POSTs while the list GET is pending')
+        slow.release(listBody())
+        expectEqual(await refresh, 'ok', 'refresh')
+        expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'created', 'create')
+        expectEqual(postCount(), 1, 'POSTs after the list GET ended')
+      } finally {
+        closeAll(m)
+      }
+    })
+
+    await check(
+      'T17n',
+      'assignments: closing the panel or another group drops the create',
+      async () => {
+        const post = deferred()
+        const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
+        try {
+          const sent = postCount()
+          expectEqual(
+            (await m.assignments.createAssignment(2, { ...NEW_TASK, groupId: 8 })).status,
+            'stale',
+            'task for another group',
+          )
+          expectEqual(postCount(), sent, 'no POST for another group')
+          const pending = m.assignments.createAssignment(2, NEW_TASK)
+          m.assignments.closeAssignments()
+          const afterClose = calls.length
+          post.release(createdBody(5))
+          expectEqual((await pending).status, 'stale', 'result after close')
+          await settle()
+          expectEqual(calls.length, afterClose, 'requests after close')
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'idle', 'list')
+        } finally {
+          closeAll(m)
         }
       },
     )
