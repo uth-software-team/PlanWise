@@ -12,7 +12,11 @@
 //     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
 //         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
 //     T18 forgot / reset password (FE-AU-04): exact requests without a token, invalid-link detection, field errors.
-//     T19 email verification (AU-05): register 202 → void, verify / resend requests, 403 EMAIL_NOT_VERIFIED and 429
+//     T19 pending assignment inbox (FE-AS-02): GET ?status=PENDING, accept/decline by assignment id, blank reason,
+//         409 recovery by GET only (never a second POST), account switch / route exit with GET or POST in flight,
+//         an older GET never brings back a removed item,
+//         decline 409 / 404 / 5xx / network / unreadable 2xx lock the item (no second POST). Store assertions only; UI behaviour is a manual check.
+//     T20 email verification (AU-05): register 202 → void, verify / resend requests, 403 EMAIL_NOT_VERIFIED and 429
 //         messages, token read from the URL fragment, new public-only pages refused as redirect targets.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
@@ -80,6 +84,7 @@ async function load(server) {
   const assignmentsApi = await server.ssrLoadModule(
     '/src/features/assignments/api/assignmentsApi.ts',
   )
+  const inbox = await server.ssrLoadModule('/src/features/assignments/pendingInboxStore.ts')
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
@@ -96,6 +101,7 @@ async function load(server) {
     aiApi,
     assignments,
     assignmentsApi,
+    inbox,
     authApi,
     authErrors,
     verifyLink,
@@ -1850,6 +1856,378 @@ async function unitChecks() {
       },
     )
 
+    // ---------- T19: pending assignment inbox (FE-AS-02) ----------
+
+    const isInbox = (req) =>
+      req.method === 'GET' && req.url === '/api/v1/assignments?status=PENDING'
+    const isAccept = (req, id) =>
+      req.method === 'POST' && req.url === `/api/v1/assignments/${id}/accept`
+    const isDecline = (req, id) =>
+      req.method === 'POST' && req.url === `/api/v1/assignments/${id}/decline`
+    const inboxItem = (id) => ({
+      id,
+      assigneeUserId: 1,
+      assignmentStatus: 'PENDING',
+      task: { taskId: id + 100, title: `T${id}`, priority: 'HIGH', taskStatus: 'TODO' },
+    })
+    const answered = (id, status) =>
+      json(200, { success: true, data: { ...inboxItem(id), assignmentStatus: status } })
+    const serverError = () => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+    const inboxGets = () => calls.filter(isInbox).length
+    const inboxIds = (m) =>
+      m.inbox
+        .getInboxSnapshot()
+        .items.map((i) => i.id)
+        .join()
+    /** Opens the inbox as fake-a; `custom` may answer a request before the default list [5, 6]. */
+    async function openInboxAs(custom = () => undefined) {
+      reset({ [KEY]: 'fake-a' })
+      const modules = await load(server)
+      useFakeFetch(
+        (req) =>
+          custom(req) ?? (isInbox(req) ? listBody(inboxItem(5), inboxItem(6)) : serverError()),
+      )
+      modules.inbox.openInbox()
+      await settleMany()
+      return modules
+    }
+
+    await check('T19a', 'inbox: exact GET, accept and decline use the assignment id', async () => {
+      const m = await openInboxAs((req) => {
+        if (isAccept(req, 5)) return answered(5, 'ACCEPTED')
+        if (isDecline(req, 6)) return answered(6, 'DECLINED')
+      })
+      try {
+        expectEqual(calls[0].url, '/api/v1/assignments?status=PENDING', 'GET URL (no groupId)')
+        expectEqual(calls[0].auth, 'Bearer fake-a', 'GET Authorization')
+        expectEqual(inboxIds(m), '5,6', 'items')
+        expectEqual((await m.inbox.acceptInboxAssignment(5)).status, 'ok', 'accept')
+        const accept = calls.find((c) => c.method === 'POST')
+        expectEqual(accept.url, '/api/v1/assignments/5/accept', 'accept URL (id 5, not taskId 105)')
+        expectEqual(accept.body, undefined, 'accept has no body')
+        expectEqual(accept.auth, 'Bearer fake-a', 'accept Authorization')
+        const declined = await m.inbox.declineInboxAssignment(6, '  Đang bận thi  ')
+        expectEqual(declined.status, 'ok', 'decline')
+        const decline = calls.filter((c) => c.method === 'POST')[1]
+        expectEqual(decline.url, '/api/v1/assignments/6/decline', 'decline URL')
+        expectEqual(decline.body, JSON.stringify({ reason: 'Đang bận thi' }), 'decline body')
+        expectEqual(postCount(), 2, 'POSTs')
+        expectEqual(inboxIds(m), '', 'both removed after confirmed success')
+      } finally {
+        m.inbox.closeInbox()
+      }
+    })
+
+    await check(
+      'T19b',
+      'inbox: a blank decline reason is rejected before any request',
+      async () => {
+        const m = await openInboxAs((req) =>
+          isDecline(req, 5) ? answered(5, 'DECLINED') : undefined,
+        )
+        try {
+          expectEqual(m.assignmentsApi.normalizeDeclineReason('  x y '), 'x y', 'trimmed')
+          expectEqual(m.assignmentsApi.normalizeDeclineReason(' \n\t '), null, 'blank')
+          for (const blank of ['', '   ', '\n\t ']) {
+            expectEqual(
+              (await m.inbox.declineInboxAssignment(5, blank)).status,
+              'invalid',
+              'status',
+            )
+          }
+          expectEqual(postCount(), 0, 'POSTs for a blank reason')
+          expectEqual(inboxIds(m), '5,6', 'items untouched')
+          expectEqual((await m.inbox.declineInboxAssignment(5, ' vì lý do ')).status, 'ok', 'valid')
+          expectEqual(postCount(), 1, 'POSTs')
+        } finally {
+          m.inbox.closeInbox()
+        }
+      },
+    )
+
+    await check('T19c', 'inbox: an item is busy during its POST and never sent twice', async () => {
+      const post = deferred()
+      const m = await openInboxAs((req) => (isAccept(req, 5) ? post.promise : undefined))
+      try {
+        const pending = m.inbox.acceptInboxAssignment(5)
+        expectEqual(m.inbox.getInboxSnapshot().busyIds.join(), '5', 'busyIds during the POST')
+        expectEqual(inboxIds(m), '5,6', 'item stays until the POST is confirmed')
+        expectEqual((await m.inbox.acceptInboxAssignment(5)).status, 'ignored', 'second accept')
+        expectEqual((await m.inbox.declineInboxAssignment(5, 'x')).status, 'ignored', 'decline')
+        expectEqual(postCount(), 1, 'POSTs while busy')
+        post.release(answered(5, 'ACCEPTED'))
+        expectEqual((await pending).status, 'ok', 'result')
+        expectEqual(m.inbox.getInboxSnapshot().busyIds.length, 0, 'busyIds after')
+        expectEqual(inboxIds(m), '6', 'item removed after confirmed success')
+      } finally {
+        m.inbox.closeInbox()
+      }
+    })
+
+    await check(
+      'T19d',
+      'inbox: 409 reloads with GET; re-enabled only if still PENDING',
+      async () => {
+        for (const [after, outcome, ids] of [
+          [[inboxItem(5), inboxItem(6)], 'pending', '5,6'],
+          [[inboxItem(6)], 'gone', '6'],
+        ]) {
+          let gets = 0
+          const m = await openInboxAs((req) => {
+            if (isAccept(req, 5)) return conflict('DATA_CONFLICT')
+            if (isInbox(req)) {
+              gets += 1
+              return gets === 1 ? listBody(inboxItem(5), inboxItem(6)) : listBody(...after)
+            }
+          })
+          try {
+            const result = await m.inbox.acceptInboxAssignment(5)
+            expectEqual(result.status, 'recovered', 'status')
+            expectEqual(result.outcome, outcome, 'outcome')
+            expectEqual(inboxIds(m), ids, 'items after the reload')
+            expectEqual(
+              m.inbox.getInboxSnapshot().lockedIds.length,
+              0,
+              'lockedIds after the reload',
+            )
+            expectEqual(postCount(), 1, 'POSTs (never replayed)')
+            expectEqual(inboxGets(), 2, 'GETs')
+          } finally {
+            m.inbox.closeInbox()
+          }
+        }
+      },
+    )
+
+    await check(
+      'T19e',
+      'inbox: 409 and a failed reload keep the item locked until a GET confirms',
+      async () => {
+        let mode = 'ok'
+        const m = await openInboxAs((req) => {
+          if (isAccept(req, 5)) return conflict('DATA_CONFLICT')
+          if (isInbox(req) && mode === 'fail') return serverError()
+        })
+        try {
+          mode = 'fail'
+          const result = await m.inbox.acceptInboxAssignment(5)
+          expectEqual(result.status, 'recovered', 'status')
+          expectEqual(result.outcome, 'unknown', 'outcome')
+          let snap = m.inbox.getInboxSnapshot()
+          expectEqual(snap.lockedIds.join(), '5', 'locked')
+          expectEqual(snap.status, 'error', 'list status')
+          const again = await m.inbox.acceptInboxAssignment(5)
+          expectEqual(again.status, 'ignored', 'accept while locked')
+          const decline = await m.inbox.declineInboxAssignment(5, 'x')
+          expectEqual(decline.status, 'ignored', 'decline while locked')
+          expectEqual(await m.inbox.refreshInbox(), 'error', 'retry GET fails again')
+          expectEqual(m.inbox.getInboxSnapshot().lockedIds.join(), '5', 'still locked')
+          mode = 'ok'
+          expectEqual(await m.inbox.refreshInbox(), 'ok', 'retry GET')
+          snap = m.inbox.getInboxSnapshot()
+          expectEqual(snap.lockedIds.length, 0, 'unlocked: still PENDING')
+          expectEqual(snap.status, 'ready', 'ready')
+          expectEqual(postCount(), 1, 'POSTs (never replayed)')
+        } finally {
+          m.inbox.closeInbox()
+        }
+      },
+    )
+
+    await check('T19f', 'inbox: a GET sent before an account switch is dropped', async () => {
+      const slow = deferred()
+      let first = true
+      const m = await openInboxAs((req) => {
+        if (isInbox(req) && req.auth === 'Bearer fake-a' && first) {
+          first = false
+          return slow.promise
+        }
+        if (isInbox(req) && req.auth === 'Bearer fake-b') return listBody(inboxItem(7))
+      })
+      try {
+        m.auth.setToken('fake-b')
+        await settleMany()
+        expectEqual(inboxIds(m), '7', "account b's list")
+        slow.release(listBody(inboxItem(99)))
+        await settleMany()
+        expectEqual(inboxIds(m), '7', 'late list of account a ignored')
+        // A late failure is ignored too.
+        const slowFail = deferred()
+        useFakeFetch((req) =>
+          req.auth === 'Bearer fake-b' ? listBody(inboxItem(7)) : slowFail.promise,
+        )
+        m.auth.setToken('fake-c')
+        m.auth.setToken('fake-b')
+        await settleMany()
+        slowFail.release(serverError())
+        await settleMany()
+        expectEqual(m.inbox.getInboxSnapshot().status, 'ready', 'late failure ignored')
+        expectEqual(inboxIds(m), '7', 'list after the late failure')
+      } finally {
+        m.inbox.closeInbox()
+      }
+    })
+
+    await check('T19g', 'inbox: a POST sent before an account switch is dropped', async () => {
+      for (const reply of [() => answered(5, 'ACCEPTED'), () => conflict('DATA_CONFLICT')]) {
+        const post = deferred()
+        const m = await openInboxAs((req) => {
+          if (isAccept(req, 5)) return post.promise
+          if (isInbox(req) && req.auth === 'Bearer fake-b') return listBody(inboxItem(7))
+        })
+        try {
+          const pending = m.inbox.acceptInboxAssignment(5)
+          m.auth.setToken('fake-b')
+          await settleMany()
+          const sent = calls.length
+          post.release(reply())
+          expectEqual((await pending).status, 'stale', 'result')
+          await settleMany()
+          expectEqual(calls.length, sent, 'no request after the stale POST (no recovery GET)')
+          expectEqual(inboxIds(m), '7', "account b's list untouched")
+          expectEqual(m.inbox.getInboxSnapshot().busyIds.length, 0, 'busyIds')
+        } finally {
+          m.inbox.closeInbox()
+        }
+      }
+    })
+
+    await check('T19h', 'inbox: leaving the page drops GET and POST results', async () => {
+      const slow = deferred()
+      const m = await openInboxAs((req) =>
+        isInbox(req) && inboxGets() > 1 ? slow.promise : undefined,
+      )
+      try {
+        const refresh = m.inbox.refreshInbox()
+        m.inbox.closeInbox()
+        slow.release(listBody(inboxItem(99)))
+        expectEqual(await refresh, 'stale', 'GET after leaving')
+        expectEqual(m.inbox.getInboxSnapshot().status, 'idle', 'state cleared')
+        expectEqual(inboxIds(m), '', 'no items')
+      } finally {
+        m.inbox.closeInbox()
+      }
+      for (const reply of [() => answered(5, 'ACCEPTED'), () => conflict('DATA_CONFLICT')]) {
+        const post = deferred()
+        const m2 = await openInboxAs((req) => (isAccept(req, 5) ? post.promise : undefined))
+        try {
+          const pending = m2.inbox.acceptInboxAssignment(5)
+          m2.inbox.closeInbox()
+          const sent = calls.length
+          post.release(reply())
+          expectEqual((await pending).status, 'stale', 'POST after leaving')
+          await settleMany()
+          expectEqual(calls.length, sent, 'no request after leaving (no recovery GET)')
+          expectEqual(m2.inbox.getInboxSnapshot().status, 'idle', 'state cleared')
+        } finally {
+          m2.inbox.closeInbox()
+        }
+      }
+    })
+
+    await check(
+      'T19i',
+      'inbox: an older GET does not restore an item removed meanwhile',
+      async () => {
+        const slow = deferred()
+        const post = deferred()
+        const m = await openInboxAs((req) => {
+          if (isInbox(req) && inboxGets() > 1) return slow.promise
+          if (isAccept(req, 5)) return post.promise
+        })
+        try {
+          const refresh = m.inbox.refreshInbox()
+          const pending = m.inbox.acceptInboxAssignment(5)
+          post.release(answered(5, 'ACCEPTED'))
+          expectEqual((await pending).status, 'ok', 'accept')
+          expectEqual(inboxIds(m), '6', 'removed')
+          slow.release(listBody(inboxItem(5), inboxItem(6)))
+          expectEqual(await refresh, 'ok', 'older GET')
+          expectEqual(inboxIds(m), '6', 'the older GET did not bring item 5 back')
+          expectEqual(postCount(), 1, 'POSTs')
+        } finally {
+          m.inbox.closeInbox()
+        }
+      },
+    )
+
+    await check(
+      'T19j',
+      'inbox: decline 409 and a failed GET lock the item; no second POST until a GET confirms',
+      async () => {
+        for (const reloadAfter of ['pending', 'gone']) {
+          let getMode = 'ok'
+          const m = await openInboxAs((req) => {
+            if (isDecline(req, 5)) return conflict('DATA_CONFLICT')
+            if (isInbox(req) && getMode === 'fail') return serverError()
+            if (isInbox(req) && getMode === 'gone') return listBody(inboxItem(6))
+          })
+          try {
+            getMode = 'fail'
+            const result = await m.inbox.declineInboxAssignment(5, 'Đang bận')
+            expectEqual(result.status, 'recovered', 'status')
+            expectEqual(result.outcome, 'unknown', 'outcome')
+            expectEqual(m.inbox.getInboxSnapshot().lockedIds.join(), '5', 'locked')
+            expectEqual(inboxIds(m), '5,6', 'item kept (not removed, not actionable)')
+            for (let i = 0; i < 2; i += 1) {
+              const again = await m.inbox.declineInboxAssignment(5, 'Đang bận')
+              expectEqual(again.status, 'ignored', 'decline while locked')
+              expectEqual((await m.inbox.acceptInboxAssignment(5)).status, 'ignored', 'accept')
+            }
+            expectEqual(postCount(), 1, 'POSTs while locked')
+            expectEqual(await m.inbox.refreshInbox(), 'error', 'retry GET fails')
+            expectEqual(m.inbox.getInboxSnapshot().lockedIds.join(), '5', 'still locked')
+            getMode = reloadAfter === 'gone' ? 'gone' : 'ok'
+            expectEqual(await m.inbox.refreshInbox(), 'ok', 'retry GET')
+            expectEqual(m.inbox.getInboxSnapshot().lockedIds.length, 0, 'unlocked')
+            expectEqual(inboxIds(m), reloadAfter === 'gone' ? '6' : '5,6', 'items')
+            expectEqual(postCount(), 1, 'POSTs (never replayed automatically)')
+          } finally {
+            m.inbox.closeInbox()
+          }
+        }
+      },
+    )
+
+    await check(
+      'T19k',
+      'inbox: decline 404, 5xx, network error and unreadable 2xx lock the item and only GET',
+      async () => {
+        const failures = {
+          404: () => notFound(),
+          500: () => serverError(),
+          network: () => {
+            throw new TypeError('network down')
+          },
+          unreadable: () => new Response('<html>not json</html>', { status: 200 }),
+        }
+        for (const [name, failure] of Object.entries(failures)) {
+          let getMode = 'ok'
+          const m = await openInboxAs((req) => {
+            if (isDecline(req, 5)) return failure()
+            if (isInbox(req) && getMode === 'fail') return serverError()
+          })
+          try {
+            getMode = 'fail'
+            const result = await m.inbox.declineInboxAssignment(5, 'Đang bận')
+            expectEqual(result.status, 'recovered', `${name}: status`)
+            expectEqual(result.outcome, 'unknown', `${name}: outcome`)
+            expectEqual(m.inbox.getInboxSnapshot().lockedIds.join(), '5', `${name}: locked`)
+            const again = await m.inbox.declineInboxAssignment(5, 'Đang bận')
+            expectEqual(again.status, 'ignored', `${name}: decline while locked`)
+            expectEqual(postCount(), 1, `${name}: POSTs`)
+            expectEqual(inboxGets(), 2, `${name}: GETs (initial + recovery)`)
+            getMode = 'ok'
+            expectEqual(await m.inbox.refreshInbox(), 'ok', `${name}: retry GET`)
+            expectEqual(m.inbox.getInboxSnapshot().lockedIds.length, 0, `${name}: unlocked`)
+            expectEqual(postCount(), 1, `${name}: POSTs after the retry GET`)
+          } finally {
+            m.inbox.closeInbox()
+          }
+        }
+      },
+    )
+
     await check(
       'T18a',
       'forgotPassword: POST /auth/password/forgot {email}, no token, 202 → void',
@@ -1937,7 +2315,7 @@ async function unitChecks() {
       },
     )
 
-    await check('T19a', 'register: POST /auth/register, no token, 202 → void', async () => {
+    await check('T20a', 'register: POST /auth/register, no token, 202 → void', async () => {
       reset()
       const { authApi } = await load(server)
       useFakeFetch(() =>
@@ -1959,7 +2337,7 @@ async function unitChecks() {
     })
 
     await check(
-      'T19b',
+      'T20b',
       'verifyEmail and resendVerification send exact requests without a token',
       async () => {
         reset()
@@ -1982,7 +2360,7 @@ async function unitChecks() {
     )
 
     await check(
-      'T19c',
+      'T20c',
       'verify 400 {token} is an invalid link; 403 / 429 get their own messages',
       async () => {
         reset()
@@ -2038,7 +2416,7 @@ async function unitChecks() {
       },
     )
 
-    await check('T19d', 'tokenFromHash reads only #token= from the fragment', async () => {
+    await check('T20d', 'tokenFromHash reads only #token= from the fragment', async () => {
       reset()
       const { verifyLink } = await load(server)
       const cases = [

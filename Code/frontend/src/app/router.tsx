@@ -5,6 +5,7 @@ import { AppLayout } from '@/app/layouts/AppLayout'
 import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { APP_PAGES, DEFAULT_APP_PATH } from '@/app/nav'
 import { AiAssistantPage } from '@/features/ai/components/AiAssistantPage'
+import { PendingAssignmentsPage } from '@/features/assignments/components/PendingAssignmentsPage'
 import { CheckEmailPage } from '@/features/auth/components/CheckEmailPage'
 import { ForgotPasswordPage } from '@/features/auth/components/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/components/LoginPage'
@@ -68,6 +69,7 @@ export const router = createBrowserRouter([
             ),
           })),
           // Detail pages under a menu path; the sidebar keeps the parent item active (findNavItem).
+          { path: '/groups/inbox', element: <PendingAssignmentsPage /> },
           { path: '/groups/:groupId', element: <GroupDetailPage /> },
         ],
       },

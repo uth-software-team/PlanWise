@@ -6,6 +6,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 
+import java.time.Instant;
 import java.time.LocalTime;
 
 /**
@@ -40,6 +41,14 @@ public class User extends AuditableEntity {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    /** V14. NULL until the owner confirms the address; such an account cannot sign in. */
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
+    /** V14. Copied into the JWT claim "tv"; incremented on a password reset so older tokens stop working. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     protected User() {}
 
     public User(String email, String passwordHash, String fullName, String timezone) {
@@ -63,8 +72,21 @@ public class User extends AuditableEntity {
         this.planningEnd = planningEnd;
     }
 
-    /** UC-05 password reset. Caller passes an already encoded (BCrypt) hash. */
-    public void changePassword(String passwordHash) { this.passwordHash = passwordHash; }
+    /**
+     * UC-05 password reset. Caller passes an already encoded (BCrypt) hash. Also ends every session: tokens issued
+     * before carry the old {@code tokenVersion} and are rejected by the JWT validator.
+     */
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.tokenVersion++;
+    }
+
+    /** Email verification; keeps the first confirmation time if called again. */
+    public void markEmailVerified(Instant now) {
+        if (this.emailVerifiedAt == null) {
+            this.emailVerifiedAt = now;
+        }
+    }
 
     public void deactivate() { this.active = false; }
 
@@ -75,4 +97,7 @@ public class User extends AuditableEntity {
     public LocalTime getPlanningStart() { return planningStart; }
     public LocalTime getPlanningEnd() { return planningEnd; }
     public boolean isActive() { return active; }
+    public boolean isEmailVerified() { return emailVerifiedAt != null; }
+    public Instant getEmailVerifiedAt() { return emailVerifiedAt; }
+    public int getTokenVersion() { return tokenVersion; }
 }

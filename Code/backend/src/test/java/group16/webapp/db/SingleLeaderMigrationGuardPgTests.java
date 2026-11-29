@@ -64,7 +64,7 @@ class SingleLeaderMigrationGuardPgTests extends PostgresContainerTest {
 				noLeader, c);
 
 		flyway(null).migrate();
-		assertThat(flyway(null).info().current().getVersion().getVersion()).isEqualTo("13");
+		assertThat(flyway(null).info().pending()).as("migrated to the latest version").isEmpty();
 		assertThat(succeeded("11")).isTrue();
 		assertThat(succeeded("12")).isTrue();
 		assertThat(succeeded("13")).isTrue();
@@ -98,7 +98,7 @@ class SingleLeaderMigrationGuardPgTests extends PostgresContainerTest {
 				group, b);
 
 		flyway(null).migrate();
-		assertThat(flyway(null).info().current().getVersion().getVersion()).isEqualTo("13");
+		assertThat(flyway(null).info().pending()).as("migrated to the latest version").isEmpty();
 		assertThat(succeeded("13")).isTrue();
 		assertThat(indexCount()).isEqualTo(1);
 	}

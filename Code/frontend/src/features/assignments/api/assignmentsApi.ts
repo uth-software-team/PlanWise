@@ -27,6 +27,34 @@ export function revokeAssignment(assignmentId: number): Promise<Assignment> {
   return apiRequest<Assignment>(`/assignments/${assignmentId}/revoke`, { method: 'POST' })
 }
 
+/**
+ * GET /assignments?status=PENDING (200): the caller's inbox. Without `groupId` the backend returns only the
+ * assignments of the signed-in assignee, so nothing is filtered by user here.
+ */
+export function listPendingAssignments(): Promise<Assignment[]> {
+  return apiRequest<Assignment[]>('/assignments?status=PENDING')
+}
+
+/** POST /assignments/{id}/accept (200). `id` is the assignment id, never the task id. 409 = no longer PENDING. */
+export function acceptAssignment(assignmentId: number): Promise<Assignment> {
+  return apiRequest<Assignment>(`/assignments/${assignmentId}/accept`, { method: 'POST' })
+}
+
+/** POST /assignments/{id}/decline (200) with `{ reason }`. The reason must be non-blank (see `normalizeDeclineReason`). */
+export function declineAssignment(assignmentId: number, reason: string): Promise<Assignment> {
+  const body: components['schemas']['DeclineRequest'] = { reason }
+  return apiRequest<Assignment>(`/assignments/${assignmentId}/decline`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/** The trimmed decline reason, or null when it is blank (nothing may be sent then). */
+export function normalizeDeclineReason(raw: string): string | null {
+  const reason = raw.trim()
+  return reason === '' ? null : reason
+}
+
 /** A positive safe integer: the only value accepted as an assignment id. */
 export function isValidAssignmentId(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
