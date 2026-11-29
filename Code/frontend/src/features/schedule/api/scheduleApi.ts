@@ -146,7 +146,7 @@ function describeError(err: unknown, fallback: string): string {
  */
 export function createScheduleController(
   publish: (state: ScheduleState) => void,
-  options: { onAccountChange?: (token: string) => void } = {},
+  options: { onAccountChange?: () => void } = {},
 ) {
   let state = INITIAL_SCHEDULE_STATE
   let account = 0
@@ -169,7 +169,7 @@ export function createScheduleController(
     activeProposalStore.write(null)
     state = INITIAL_SCHEDULE_STATE
     publish(state)
-    options.onAccountChange?.(token)
+    options.onAccountChange?.()
   }
 
   /** True when the stored token is no longer the one this page represents (it then switches accounts). */
@@ -306,8 +306,6 @@ export function createScheduleController(
       const changed = accountChangedInStorage()
       return { changed, done: changed ? load() : Promise.resolve() }
     },
-
-    getToken: (): string => knownToken,
 
     dismiss(field: 'generateError' | 'sessionError'): void {
       set({ [field]: null })
