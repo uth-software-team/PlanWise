@@ -1,10 +1,4 @@
-import {
-  ApiError,
-  apiRequest,
-  getAuthToken,
-  setAuthToken,
-  type ConflictErrorDto,
-} from '@/lib/apiClient'
+import { ApiError, apiRequest, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
 import type {
   CalendarResponse,
   CommittedSession,
@@ -303,18 +297,6 @@ export function createScheduleController(
     },
 
     refresh: (): Promise<void> => load(),
-
-    /**
-     * Applies a pasted token. The same token keeps everything, including the saved proposal ID; a different
-     * token is another account, so its predecessor's state, saved ID and in-flight work are dropped first.
-     */
-    applyToken(token: string): { changed: boolean; done: Promise<void> } {
-      const next = token.trim()
-      const changed = next !== knownToken
-      if (changed) switchAccount(next)
-      if (getAuthToken() !== next) setAuthToken(next)
-      return { changed, done: load() }
-    },
 
     /**
      * Call on every `storage` event (including `clear()`, whose key is null). localStorage already holds the

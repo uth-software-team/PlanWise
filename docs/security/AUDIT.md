@@ -107,6 +107,7 @@ Status: POTENTIAL / CONFIRMED / FALSE_POSITIVE / FIXED / VERIFIED / UNVERIFIED /
 | SA-03 | `@Size` on 2 DTO fields + OpenAPI re-export | Contract change (limits) | Validation tests 400 INVALID_INPUT | Revert commit | REJECTED / DEFERRED (TV1 2026-11-28) |
 | SA-10 | Replace index.html with the FE-00 single document | Low; title/lang change visible | `npm run build`, dist/index.html has 1 root | Revert commit | APPROVED (TV1 2026-11-28) |
 | SA-11 | Gate token bar with `import.meta.env.DEV` | Low; testers on prod build lose the bar (no login UI until FE-AU) | lint/tsc/build; check bundle has no "Bearer Token:" | Revert commit | APPROVED (TV1 2026-11-28) |
+| SA-11b | Remove the token bar entirely (FE-AU login exists; bar still showed on `npm run dev`) | Low; dev testers sign in via `/login` | lint/tsc/build; prod + dev bundles have no "Bearer Token"/"JWT Token" | Revert commit | APPROVED (TV1 2026-11-29) |
 | SA-12 | Default fetch timeout in apiRequest | Medium; slow generate calls may abort (pick timeout) | New check:api-client case | Revert commit | REJECTED / DEFERRED (TV1 2026-11-28) |
 | SA-15 | Repository method `findByUserIdAndTaskIdInAndStatusIn`; `computeRemainingMinutes` passes the task ids it computes for | Low; same result, fewer rows | Existing schedule tests (remaining minutes, HC-07) + build/pgTest | Revert commit | APPROVED (TV1 2026-11-28) |
 | SA-17 | 2 pgTest cases: concurrent generate (one PROPOSED remains, other 409), edit vs confirm (one wins, other 409, confirmed session unchanged) | Low (tests only); flakiness risk with threads | `./gradlew pgTest` | Revert commit | APPROVED (TV1 2026-11-28) |
@@ -130,6 +131,7 @@ Approval: PENDING / APPROVED / REJECTED.
 | New tests fail without fix | — | NOT_RUN | Inferred only (other-iss token would reach MVC → 404; placeholder would not throw) |
 | SA-10 (2887f76) | dist/index.html: 2 `<html>`, 2 `#root`, `lang="en"` | PASS | 2026-11-28 `npm run build`: 1 `<html>`, 1 `#root`, `lang="vi"`; body styled by index.css base layer |
 | SA-11 (2887f76) | Bundle contains token bar | PASS | Prod bundle: 0 hits for "Bearer Token:", "Paste JWT token", "Apply & Reload", "JWT Token"; `NODE_ENV=development` build (scratchpad): bar present |
+| SA-11b (`fix/remove-schedule-token-bar`, not committed) | Bar shown on dev server | PASS | 2026-11-29: source has no token bar, no `applyToken`, no `setAuthToken`; prod bundle and `NODE_ENV=development` bundle: 0 hits for "Bearer Token", "JWT Token"; lint, build, prettier, check:api-client 34/34 OK; IDE 0 diagnostics. Browser check NOT_RUN |
 | Frontend regression (2887f76) | PASS (8f38236) | PASS | prettier --check (2 files), `eslint .` rc 0, `tsc -b` rc 0, build OK, check:api-client 10/10 |
 | IDE diagnostics (2 files) | — | PASS | index.html clean; SchedulePage.tsx 1 pre-existing Tailwind hint (`min-w-[260px]` → `min-w-65`), unchanged line, out of scope |
 | SA-15 (827b9f0, #49) | Whole session history loaded | PASS | `computeRemainingMinutes` queries only the planned task ids; ScheduleServiceTest verifies `findByUserIdAndTaskIdInAndStatusIn(1, {10}, …)`; same results in existing schedule tests |
