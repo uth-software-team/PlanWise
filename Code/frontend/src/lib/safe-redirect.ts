@@ -1,7 +1,12 @@
 import { DEFAULT_APP_PATH } from '@/app/nav'
 
 /** Pages a signed-in user can never land on; sending them there would loop back through PublicOnlyRoute. */
-const PUBLIC_ONLY_PATHS: ReadonlySet<string> = new Set(['/login', '/register'])
+const PUBLIC_ONLY_PATHS: ReadonlySet<string> = new Set([
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/reset-password',
+])
 
 /**
  * Turns a `?redirect=` value into an in-app path (SA-13, CWE-601). Accepts only a path that starts with a single

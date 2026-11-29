@@ -11,6 +11,7 @@
 //         parse/create requests, newest-request guard bound to the token.
 //     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
 //         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
+//     T18 forgot / reset password (FE-AU-04): exact requests without a token, invalid-link detection, field errors.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -77,6 +78,8 @@ async function load(server) {
   const assignmentsApi = await server.ssrLoadModule(
     '/src/features/assignments/api/assignmentsApi.ts',
   )
+  const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
+  const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   return {
     api,
     auth,
@@ -90,6 +93,8 @@ async function load(server) {
     aiApi,
     assignments,
     assignmentsApi,
+    authApi,
+    authErrors,
   }
 }
 
@@ -423,6 +428,8 @@ async function unitChecks() {
           ['javascript:alert(1)', '/tasks'],
           ['/login', '/tasks'],
           ['/register?redirect=/x', '/tasks'],
+          ['/forgot-password', '/tasks'],
+          ['/reset-password?token=abc', '/tasks'],
         ]
         for (const [input, expected] of cases) {
           expectEqual(
@@ -1834,6 +1841,93 @@ async function unitChecks() {
         } finally {
           closeAll(m)
         }
+      },
+    )
+
+    await check(
+      'T18a',
+      'forgotPassword: POST /auth/password/forgot {email}, no token, 202 → void',
+      async () => {
+        reset()
+        const { authApi } = await load(server)
+        useFakeFetch(() =>
+          json(202, { success: true, message: 'If the email exists…', data: null }),
+        )
+        const result = await authApi.forgotPassword({ email: 'a@x.test' })
+        expectEqual(calls.length, 1, 'requests')
+        expectEqual(calls[0].url, '/api/v1/auth/password/forgot', 'URL')
+        expectEqual(calls[0].method, 'POST', 'method')
+        expectEqual(calls[0].auth, null, 'Authorization')
+        expectEqual(calls[0].body, JSON.stringify({ email: 'a@x.test' }), 'body')
+        expectEqual(result ?? null, null, 'result')
+      },
+    )
+
+    await check(
+      'T18b',
+      'resetPassword: POST /auth/password/reset {token, newPassword}, 204',
+      async () => {
+        reset()
+        const { authApi } = await load(server)
+        useFakeFetch(() => noContent())
+        await authApi.resetPassword({ token: 'reset-abc', newPassword: 'newpass123' })
+        expectEqual(calls.length, 1, 'requests')
+        expectEqual(calls[0].url, '/api/v1/auth/password/reset', 'URL')
+        expectEqual(calls[0].method, 'POST', 'method')
+        expectEqual(calls[0].auth, null, 'Authorization')
+        expectEqual(
+          calls[0].body,
+          JSON.stringify({ token: 'reset-abc', newPassword: 'newpass123' }),
+          'body',
+        )
+      },
+    )
+
+    await check(
+      'T18c',
+      'reset 400 INVALID_INPUT {token} is an invalid link; other 400s are not',
+      async () => {
+        reset()
+        const { authApi, authErrors } = await load(server)
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Invalid or expired reset token',
+            data: { token: 'Invalid or expired reset token' },
+          }),
+        )
+        const invalid = await caught(
+          authApi.resetPassword({ token: 't', newPassword: 'newpass123' }),
+        )
+        expectEqual(authErrors.isInvalidResetLink(invalid), true, 'token error')
+
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Validation failed',
+            data: { newPassword: 'size must be between 8 and 72' },
+          }),
+        )
+        const weak = await caught(authApi.resetPassword({ token: 't', newPassword: 'x' }))
+        expectEqual(authErrors.isInvalidResetLink(weak), false, 'password error')
+        expectEqual(
+          authErrors.fieldErrorsOf(weak).newPassword,
+          'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+          'translated newPassword error',
+        )
+
+        useFakeFetch(() => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' }))
+        const server500 = await caught(
+          authApi.resetPassword({ token: 't', newPassword: 'newpass123' }),
+        )
+        expectEqual(authErrors.isInvalidResetLink(server500), false, '500')
+        expectEqual(
+          authErrors.isInvalidResetLink(new TypeError('Failed to fetch')),
+          false,
+          'network',
+        )
       },
     )
   } finally {

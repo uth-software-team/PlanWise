@@ -5,8 +5,10 @@ import { AppLayout } from '@/app/layouts/AppLayout'
 import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { APP_PAGES, DEFAULT_APP_PATH } from '@/app/nav'
 import { AiAssistantPage } from '@/features/ai/components/AiAssistantPage'
+import { ForgotPasswordPage } from '@/features/auth/components/ForgotPasswordPage'
 import { LoginPage } from '@/features/auth/components/LoginPage'
 import { RegisterPage } from '@/features/auth/components/RegisterPage'
+import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage'
 import { SettingsPage } from '@/features/auth/components/SettingsPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
 import { GroupsPage } from '@/features/groups/components/GroupsPage'
@@ -36,6 +38,9 @@ export const router = createBrowserRouter([
             element: <LoginPage />,
           },
           { path: '/register', element: <RegisterPage /> },
+          // UC-05 / BR-14. Signed-in users are sent on like /login (PublicOnlyRoute, TV1 2026-11-30).
+          { path: '/forgot-password', element: <ForgotPasswordPage /> },
+          { path: '/reset-password', element: <ResetPasswordPage /> },
         ],
       },
     ],

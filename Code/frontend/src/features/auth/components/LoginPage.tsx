@@ -9,22 +9,26 @@ import { fieldErrorsOf, formErrorOf } from '@/features/auth/errors'
 import { setCurrentUser } from '@/features/auth/session'
 import { setToken } from '@/lib/auth-token'
 
-/** Set by RegisterPage when the account was created but signing in right after failed. */
-export type LoginLocationState = { registered?: boolean; email?: string }
+/**
+ * Set by RegisterPage when the account was created but signing in right after failed, and by ResetPasswordPage
+ * after a successful password reset.
+ */
+export type LoginLocationState = { registered?: boolean; email?: string; passwordReset?: boolean }
 
 function readState(state: unknown): LoginLocationState {
   if (state === null || typeof state !== 'object') return {}
-  const { registered, email } = state as Record<string, unknown>
+  const { registered, email, passwordReset } = state as Record<string, unknown>
   return {
     registered: registered === true,
     email: typeof email === 'string' ? email : undefined,
+    passwordReset: passwordReset === true,
   }
 }
 
 /** /login. Stores the token only; PublicOnlyRoute then sends the user to the safe `?redirect=` target. */
 export function LoginPage() {
   const location = useLocation()
-  const { registered, email: registeredEmail } = readState(location.state)
+  const { registered, email: registeredEmail, passwordReset } = readState(location.state)
 
   const [email, setEmail] = useState(registeredEmail ?? '')
   const [password, setPassword] = useState('')
@@ -76,6 +80,14 @@ export function LoginPage() {
           Tài khoản đã được tạo. Vui lòng đăng nhập để tiếp tục.
         </p>
       )}
+      {passwordReset && (
+        <p
+          role="status"
+          className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground"
+        >
+          Mật khẩu đã được đặt lại. Vui lòng đăng nhập bằng mật khẩu mới.
+        </p>
+      )}
 
       <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
         <FormField
@@ -100,6 +112,14 @@ export function LoginPage() {
           error={fieldErrors.password}
           required
         />
+        <p className="-mt-2 text-right text-sm">
+          <Link
+            to={{ pathname: '/forgot-password', search: location.search }}
+            className="rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Quên mật khẩu?
+          </Link>
+        </p>
         <FormAlert message={formError} />
         <Button type="submit" className="h-11 w-full" disabled={submitting}>
           {submitting ? 'Đang đăng nhập…' : 'Đăng nhập'}

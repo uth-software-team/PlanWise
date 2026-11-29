@@ -4,6 +4,8 @@ import { ApiError } from '@/lib/apiClient'
 const FIELD_MESSAGES: Record<string, string> = {
   email: 'Email không hợp lệ (tối đa 255 ký tự).',
   password: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+  newPassword: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+  token: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
   fullName: 'Họ và tên không được để trống (tối đa 100 ký tự).',
   timezone: 'Múi giờ không hợp lệ.',
   planningStart: 'Cần nhập cả giờ bắt đầu và giờ kết thúc.',
@@ -22,6 +24,16 @@ export function fieldErrorsOf(error: unknown): Record<string, string> {
     }
   }
   return result
+}
+
+/** A reset that failed because the link's token is unknown, expired or already used (400 INVALID_INPUT, `token`). */
+export function isInvalidResetLink(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.code === 'INVALID_INPUT' &&
+    'token' in error.fieldErrors
+  )
 }
 
 /** One message for the form as a whole. */

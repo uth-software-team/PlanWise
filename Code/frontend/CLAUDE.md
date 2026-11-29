@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02) + forgot/reset password (FE-AU-04).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T18, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 assignments, T18 forgot/reset password); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -43,8 +43,9 @@ Don't add other UI/state libraries without approval.
 
 ## Routes & auth guard (FE-01)
 - Router: `src/app/router.tsx` (`createBrowserRouter`). Menu config: `src/app/nav.ts`. Layouts: `src/app/layouts/`. Guards and generic pages: `src/routes/`.
-- Public only: `/login`, `/register` (`features/auth`). `PublicOnlyRoute` is the only place that decides where a signed-in user goes: `resolveRedirect(?redirect=)` from `src/lib/safe-redirect.ts` (single leading `/`, same origin after URL normalisation, not `/login`/`/register`; else `/tasks`), with `replace`. Forms only call `setToken`; never navigate to `?redirect=` anywhere else (SA-13).
+- Public only: `/login`, `/register`, `/forgot-password`, `/reset-password` (`features/auth`). `PublicOnlyRoute` is the only place that decides where a signed-in user goes: `resolveRedirect(?redirect=)` from `src/lib/safe-redirect.ts` (single leading `/`, same origin after URL normalisation, not one of the public-only pages; else `/tasks`), with `replace`. Forms only call `setToken`; never navigate to `?redirect=` anywhere else (SA-13).
 - Register: POST /auth/register returns the user without a token (201), so the page logs in right after; if that fails, it goes to `/login` with the same query and state `{ registered, email }`. Password: ≥ 8 characters and ≤ 72 bytes UTF-8 (backend limits).
+- Forgot/reset password (FE-AU-04, UC-05/BR-14): `/forgot-password` always shows the same neutral message after the 202 (never reveal whether an email exists). `/reset-password?token=` sends the token only in the POST body (never stored or logged) and keeps it in the URL so a reload works (TV1 2026-11-30); 204 → `/login` with state `{ passwordReset: true }` and no query. 400 `INVALID_INPUT` with a `token` field error (`isInvalidResetLink`) or a missing token → "invalid link" view linking to `/forgot-password`. A signed-in user opening either page is sent on by `PublicOnlyRoute` like `/login` (TV1 2026-11-30). The MVP backend logs the link instead of emailing it (D3).
 - Protected (no token → `/login?redirect=<path>`): `/` → `/tasks` (default), `/overview`, `/tasks`, `/schedule`, `/groups`, `/ai`, `/notifications`, `/settings`.
 - `/overview` and `/notifications` are P1 placeholders: their routes exist but they are hidden from MVP navigation (`inNav: false` in `nav.ts`), and the header has no notification bell. Routes come from `APP_PAGES`; the sidebar uses `MAIN_NAV`/`SECONDARY_NAV` (only `inNav: true`). Never build routes from the nav lists.
 - `*` → 404 page.

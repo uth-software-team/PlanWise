@@ -116,6 +116,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["forgotPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/register": {
         parameters: {
             query?: never;
@@ -581,6 +613,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseVoid: {
+            code?: string;
+            data?: unknown;
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         /** @description assigneeUserId plus exactly one of newTask (first assignment) or taskId (reassignment of an existing group task). Omit the unused field. */
         AssignmentCreateRequest: {
             /** Format: int64 */
@@ -745,6 +785,10 @@ export interface components {
             updatedAt?: string;
             warnings?: "SESSION_AFFECTED"[];
         };
+        ForgotPasswordRequest: {
+            /** Format: email */
+            email: string;
+        };
         GenerateScheduleRequest: {
             includeTaskIds?: number[];
             /** Format: date-time */
@@ -879,6 +923,10 @@ export interface components {
             fullName: string;
             password: string;
             timezone?: string;
+        };
+        ResetPasswordRequest: {
+            newPassword: string;
+            token: string;
         };
         RoleUpdateRequest: {
             /** @enum {string} */
@@ -1172,6 +1220,52 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    forgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
         responses: {
             /** @description No Content */
             204: {
