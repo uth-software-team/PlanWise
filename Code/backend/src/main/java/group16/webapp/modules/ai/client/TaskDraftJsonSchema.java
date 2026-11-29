@@ -10,8 +10,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * JSON schema sent to Gemini as {@code generationConfig.responseJsonSchema} for task parsing. Mirrors the five
- * optional fields of {@link group16.webapp.modules.ai.dto.TaskDraftResponse} (no {@code required}). Two
+ * JSON schema sent to Gemini as {@code generationConfig.responseJsonSchema} for task parsing. Mirrors five
+ * optional fields of {@link group16.webapp.modules.ai.dto.TaskDraftResponse} (no {@code required});
+ * {@code estimatedDurationGuessed} is added here together with the prompt and validator in AI-02. Two
  * constraints exist only in this provider schema: {@code minimum: 1} (V4 {@code ck_tasks_estimated_duration_positive})
  * and {@code additionalProperties: false}. The provider may ignore schema keywords, so AI-02 still validates
  * every field.
