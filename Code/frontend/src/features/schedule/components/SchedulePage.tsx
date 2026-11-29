@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, KeyRound, RefreshCw, Sparkles, AlertCircle } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RefreshCw, Sparkles, AlertCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -130,17 +130,6 @@ export function SchedulePage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {TOKEN_BAR_ENABLED && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowTokenBar((v) => !v)}
-              >
-                <KeyRound className="h-4 w-4" />
-                JWT Token
-              </Button>
-            )}
             <Button asChild variant="outline" size="sm">
               <Link to="/settings#availability">Thời gian rảnh &amp; Lịch cố định</Link>
             </Button>
