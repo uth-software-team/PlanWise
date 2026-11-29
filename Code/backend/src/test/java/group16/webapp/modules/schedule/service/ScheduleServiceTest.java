@@ -76,6 +76,15 @@ class ScheduleServiceTest {
         );
     }
 
+    /**
+     * 01:00Z tomorrow = 08:00 in the default zone (Asia/Ho_Chi_Minh): always 1–25 h ahead (HC-05), and a 1 h
+     * session stays inside one local day (HC-04) whatever time the test runs. {@code now()+2h} crossed local
+     * midnight when run between 14:00Z and 15:00Z.
+     */
+    private static Instant tomorrowAtLocalMorning() {
+        return Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS);
+    }
+
     @Test
     void generateProposal_throwsNoAvailabilityRuleWhenUserHasNone() {
         Instant start = Instant.now().plus(1, ChronoUnit.HOURS);
@@ -125,7 +134,7 @@ class ScheduleServiceTest {
         when(sessionRepository.findByIdAndUserId(50L, 1L)).thenReturn(Optional.of(session));
         when(proposalRepository.findByIdAndUserIdForUpdate(100L, 1L)).thenReturn(Optional.of(proposal));
 
-        Instant s = Instant.now().plus(2, ChronoUnit.HOURS);
+        Instant s = tomorrowAtLocalMorning();
         Instant e = s.plus(1, ChronoUnit.HOURS);
 
         AppException ex = assertThrows(AppException.class,
@@ -193,7 +202,7 @@ class ScheduleServiceTest {
 
     @Test
     void confirmProposal_confirmsSessionsWhenAllConstraintsPass() {
-        Instant start = Instant.now().plus(2, ChronoUnit.HOURS);
+        Instant start = tomorrowAtLocalMorning();
         Instant end = start.plus(1, ChronoUnit.HOURS);
 
         ScheduleProposal proposal = new ScheduleProposal();
