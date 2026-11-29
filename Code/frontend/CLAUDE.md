@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T19 pending inbox store); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -61,6 +61,12 @@ Don't add other UI/state libraries without approval.
 - Every write goes through `runWrite` in the store (one rule set). Transfer applies the returned `GroupResponse` (no extra GET). Leave calls `onLeft` (navigate to `/groups`) right after the 204, with nothing awaited in between; a leave that ends after the page, group or account changed never navigates.
 - D16 UI: the LEADER sees "Chuyển quyền" / "Xóa" on other members; everyone sees "Rời nhóm". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
 - `GroupDialog` returns focus to the opener, or to `focusFallback` (the "Thành viên" heading) when the opener is gone. The `destructive` button variant's focus ring is below 3:1: add `focus-visible:ring-ring` when using it.
+
+## Pending inbox (FE-AS-02, inbox only)
+- `/groups/inbox` ("Việc được giao", link on the Nhóm page; Nhóm stays active via `findNavItem`) → `features/assignments/components/PendingAssignmentsPage.tsx`. The BUSY/FREE grid is NOT part of this task (FE-GA, separate branch).
+- `pendingInboxStore.ts`: `GET /assignments?status=PENDING` (no `groupId`; the backend returns only the caller's own assignments), `POST /assignments/{id}/accept|decline` with `assignment.id` (never `taskId`). Decline sends `{ reason }` trimmed; a blank reason sends nothing. Requests carry `{token, epoch}` (epoch changes on open, token change and close; stale results are dropped); GETs: newest wins, and an older GET never restores an item removed by a confirmed POST.
+- A POST is sent once and never repeated. An item is removed only after a confirmed success and is `busy` (both actions disabled) during its POST. 409/404/5xx/network failure/unreadable 2xx: the item is locked and the list is reloaded with a GET; it is actionable again only if a successful reload shows it still PENDING, it shows "no longer pending" if absent, and stays locked with a GET retry if the reload fails.
+- The page is remounted per token (`key`), so dialog and messages never carry over to another account. The decline dialog (`GroupDialog`) closes by itself when its item leaves the list and returns focus to the heading (`focusFallback`).
 
 ## Availability & Fixed Events (FE-AV-01/02)
 - `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).
