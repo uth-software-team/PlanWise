@@ -4,6 +4,8 @@ import { ApiError } from '@/lib/apiClient'
 const FIELD_MESSAGES: Record<string, string> = {
   email: 'Email không hợp lệ (tối đa 255 ký tự).',
   password: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+  newPassword: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+  token: 'Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.',
   fullName: 'Họ và tên không được để trống (tối đa 100 ký tự).',
   timezone: 'Múi giờ không hợp lệ.',
   planningStart: 'Cần nhập cả giờ bắt đầu và giờ kết thúc.',
@@ -24,6 +26,24 @@ export function fieldErrorsOf(error: unknown): Record<string, string> {
   return result
 }
 
+/**
+ * A reset or an email confirmation that failed because the link's token is unknown, expired or already used
+ * (400 INVALID_INPUT, `token`).
+ */
+export function isInvalidTokenLink(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === 400 &&
+    error.code === 'INVALID_INPUT' &&
+    'token' in error.fieldErrors
+  )
+}
+
+/** Sign-in refused because the address is not confirmed yet (403, right password only). */
+export function isEmailNotVerified(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && error.code === 'EMAIL_NOT_VERIFIED'
+}
+
 /** One message for the form as a whole. */
 export function formErrorOf(error: unknown): string {
   if (!(error instanceof ApiError)) {
@@ -32,6 +52,10 @@ export function formErrorOf(error: unknown): string {
   switch (error.code) {
     case 'INVALID_CREDENTIALS':
       return 'Email hoặc mật khẩu không đúng.'
+    case 'EMAIL_NOT_VERIFIED':
+      return 'Email của bạn chưa được xác nhận. Hãy mở liên kết trong email xác nhận, hoặc gửi lại email.'
+    case 'TOO_MANY_REQUESTS':
+      return 'Bạn đã thử quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.'
     case 'EMAIL_ALREADY_EXISTS':
       return 'Email này đã được dùng cho một tài khoản khác.'
     case 'INVALID_INPUT':

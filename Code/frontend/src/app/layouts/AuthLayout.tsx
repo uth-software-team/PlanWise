@@ -4,7 +4,7 @@ import { Outlet } from 'react-router-dom'
 import { AuthShowcase } from '@/app/layouts/AuthShowcase'
 import { BrandMark } from '@/app/layouts/BrandMark'
 
-/** Split layout for /login and /register, following the team design (02.59.59, 03.03.25). */
+/** Split layout for /login, /register, /forgot-password and /reset-password, following the team design (02.59.59, 03.03.25). */
 export function AuthLayout() {
   return (
     <div className="grid min-h-svh bg-card lg:grid-cols-2">

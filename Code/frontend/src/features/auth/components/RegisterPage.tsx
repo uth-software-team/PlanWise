@@ -3,12 +3,10 @@ import { ArrowRight } from 'lucide-react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
-import { login, register } from '@/features/auth/api/authApi'
+import { register } from '@/features/auth/api/authApi'
+import type { CheckEmailLocationState } from '@/features/auth/components/CheckEmailPage'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
-import type { LoginLocationState } from '@/features/auth/components/LoginPage'
 import { fieldErrorsOf, formErrorOf, passwordProblem } from '@/features/auth/errors'
-import { setCurrentUser } from '@/features/auth/session'
-import { setToken } from '@/lib/auth-token'
 
 /** The browser's IANA time zone, sent with the sign-up; omitted when the browser does not report one. */
 function browserTimezone(): string | undefined {
@@ -20,8 +18,9 @@ function browserTimezone(): string | undefined {
 }
 
 /**
- * /register. POST /auth/register returns the user without a token (201), so the page signs in right after.
- * If that sign-in fails, the account still exists: the user continues on /login with the same `?redirect=`.
+ * /register. POST /auth/register answers 202 with the same body for a new or a taken email (no account enumeration),
+ * and the account can sign in only after confirming the emailed link. So the page never signs in: it always goes on
+ * to /register/check-email with the address and the same `?redirect=`.
  */
 export function RegisterPage() {
   const location = useLocation()
@@ -54,28 +53,23 @@ export function RegisterPage() {
     setFormError(null)
     if (Object.keys(errors).length > 0) return
 
-    const credentials = { email: email.trim(), password }
+    const mail = email.trim()
     setSubmitting(true)
     try {
-      await register({ ...credentials, fullName: fullName.trim(), timezone: browserTimezone() })
+      await register({
+        email: mail,
+        password,
+        fullName: fullName.trim(),
+        timezone: browserTimezone(),
+      })
     } catch (error) {
       setFieldErrors(fieldErrorsOf(error))
       setFormError(formErrorOf(error))
       setSubmitting(false)
       return
     }
-
-    try {
-      const result = await login(credentials)
-      if (!result.accessToken) throw new Error('No access token')
-      setToken(result.accessToken)
-      if (result.user) setCurrentUser(result.user, result.accessToken)
-    } catch {
-      const state: LoginLocationState = { registered: true, email: credentials.email }
-      navigate({ pathname: '/login', search: location.search }, { replace: true, state })
-    } finally {
-      setSubmitting(false)
-    }
+    const state: CheckEmailLocationState = { email: mail, justSent: true }
+    navigate({ pathname: '/register/check-email', search: location.search }, { state })
   }
 
   return (
