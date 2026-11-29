@@ -1,31 +1,12 @@
-import { CalendarDays } from 'lucide-react'
-
-import { cn } from '@/lib/utils'
+import { Logo } from '@/components/brand/Logo'
 
 type BrandMarkProps = {
   inverted?: boolean
+  tagline?: boolean
+  size?: 'md' | 'lg'
 }
 
-export function BrandMark({ inverted = false }: BrandMarkProps) {
-  return (
-    <span className="flex items-center gap-2.5">
-      <span
-        aria-hidden="true"
-        className={cn(
-          'flex size-9 items-center justify-center rounded-lg',
-          inverted ? 'bg-white/15 text-white' : 'bg-primary text-primary-foreground',
-        )}
-      >
-        <CalendarDays className="size-5" />
-      </span>
-      <span
-        className={cn(
-          'text-lg font-semibold tracking-tight',
-          inverted ? 'text-white' : 'text-foreground',
-        )}
-      >
-        PlanWise AI
-      </span>
-    </span>
-  )
+/** Brand lockup used by the app shell and auth layout; delegates to the single shared Logo (UI-01). */
+export function BrandMark({ inverted = false, tagline = false, size = 'md' }: BrandMarkProps) {
+  return <Logo inverted={inverted} tagline={tagline} size={size} />
 }

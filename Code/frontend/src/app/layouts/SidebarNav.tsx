@@ -17,11 +17,11 @@ function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => v
       onClick={onNavigate}
       className={({ isActive }) =>
         cn(
-          'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors',
+          'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors duration-150',
           'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card',
           isActive
-            ? 'bg-accent text-accent-foreground'
-            : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+            ? 'bg-accent font-semibold text-accent-foreground'
+            : 'font-medium text-muted-foreground hover:bg-secondary hover:text-foreground',
         )
       }
     >

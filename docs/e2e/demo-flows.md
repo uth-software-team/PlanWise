@@ -130,20 +130,24 @@ Owner: TV4 + TV2. Liên quan: người tạo nhóm = LEADER; MEMBER chỉ ACCEPT
 | 4.13 | C mở nhóm qua URL | Bị chặn (403/404), không thấy thành viên hay task | | |
 | 4.14 | B (MEMBER) thử giao task trong nhóm | Không có nút, hoặc bị chặn 403 | | |
 
-## 6. Luồng 5 — AI parse → sửa draft → lưu; tắt Gemini vẫn nhập tay được
+## 6. Luồng 5 — AI parse → sửa draft → lưu; thiếu Gemini vẫn nhập tay được
 
-Owner: TV4. Liên quan: AI chỉ gợi ý; backend kiểm JSON, kiểu, deadline, priority, thời lượng; người dùng xác nhận mới lưu; AI không ghi DB; timeout 5 s / JSON sai / hết quota → 503 `AI_UNAVAILABLE`, người dùng nhập tay tiếp.
-Điều kiện trước: đăng nhập A; AI-01/02, FE-AI đã merge; TV4 cung cấp cách bật/tắt Gemini trên máy chạy (không đưa API key vào repo hay vào checklist).
+Owner: TV4 (FE-AI), backend AI-02 (TV1). Liên quan: UC-02; AI chỉ gợi ý; backend kiểm JSON gốc (field lạ, null, kiểu, enum, miền giá trị), người dùng xác nhận mới lưu; parse không tạo task; timeout 5 s / JSON sai / hết quota / Gemini chưa cấu hình → 503 `AI_UNAVAILABLE`, người dùng nhập tay tiếp. Mỗi lần gọi AI ghi một dòng `ai_request_logs` (chỉ hash, không lưu text).
+Chỉ chạy qua triển khai chính thức (UI → endpoint thật → xác thực thật → Gemini thật → validator thật); không dùng mock, stub hay fixture khi demo.
+Điều kiện trước: đăng nhập A (timezone tài khoản `Asia/Ho_Chi_Minh`); AI-02 và FE-AI đã merge; backend khởi chạy từ `Code/backend/`, key Gemini đặt trong `Code/backend/.env` (TV1 giữ; không đưa key vào repo hay checklist, không mở/in key khi demo).
+Deadline kỳ vọng ở 5.1: "trước thứ Sáu tuần sau" = 00:00 đầu thứ Sáu của tuần ISO kế tiếp theo timezone tài khoản. Ví dụ chạy ngày CN 29/11/2026 → `2026-12-04T00:00+07:00` (API trả `2026-12-03T17:00:00Z`); chạy ngày T2 30/11/2026 → `2026-12-11T00:00+07:00` (`2026-12-10T17:00:00Z`). Ghi ngày chạy vào cột Ghi chú.
 
 | # | Thao tác (UI) | Kết quả mong đợi | KQ | Ghi chú |
 |---|---|---|---|---|
-| 5.1 | Nhập "Ôn thi Cơ sở dữ liệu 3 tiếng trước thứ Sáu tuần sau, ưu tiên cao", bấm phân tích | Hiện bản nháp có tiêu đề, deadline, priority, thời lượng để sửa (`POST /v1/ai/tasks/parse` 200) | | |
+| 5.1 | Chạy backend bình thường (có key trong `.env`). Nhập "Ôn thi Cơ sở dữ liệu 3 tiếng trước thứ Sáu tuần sau, ưu tiên cao", bấm phân tích | `POST /v1/ai/tasks/parse` 200; bản nháp có tiêu đề, deadline đúng quy ước trên, priority HIGH, 180 phút, cờ ước tính = false | | Ghi ngày chạy và deadline thực nhận |
 | 5.2 | Mở danh sách task ở tab khác (chưa lưu nháp) | Chưa có task mới: AI không tự lưu | | |
-| 5.3 | Sửa thời lượng nháp thành 150 phút, bấm Lưu | Task được tạo với 150 phút (`POST /v1/tasks` 201) | | |
-| 5.4 | Gửi nội dung trống | Báo lỗi nhập, không gọi AI | | |
-| 5.5 | TV4 tắt Gemini; nhập lại câu ở 5.1 | Báo AI tạm không dùng được (503 `AI_UNAVAILABLE`); form nhập tay vẫn mở | | |
-| 5.6 | Tạo task bằng form nhập tay khi Gemini đang tắt | Tạo được bình thường | | |
-| 5.7 | Bật lại Gemini | Phân tích hoạt động lại | | |
+| 5.3 | Sửa thời lượng nháp thành 150 phút, bấm Lưu; tải lại danh sách | Task được tạo với 150 phút (`POST /v1/tasks` 201), vẫn còn sau khi tải lại | | |
+| 5.4 | Gửi nội dung trống | Báo lỗi nhập (400 `INVALID_INPUT` hoặc chặn ở form), không gọi AI | | |
+| 5.5 | Dừng backend, chạy lại riêng tiến trình demo với Gemini chưa cấu hình: `cd Code/backend && GEMINI_API_KEY= ./gradlew bootRun` (giữ nguyên `.env`). Nhập lại câu ở 5.1 | 503 `AI_UNAVAILABLE`; báo AI tạm không dùng được; nội dung đã nhập vẫn giữ trong form; DB có dòng `ai_request_logs` với `error_code = AI_NOT_CONFIGURED`, `tokens_used = 0` | | |
+| 5.6 | Vẫn ở tiến trình 5.5, tạo task bằng form nhập tay; tải lại danh sách | `POST /v1/tasks` 201; task xuất hiện sau khi tải lại | | |
+| 5.7 | Dừng tiến trình 5.5, chạy lại backend bình thường (có key trong `.env`); phân tích lại câu ở 5.1 | Parse hoạt động trở lại (200, bản nháp như 5.1) | | |
+
+Ghi kết quả: PASS / FAIL kèm giá trị thực nhận. Chỉ ghi BLOCKED khi xác định được trở ngại bên ngoài, dựa vào log WARN `Gemini request failed: <lý do>` của backend: `http_400` / `http_403` (key hoặc quyền dùng model), `http_404` (model), `http_429` (quota), `transport_*` (mạng); ghi nguyên nhân và cách khắc phục. Gemini trả 200 nhưng giá trị sai là FAIL, không phải BLOCKED. Smoke test Gemini thật qua API: TV1; E2E qua UI: TV1/TV4 sau khi FE-AI sẵn sàng. Kết quả test tự động (mock/stub) không được ghi là demo đạt.
 
 ## 7. Luồng 6 — Leader xem BUSY/FREE, không lộ title/note
 

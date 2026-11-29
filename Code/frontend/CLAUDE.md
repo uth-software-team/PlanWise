@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -15,7 +15,7 @@ React, TypeScript (strict), Vite, Tailwind CSS, shadcn/ui, ESLint, Prettier. Res
 Don't add other UI/state libraries without approval.
 
 ## Direct dependencies (keep in sync with package.json)
-- Runtime: `react`, `react-dom`, `react-router-dom`, `class-variance-authority`, `lucide-react`, `cn` (pinned 0.5.2), `radix-ui` (pinned 1.8.1).
+- Runtime: `react`, `react-dom`, `react-router-dom`, `class-variance-authority`, `lucide-react`, `cn` (pinned 0.5.2), `radix-ui` (pinned 1.8.1), `@fontsource-variable/inter` (self-hosted Inter, OFL-1.1; approved by TV1 for UI-01, imported once in `main.tsx`).
 - Dev: `vite`, `@vitejs/plugin-react`, `typescript`, `@types/react`, `@types/react-dom`, `@types/node`, `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css`, `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `prettier`, `eslint-config-prettier`, `openapi-typescript` (pinned 7.13.0).
 - `openapi-typescript` 7.13.0 declares peer `typescript ^5.x`; `overrides` in `package.json` makes it use the project's TypeScript 6 (approved by TV1 for FE-02). Re-check `npm run gen:api` + `npm run build` when bumping either.
 
@@ -33,7 +33,8 @@ Don't add other UI/state libraries without approval.
 - Format: `npm run format` / `npm run format:check` (Prettier)
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
-- API client checks: `npm run check:api-client` (T1–T15, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
+- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -61,11 +62,26 @@ Don't add other UI/state libraries without approval.
 - D16 UI: the LEADER sees "Chuyển quyền" / "Xóa" on other members; everyone sees "Rời nhóm". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
 - `GroupDialog` returns focus to the opener, or to `focusFallback` (the "Thành viên" heading) when the opener is gone. The `destructive` button variant's focus ring is below 3:1: add `focus-visible:ring-ring` when using it.
 
+## AI assistant (FE-AI)
+- `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
+- Text ≤ 1000 Unicode code points (`MAX_PARSE_CODE_POINTS`, same as backend); blank text is blocked in the form (no request).
+- `POST /ai/tasks/parse` → editable draft (`features/ai/draft.ts`). Absent draft fields stay empty; priority and category have no default and must be picked (TV1). `estimatedDurationGuessed` shows a hint until the user edits the duration.
+- Save = `POST /tasks` (`createTask` in `features/ai/api/aiApi.ts`; temporary copy, move to `features/tasks` after #60). Nothing is saved by parse.
+- 503 `AI_UNAVAILABLE`: message, text kept, "Nhập thủ công" opens an empty form. 400 field errors map onto the form (`draftErrorsFrom`).
+- Deadline is shown and read in the account `timezone` (`src/lib/zoned-time.ts`, `Intl` only; fallback `Asia/Ho_Chi_Minh` like the backend). A wall-clock time skipped by DST is rejected; a repeated one takes the first occurrence. Never use the browser zone.
+- `createRequestGuard()`: newest request wins and the token must be unchanged; a token change also clears the page.
+
+## Brand & theme (UI-01)
+- One logo: `src/components/brand/Logo.tsx` (`Logo`, `LogoMark`), approved by TV1 2026-11-29. Wordmark "PlanWise"; tagline "AI Smart Scheduling" only on login/register and in `<title>`. `public/favicon.svg` draws the same mark (TL1 checks it). Never draw a page-specific logo; `app/layouts/BrandMark.tsx` only wraps `Logo`.
+- Theme: `src/lib/theme.ts` (`light | dark | system`, key `planwise.theme`, storage errors → `system`, follows the OS and other tabs). `initTheme()` runs in `main.tsx`; `index.html` `script#theme-init` applies the class before first paint and must match `theme.ts` (TH8). The switch is "Giao diện" in `UserMenu`.
+- Status colours: use `success`, `warning`, `destructive` (+ `-foreground`, `-soft`, `-soft-foreground`, `-border`) tokens, never raw `amber/emerald/rose/slate-*`. Brand tokens: `brand-blue/indigo/violet/ink`, `brand-surface-*` (auth panel, same in both themes).
+- Dark mode is not complete app-wide: `SchedulePage.tsx` and the open #60/#62/fe-assignments UIs still use raw colours (follow-ups UI-01-F1..F4 in `docs/PROJECT_STATE.md`).
+
 ## Design & accessibility
 - Team design (`PlanWise Document/PlanWise AI Web Design/`) is the source of truth. Theme tokens (indigo) live in `src/index.css`; use semantic classes (`bg-primary`, `text-muted-foreground`, …), not raw colors, inside the app shell.
 - Contrast: text ≥ 4.5:1, focus ring and UI boundaries ≥ 3:1. Focus rings are solid `ring-ring` (not `/50`).
 - Keyboard: skip link to `#main-content`, visible `focus-visible` rings, touch targets ≥ 44px on nav and header buttons.
-- Local edits to shadcn files (re-apply if a component is re-added with the CLI): `button.tsx` focus ring `ring-ring` instead of `ring-ring/50`; `input.tsx` focus ring `ring-ring` and border `border-muted-foreground/70` instead of `border-input` (boundary ≥ 3:1 on white); `dropdown-menu.tsx` `DropdownMenuItem` adds `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring` (inset keyboard focus ring).
+- Local edits to shadcn files (re-apply if a component is re-added with the CLI): `button.tsx` focus ring `ring-ring` instead of `ring-ring/50`, `cursor-pointer`, `active:translate-y-px`, 150 ms colour transitions, `shadow-xs` on default/destructive, and the destructive variant uses the solid app ring (UI-01); `input.tsx` focus ring `ring-ring` and border `border-muted-foreground/70` instead of `border-input` (boundary ≥ 3:1 on white), `hover:border-foreground/60`; `dropdown-menu.tsx` `DropdownMenuItem` and `DropdownMenuRadioItem` add `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring` (inset keyboard focus ring).
 - `ui-ux-pro-max` skill: guidance only; see `.claude/skills/ui-ux-pro-max/UPSTREAM.md` for usage rules.
 
 ## Structure & Conventions

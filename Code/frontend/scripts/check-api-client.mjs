@@ -7,8 +7,10 @@
 //     T13 current-user store bound to the token (FE-AU).
 //     T14 group detail store: stale responses after a write, a token change or leaving the page (FE-GR-01a, B2).
 //     T15 transfer / leave / remove with the same rules, plus the successor name shown in the leave dialog (FE-GR-01b).
-//     T16 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
-//     unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
+//     T16 AI parse page (FE-AI): account-zone deadline conversion, draft → form → TaskCreateRequest, text limit,
+//         parse/create requests, newest-request guard bound to the token.
+//     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
+//         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -66,6 +68,9 @@ async function load(server) {
   const groups = await server.ssrLoadModule('/src/features/groups/groupDetailStore.ts')
   const groupsApi = await server.ssrLoadModule('/src/features/groups/api/groupsApi.ts')
   const groupLabels = await server.ssrLoadModule('/src/features/groups/labels.ts')
+  const zoned = await server.ssrLoadModule('/src/lib/zoned-time.ts')
+  const aiDraft = await server.ssrLoadModule('/src/features/ai/draft.ts')
+  const aiApi = await server.ssrLoadModule('/src/features/ai/api/aiApi.ts')
   const assignments = await server.ssrLoadModule(
     '/src/features/assignments/groupAssignmentsStore.ts',
   )
@@ -80,6 +85,9 @@ async function load(server) {
     groups,
     groupsApi,
     groupLabels,
+    zoned,
+    aiDraft,
+    aiApi,
     assignments,
     assignmentsApi,
   }
@@ -97,9 +105,9 @@ function useFakeFetch(handler) {
   globalThis.fetch = async (url, init = {}) => {
     const auth = new Headers(init.headers).get('Authorization')
     const method = init.method ?? 'GET'
-    const body = typeof init.body === 'string' ? init.body : undefined
-    calls.push({ url: String(url), auth, method, body })
-    return respond({ url: String(url), auth, method, body })
+    const request = { url: String(url), auth, method, body: init.body }
+    calls.push(request)
+    return respond(request)
   }
 }
 
@@ -1039,7 +1047,187 @@ async function unitChecks() {
         )
       },
     )
-    // ---------- T16: LEADER assignments (FE-AS-01) ----------
+
+    await check('T16a', 'AI: deadline shown and read in the account time zone', async () => {
+      reset()
+      const { zoned } = await load(server)
+      const hcm = 'Asia/Ho_Chi_Minh'
+      // demo-flows §6 example: Friday 00:00 +07:00 is 17:00Z the day before.
+      expectEqual(
+        zoned.toZonedLocalInput('2026-12-03T17:00:00Z', hcm),
+        '2026-12-04T00:00',
+        'to local',
+      )
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-12-04T00:00', hcm),
+        '2026-12-03T17:00:00.000Z',
+        'from local',
+      )
+      expectEqual(zoned.toZonedLocalInput('2026-12-03T17:00:00Z', 'UTC'), '2026-12-03T17:00', 'UTC')
+      expectEqual(zoned.toZonedLocalInput('not a date', hcm), '', 'bad instant')
+      expectEqual(zoned.fromZonedLocalInput('2026-02-31T10:00', hcm), null, 'no such day')
+      expectEqual(zoned.fromZonedLocalInput('2026-12-04T00:00', 'Mars/Base'), null, 'unknown zone')
+      expectEqual(zoned.isValidTimeZone(''), false, 'empty zone')
+      // DST (America/New_York): 02:30 on 2026-03-08 does not exist; 01:30 on 2026-11-01 happens twice.
+      const ny = 'America/New_York'
+      expectEqual(zoned.fromZonedLocalInput('2026-03-08T02:30', ny), null, 'DST gap')
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-11-01T01:30', ny),
+        '2026-11-01T05:30:00.000Z',
+        'DST overlap → first occurrence (EDT)',
+      )
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-07-01T09:00', ny),
+        '2026-07-01T13:00:00.000Z',
+        'summer',
+      )
+    })
+
+    await check(
+      'T16b',
+      'AI: draft fills the form; absent fields stay empty (no default)',
+      async () => {
+        reset()
+        const { aiDraft } = await load(server)
+        const hcm = 'Asia/Ho_Chi_Minh'
+        const full = aiDraft.formFromDraft(
+          {
+            title: 'Ôn thi CSDL',
+            deadline: '2026-12-03T17:00:00Z',
+            priority: 'HIGH',
+            category: 'STUDY',
+            estimatedDurationMinutes: 180,
+            estimatedDurationGuessed: false,
+          },
+          hcm,
+        )
+        expectEqual(full.title, 'Ôn thi CSDL', 'title')
+        expectEqual(full.deadline, '2026-12-04T00:00', 'deadline')
+        expectEqual(full.durationMinutes, '180', 'duration')
+        expectEqual(full.priority, 'HIGH', 'priority')
+        expectEqual(full.durationGuessed, false, 'guessed')
+        const sparse = aiDraft.formFromDraft(
+          { title: 'Đọc sách', estimatedDurationMinutes: 60, estimatedDurationGuessed: true },
+          hcm,
+        )
+        expectEqual(sparse.priority, '', 'priority absent')
+        expectEqual(sparse.category, '', 'category absent')
+        expectEqual(sparse.deadline, '', 'deadline absent')
+        expectEqual(sparse.durationGuessed, true, 'guessed flag')
+        const empty = aiDraft.formFromDraft({}, hcm)
+        expectEqual(JSON.stringify(empty), JSON.stringify(aiDraft.EMPTY_FORM), 'empty draft')
+      },
+    )
+
+    await check('T16c', 'AI: form validation and the TaskCreateRequest it builds', async () => {
+      reset()
+      const { aiDraft } = await load(server)
+      const hcm = 'Asia/Ho_Chi_Minh'
+      const blank = aiDraft.validateForm(aiDraft.EMPTY_FORM, hcm)
+      expectEqual(blank.ok, false, 'empty form rejected')
+      expectEqual(
+        Object.keys(blank.errors).sort().join(','),
+        'category,durationMinutes,priority,title',
+        'required fields',
+      )
+      const form = {
+        ...aiDraft.EMPTY_FORM,
+        title: '  Ôn thi  ',
+        durationMinutes: '150',
+        deadline: '2026-12-04T00:00',
+        priority: 'HIGH',
+        category: 'STUDY',
+      }
+      const ok = aiDraft.validateForm(form, hcm)
+      expectEqual(ok.ok, true, 'valid form')
+      expectEqual(
+        JSON.stringify(ok.request),
+        JSON.stringify({
+          title: 'Ôn thi',
+          deadline: '2026-12-03T17:00:00.000Z',
+          priority: 'HIGH',
+          category: 'STUDY',
+          estimatedDurationMinutes: 150,
+        }),
+        'request (no description, trimmed title)',
+      )
+      for (const bad of ['0', '-5', '1.5', 'abc', '2147483648']) {
+        const result = aiDraft.validateForm({ ...form, durationMinutes: bad }, hcm)
+        expectEqual(Boolean(result.errors?.durationMinutes), true, `duration ${bad} rejected`)
+      }
+      const long = aiDraft.validateForm({ ...form, title: 'a'.repeat(256) }, hcm)
+      expectEqual(Boolean(long.errors?.title), true, 'title > 255 rejected')
+      const noDeadline = aiDraft.validateForm({ ...form, deadline: '', description: ' x ' }, hcm)
+      expectEqual(noDeadline.request.deadline, undefined, 'no deadline sent')
+      expectEqual(noDeadline.request.description, 'x', 'description trimmed')
+      expectEqual(
+        JSON.stringify(
+          aiDraft.draftErrorsFrom({ estimatedDurationMinutes: 'must be > 0', unknown: 'x' }),
+        ),
+        JSON.stringify({ durationMinutes: 'must be > 0' }),
+        'backend field errors mapped',
+      )
+    })
+
+    await check('T16d', 'AI: text limit counts code points; blank text is not sent', async () => {
+      reset()
+      const { aiDraft } = await load(server)
+      expectEqual(aiDraft.codePointLength('😀a'), 2, 'emoji = 1')
+      expectEqual(aiDraft.parseTextError('   ') !== null, true, 'blank rejected')
+      expectEqual(aiDraft.parseTextError('😀'.repeat(1000)), null, '1000 emoji accepted')
+      expectEqual(aiDraft.parseTextError('a'.repeat(1001)) !== null, true, '1001 rejected')
+    })
+
+    await check(
+      'T16e',
+      'AI: parse and create send the right requests; 503 is an ApiError',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiApi } = await load(server)
+        useFakeFetch(({ url }) =>
+          url.endsWith('/ai/tasks/parse')
+            ? json(503, { success: false, code: 'AI_UNAVAILABLE', message: 'AI unavailable' })
+            : json(201, { success: true, data: { id: 5, title: 'Ôn thi' } }),
+        )
+        await expectApiError(aiApi.parseTask('Ôn thi'), 503, 'AI_UNAVAILABLE')
+        expectEqual(calls[0].method, 'POST', 'parse method')
+        expectEqual(calls[0].url, '/api/v1/ai/tasks/parse', 'parse URL')
+        expectEqual(calls[0].body, JSON.stringify({ text: 'Ôn thi' }), 'parse body')
+        expectEqual(store.get(KEY), 'tok-a', 'session kept on 503')
+        const task = await aiApi.createTask({
+          title: 'Ôn thi',
+          priority: 'HIGH',
+          category: 'STUDY',
+          estimatedDurationMinutes: 150,
+        })
+        expectEqual(task.id, 5, 'created task')
+        expectEqual(calls[1].url, '/api/v1/tasks', 'create URL')
+        expectEqual(calls[1].method, 'POST', 'create method')
+        expectEqual(calls.length, 2, 'no other request')
+      },
+    )
+
+    await check(
+      'T16f',
+      'AI: a late result after a newer request or a token change is dropped',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiDraft, auth } = await load(server)
+        const guard = aiDraft.createRequestGuard()
+        const first = guard.begin()
+        expectEqual(guard.isCurrent(first), true, 'current')
+        const second = guard.begin()
+        expectEqual(guard.isCurrent(first), false, 'older request dropped')
+        expectEqual(guard.isCurrent(second), true, 'newest kept')
+        auth.setToken('tok-b')
+        expectEqual(guard.isCurrent(second), false, 'other account dropped')
+        const third = guard.begin()
+        guard.cancel()
+        expectEqual(guard.isCurrent(third), false, 'cancelled (page closed)')
+      },
+    )
+
+    // ---------- T17: LEADER assignments (FE-AS-01) ----------
 
     const isList = (req) => req.method === 'GET' && req.url === '/api/v1/assignments?groupId=7'
     const isCreate = (req) => req.method === 'POST' && req.url === '/api/v1/assignments'
@@ -1097,7 +1285,7 @@ async function unitChecks() {
       groups.closeGroup()
     }
 
-    await check('T16a', 'assignments: create sends one exact POST /assignments', async () => {
+    await check('T17a', 'assignments: create sends one exact POST /assignments', async () => {
       const m = await openLeader()
       try {
         const deadline = '2026-12-01T03:00:00.000Z'
@@ -1129,7 +1317,7 @@ async function unitChecks() {
       }
     })
 
-    await check('T16b', 'assignments: form validation, payload and helper rules', async () => {
+    await check('T17b', 'assignments: form validation, payload and helper rules', async () => {
       reset()
       const { assignmentsApi: a } = await load(server)
       const form = {
@@ -1192,7 +1380,7 @@ async function unitChecks() {
     })
 
     await check(
-      'T16c',
+      'T17c',
       'assignments: revoke posts to the assignment id, then reloads',
       async () => {
         let listCalls = 0
@@ -1223,7 +1411,7 @@ async function unitChecks() {
       },
     )
 
-    await check('T16d', 'assignments: a create sent before a token change is dropped', async () => {
+    await check('T17d', 'assignments: a create sent before a token change is dropped', async () => {
       const post = deferred()
       const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
       try {
@@ -1242,7 +1430,7 @@ async function unitChecks() {
     })
 
     await check(
-      'T16e',
+      'T17e',
       'assignments: a late list of another group or a closed panel is dropped',
       async () => {
         const m = await openLeader()
@@ -1267,7 +1455,7 @@ async function unitChecks() {
     )
 
     await check(
-      'T16f',
+      'T17f',
       'assignments: 403 clears the list and drops pending results before the group reload',
       async () => {
         const lateList = deferred()
@@ -1306,7 +1494,7 @@ async function unitChecks() {
     )
 
     await check(
-      'T16g',
+      'T17g',
       'assignments: 403 on the list clears it and reloads the group',
       async () => {
         reset({ [KEY]: 'fake-a' })
@@ -1327,7 +1515,7 @@ async function unitChecks() {
     )
 
     await check(
-      'T16h',
+      'T17h',
       'assignments: 409 on create reloads the list, then reports the conflict',
       async () => {
         const m = await openLeader((req) =>
@@ -1363,7 +1551,7 @@ async function unitChecks() {
     ]
     for (const [name, reply] of unconfirmedCases) {
       await check(
-        'T16i',
+        'T17i',
         `assignments: ${name} is unconfirmed and a refresh never resends`,
         async () => {
           const m = await openLeader((req) => (isCreate(req) ? reply() : undefined))
@@ -1399,7 +1587,7 @@ async function unitChecks() {
     }
 
     await check(
-      'T16j',
+      'T17j',
       'assignments: a valid POST id is reported at once; the list reload is separate',
       async () => {
         const reload = deferred()
@@ -1441,7 +1629,7 @@ async function unitChecks() {
     )
 
     await check(
-      'T16k',
+      'T17k',
       'assignments: a second write or a refresh during a write is busy',
       async () => {
         const post = deferred()
@@ -1467,7 +1655,7 @@ async function unitChecks() {
       ['the list is 403 (access lost)', () => forbidden(), 'forbidden', true],
       ['the row is still listed', () => listBody(assignment(5)), 'other', false],
     ]) {
-      await check('T16l', `assignments: revoke 404, ${name} → ${kind}`, async () => {
+      await check('T17l', `assignments: revoke 404, ${name} → ${kind}`, async () => {
         let lists = 0
         const m = await openLeader((req) => {
           if (isList(req)) {
@@ -1494,7 +1682,7 @@ async function unitChecks() {
     }
 
     await check(
-      'T16m',
+      'T17m',
       'assignments: revoke 409 reloads the list and reports a conflict',
       async () => {
         const m = await openLeader((req) =>
@@ -1546,7 +1734,7 @@ async function unitChecks() {
       ],
     ]) {
       await check(
-        'T16o',
+        'T17o',
         `assignments: after 403, nothing is sent until the group recheck (${name})`,
         async () => {
           const recheck = deferred()
@@ -1603,7 +1791,7 @@ async function unitChecks() {
       )
     }
 
-    await check('T16p', 'assignments: a new create waits while a list GET is pending', async () => {
+    await check('T17p', 'assignments: a new create waits while a list GET is pending', async () => {
       const slow = deferred()
       const m = await openLeader()
       try {
@@ -1622,7 +1810,7 @@ async function unitChecks() {
     })
 
     await check(
-      'T16n',
+      'T17n',
       'assignments: closing the panel or another group drops the create',
       async () => {
         const post = deferred()
