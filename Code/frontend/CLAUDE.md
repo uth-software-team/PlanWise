@@ -1,4 +1,4 @@
-# CLAUDE.md — Frontend (Code/frontend)
+# CLAUDE.md ΓÇö Frontend (Code/frontend)
 
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
@@ -33,70 +33,74 @@ Don't add other UI/state libraries without approval.
 - Format: `npm run format` / `npm run format:check` (Prettier)
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
-- Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- Theme/brand checks: `npm run check:theme` (TH1ΓÇôTH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
+- API client checks: `npm run check:api-client` (T1ΓÇôT16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14ΓÇôT15 group detail store, T16 AI page logic, T17 LEADER assignments, T19 pending inbox store); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2ΓÇôI3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
-- Dev proxy (`vite.config.ts`): `/api` → `http://localhost:8080`, path kept (`/api/v1/...`), so the default base works with `npm run dev`.
+- Dev proxy (`vite.config.ts`): `/api` ΓåÆ `http://localhost:8080`, path kept (`/api/v1/...`), so the default base works with `npm run dev`.
 - A 401 for the token the request sent clears the session (`clearToken()`), checked before the body is read; the guards then go to `/login?redirect=<path>`. A late 401 for a replaced token is ignored; 403 keeps the session.
 
 ## Routes & auth guard (FE-01)
 - Router: `src/app/router.tsx` (`createBrowserRouter`). Menu config: `src/app/nav.ts`. Layouts: `src/app/layouts/`. Guards and generic pages: `src/routes/`.
 - Public only: `/login`, `/register` (`features/auth`). `PublicOnlyRoute` is the only place that decides where a signed-in user goes: `resolveRedirect(?redirect=)` from `src/lib/safe-redirect.ts` (single leading `/`, same origin after URL normalisation, not `/login`/`/register`; else `/tasks`), with `replace`. Forms only call `setToken`; never navigate to `?redirect=` anywhere else (SA-13).
-- Register: POST /auth/register returns the user without a token (201), so the page logs in right after; if that fails, it goes to `/login` with the same query and state `{ registered, email }`. Password: ≥ 8 characters and ≤ 72 bytes UTF-8 (backend limits).
-- Protected (no token → `/login?redirect=<path>`): `/` → `/tasks` (default), `/overview`, `/tasks`, `/schedule`, `/groups`, `/ai`, `/notifications`, `/settings`.
+- Register: POST /auth/register returns the user without a token (201), so the page logs in right after; if that fails, it goes to `/login` with the same query and state `{ registered, email }`. Password: ΓëÑ 8 characters and Γëñ 72 bytes UTF-8 (backend limits).
+- Protected (no token ΓåÆ `/login?redirect=<path>`): `/` ΓåÆ `/tasks` (default), `/overview`, `/tasks`, `/schedule`, `/groups`, `/ai`, `/notifications`, `/settings`.
 - `/overview` and `/notifications` are P1 placeholders: their routes exist but they are hidden from MVP navigation (`inNav: false` in `nav.ts`), and the header has no notification bell. Routes come from `APP_PAGES`; the sidebar uses `MAIN_NAV`/`SECONDARY_NAV` (only `inNav: true`). Never build routes from the nav lists.
-- `*` → 404 page.
+- `*` ΓåÆ 404 page.
 - Token (CG-04): `src/lib/auth-token.ts`, key `planwise.accessToken` in `localStorage`. Always change it via `setToken`/`clearToken`; guards use `useHasToken()` and react to changes in this tab and other tabs (`storage` event). Guard checks presence only; an expired or invalid token is cleared by the API client on its first 401 (FE-02). It is the only token store: `apiClient` reads it through `getAuthToken` (read-only; no token setter outside `auth-token.ts`). The old key `planwise_token` is deleted and never read. Logout = `signOut()` from `features/auth/session.ts` (menu and Settings): `clearToken()` first (works offline), then a best-effort `POST /auth/logout` with the old token sent explicitly; `ProtectedRoute` then goes to `/login?redirect=<current page>`.
 - Current user: `useCurrentUser()` (`features/auth/session.ts`) is bound to the stored token; a token change re-fetches `/users/me`, and GET/PUT results for an older token are dropped. After `PUT /users/me`, call `setCurrentUser(user, tokenSentWithPut)` so the user menu updates.
 - Feature tasks replace a placeholder by pointing its route at `features/<module>` pages; keep paths stable.
 - Detail routes under a menu path are added next to the `APP_PAGES` routes (e.g. `/groups/:groupId`); `findNavItem` keeps the parent item active.
 
 ## Groups (FE-GR-01a/01b)
-- `features/groups`: `/groups` (my groups, "Tạo nhóm") and `/groups/:groupId` (info, members in backend order, "add member by email" for the LEADER only, shown once `useCurrentUser()` is ready).
+- `features/groups`: `/groups` (my groups, "Tß║ío nh├│m") and `/groups/:groupId` (info, members in backend order, "add member by email" for the LEADER only, shown once `useCurrentUser()` is ready).
 - `groupDetailStore.ts` (rules B2): each request carries `{token, groupId, epoch}`; the epoch changes on open, token change and close, so late results of another page, group or account are dropped. GETs also carry a counter (newest wins). Writes: `busy` while a write and its reload are in flight; 403/404/409 reload the group before the error is shown; a result for an old context returns `stale` and changes nothing.
 - Dialogs use `features/groups/components/GroupDialog.tsx` (Radix Dialog: focus trap, Esc, focus return). `components/ui/dialog.tsx` has none of these; don't use it for new dialogs.
 - GET 403/404: no group data stays on screen, only a link back to `/groups`.
 - Every write goes through `runWrite` in the store (one rule set). Transfer applies the returned `GroupResponse` (no extra GET). Leave calls `onLeft` (navigate to `/groups`) right after the 204, with nothing awaited in between; a leave that ends after the page, group or account changed never navigates.
-- D16 UI: the LEADER sees "Chuyển quyền" / "Xóa" on other members; everyone sees "Rời nhóm". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
-- `GroupDialog` returns focus to the opener, or to `focusFallback` (the "Thành viên" heading) when the opener is gone. The `destructive` button variant's focus ring is below 3:1: add `focus-visible:ring-ring` when using it.
+- D16 UI: the LEADER sees "Chuyß╗ân quyß╗ün" / "X├│a" on other members; everyone sees "Rß╗¥i nh├│m". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
+- `GroupDialog` returns focus to the opener, or to `focusFallback` (the "Th├ánh vi├¬n" heading) when the opener is gone. The `destructive` button variant's focus ring is below 3:1: add `focus-visible:ring-ring` when using it.
 
-<<<<<<< HEAD
+## Pending inbox (FE-AS-02, inbox only)
+- `/groups/inbox` ("Viß╗çc ─æ╞░ß╗úc giao", link on the Nh├│m page; Nh├│m stays active via `findNavItem`) ΓåÆ `features/assignments/components/PendingAssignmentsPage.tsx`. The BUSY/FREE grid is NOT part of this task (FE-GA, separate branch).
+- `pendingInboxStore.ts`: `GET /assignments?status=PENDING` (no `groupId`; the backend returns only the caller's own assignments), `POST /assignments/{id}/accept|decline` with `assignment.id` (never `taskId`). Decline sends `{ reason }` trimmed; a blank reason sends nothing. Requests carry `{token, epoch}` (epoch changes on open, token change and close; stale results are dropped); GETs: newest wins, and an older GET never restores an item removed by a confirmed POST.
+- A POST is sent once and never repeated. An item is removed only after a confirmed success and is `busy` (both actions disabled) during its POST. 409/404/5xx/network failure/unreadable 2xx: the item is locked and the list is reloaded with a GET; it is actionable again only if a successful reload shows it still PENDING, it shows "no longer pending" if absent, and stays locked with a GET retry if the reload fails.
+- The page is remounted per token (`key`), so dialog and messages never carry over to another account. The decline dialog (`GroupDialog`) closes by itself when its item leaves the list and returns focus to the heading (`focusFallback`).
+
 ## Tasks (FE-TK-01)
-- `/tasks` → `features/tasks/components/TasksPage.tsx`: personal task list with server-side filters (`status`, `priority`, `deadlineFrom`, `deadlineTo`) and pagination.
-- DTO types derive from `components['schemas']` in `@/api/schema`; status/priority/overdue badges use semantic theme tokens (never raw palette classes).
-- Optimistic locking: `PUT /tasks/{id}` and `PATCH /tasks/{id}/status` send `version`; `409 STALE_VERSION` surfaces a reload banner so the user fetches the latest version before retrying.
-- Modals (`TaskFormDialog`, `TaskDetailDialog`, `DeleteTaskDialog`) use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and write/read results are guarded against token/tab context changes.
-=======
+- /tasks → eatures/tasks/components/TasksPage.tsx: personal task list with server-side filters (status, priority, deadlineFrom, deadlineTo) and pagination.
+- DTO types derive from components['schemas'] in @/api/schema; status/priority/overdue badges use semantic theme tokens (never raw palette classes).
+- Optimistic locking: PUT /tasks/{id} and PATCH /tasks/{id}/status send ersion; 409 STALE_VERSION surfaces a reload banner so the user fetches the latest version before retrying.
+- Modals (TaskFormDialog, TaskDetailDialog, DeleteTaskDialog) use GroupDialog (Radix Dialog focus trap, Esc, focus return), and write/read results are guarded against token/tab context changes.
+
 ## Availability & Fixed Events (FE-AV-01/02)
-- `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).
+- `/settings#availability` ΓåÆ `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).
 - Multi-day availability rule creation commits already-created rules in `finally` even if a subsequent day fails, keeping the dialog open with only remaining days selected so retries never duplicate rules.
 - `ONCE` fixed events convert wall-clock inputs using the account's IANA `timezone` via `src/lib/zoned-time.ts` (fallback `Asia/Ho_Chi_Minh`) and display the active timezone next to the inputs.
 - Modals use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and `SESSION_AFFECTED` warnings use semantic `warning` tokens.
->>>>>>> origin/develop
 
 ## AI assistant (FE-AI)
-- `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
-- Text ≤ 1000 Unicode code points (`MAX_PARSE_CODE_POINTS`, same as backend); blank text is blocked in the form (no request).
-- `POST /ai/tasks/parse` → editable draft (`features/ai/draft.ts`). Absent draft fields stay empty; priority and category have no default and must be picked (TV1). `estimatedDurationGuessed` shows a hint until the user edits the duration.
+- `/ai` ΓåÆ `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
+- Text Γëñ 1000 Unicode code points (`MAX_PARSE_CODE_POINTS`, same as backend); blank text is blocked in the form (no request).
+- `POST /ai/tasks/parse` ΓåÆ editable draft (`features/ai/draft.ts`). Absent draft fields stay empty; priority and category have no default and must be picked (TV1). `estimatedDurationGuessed` shows a hint until the user edits the duration.
 - Save = `POST /tasks` (`createTask` in `features/ai/api/aiApi.ts`; temporary copy, move to `features/tasks` after #60). Nothing is saved by parse.
-- 503 `AI_UNAVAILABLE`: message, text kept, "Nhập thủ công" opens an empty form. 400 field errors map onto the form (`draftErrorsFrom`).
+- 503 `AI_UNAVAILABLE`: message, text kept, "Nhß║¡p thß╗º c├┤ng" opens an empty form. 400 field errors map onto the form (`draftErrorsFrom`).
 - Deadline is shown and read in the account `timezone` (`src/lib/zoned-time.ts`, `Intl` only; fallback `Asia/Ho_Chi_Minh` like the backend). A wall-clock time skipped by DST is rejected; a repeated one takes the first occurrence. Never use the browser zone.
 - `createRequestGuard()`: newest request wins and the token must be unchanged; a token change also clears the page.
 
 ## Brand & theme (UI-01)
 - One logo: `src/components/brand/Logo.tsx` (`Logo`, `LogoMark`), approved by TV1 2026-11-29. Wordmark "PlanWise"; tagline "AI Smart Scheduling" only on login/register and in `<title>`. `public/favicon.svg` draws the same mark (TL1 checks it). Never draw a page-specific logo; `app/layouts/BrandMark.tsx` only wraps `Logo`.
-- Theme: `src/lib/theme.ts` (`light | dark | system`, key `planwise.theme`, storage errors → `system`, follows the OS and other tabs). `initTheme()` runs in `main.tsx`; `index.html` `script#theme-init` applies the class before first paint and must match `theme.ts` (TH8). The switch is "Giao diện" in `UserMenu`.
+- Theme: `src/lib/theme.ts` (`light | dark | system`, key `planwise.theme`, storage errors ΓåÆ `system`, follows the OS and other tabs). `initTheme()` runs in `main.tsx`; `index.html` `script#theme-init` applies the class before first paint and must match `theme.ts` (TH8). The switch is "Giao diß╗çn" in `UserMenu`.
 - Status colours: use `success`, `warning`, `destructive` (+ `-foreground`, `-soft`, `-soft-foreground`, `-border`) tokens, never raw `amber/emerald/rose/slate-*`. Brand tokens: `brand-blue/indigo/violet/ink`, `brand-surface-*` (auth panel, same in both themes).
 - Dark mode is not complete app-wide: `SchedulePage.tsx` and the open #60/#62/fe-assignments UIs still use raw colours (follow-ups UI-01-F1..F4 in `docs/PROJECT_STATE.md`).
 
 ## Design & accessibility
-- Team design (`PlanWise Document/PlanWise AI Web Design/`) is the source of truth. Theme tokens (indigo) live in `src/index.css`; use semantic classes (`bg-primary`, `text-muted-foreground`, …), not raw colors, inside the app shell.
-- Page title (UI-02): every app page starts with `components/layout/PageHeader` (eyebrow, h1 `id="page-title"` `text-3xl font-bold`, description, actions bottom-right) inside `mx-auto w-full max-w-6xl`. The header shows the breadcrumb "Không gian cá nhân › <page>" from `findNavItem`. The auth panel preview (`app/layouts/AuthShowcase.tsx`) is decorative (`aria-hidden`).
-- Contrast: text ≥ 4.5:1, focus ring and UI boundaries ≥ 3:1. Focus rings are solid `ring-ring` (not `/50`).
-- Keyboard: skip link to `#main-content`, visible `focus-visible` rings, touch targets ≥ 44px on nav and header buttons.
-- Local edits to shadcn files (re-apply if a component is re-added with the CLI): `button.tsx` focus ring `ring-ring` instead of `ring-ring/50`, `cursor-pointer`, `active:translate-y-px`, 150 ms colour transitions, `shadow-xs` on default/destructive, and the destructive variant uses the solid app ring (UI-01); `input.tsx` focus ring `ring-ring` and border `border-muted-foreground/70` instead of `border-input` (boundary ≥ 3:1 on white), `hover:border-foreground/60`; `dropdown-menu.tsx` `DropdownMenuItem` and `DropdownMenuRadioItem` add `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring` (inset keyboard focus ring).
+- Team design (`PlanWise Document/PlanWise AI Web Design/`) is the source of truth. Theme tokens (indigo) live in `src/index.css`; use semantic classes (`bg-primary`, `text-muted-foreground`, ΓÇª), not raw colors, inside the app shell.
+- Page title (UI-02): every app page starts with `components/layout/PageHeader` (eyebrow, h1 `id="page-title"` `text-3xl font-bold`, description, actions bottom-right) inside `mx-auto w-full max-w-6xl`. The header shows the breadcrumb "Kh├┤ng gian c├í nh├ón ΓÇ║ <page>" from `findNavItem`. The auth panel preview (`app/layouts/AuthShowcase.tsx`) is decorative (`aria-hidden`).
+- Contrast: text ΓëÑ 4.5:1, focus ring and UI boundaries ΓëÑ 3:1. Focus rings are solid `ring-ring` (not `/50`).
+- Keyboard: skip link to `#main-content`, visible `focus-visible` rings, touch targets ΓëÑ 44px on nav and header buttons.
+- Local edits to shadcn files (re-apply if a component is re-added with the CLI): `button.tsx` focus ring `ring-ring` instead of `ring-ring/50`, `cursor-pointer`, `active:translate-y-px`, 150 ms colour transitions, `shadow-xs` on default/destructive, and the destructive variant uses the solid app ring (UI-01); `input.tsx` focus ring `ring-ring` and border `border-muted-foreground/70` instead of `border-input` (boundary ΓëÑ 3:1 on white), `hover:border-foreground/60`; `dropdown-menu.tsx` `DropdownMenuItem` and `DropdownMenuRadioItem` add `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring` (inset keyboard focus ring).
 - `ui-ux-pro-max` skill: guidance only; see `.claude/skills/ui-ux-pro-max/UPSTREAM.md` for usage rules.
 
 ## Structure & Conventions
