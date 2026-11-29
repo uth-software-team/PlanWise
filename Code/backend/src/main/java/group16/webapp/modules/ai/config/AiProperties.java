@@ -8,7 +8,8 @@ import java.time.Duration;
 /**
  * {@code app.ai.*} settings (CG-08). Defaults live in {@code application.properties}: {@code app.ai.timeout=5s}
  * (BR-12), model {@code gemini-3.5-flash-lite} (E6, TV1 2026-11-28). The key comes only from
- * {@code GEMINI_API_KEY}; blank means {@link group16.webapp.modules.ai.client.FakeAiClient}.
+ * {@code GEMINI_API_KEY}; missing or blank means Gemini is not configured
+ * ({@link group16.webapp.modules.ai.client.UnconfiguredAiClient}).
  *
  * @param timeout total time allowed for one provider call, including reading the response body
  */

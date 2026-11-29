@@ -23,7 +23,7 @@
 | GR-03 | Members + `GroupAccessApi` | P0 | 6 | GR-02 | `feature/group-members` | BR-06; UNIQUE(group, user) | permission | 11-21 |
 | AS-01 | Leader giao task + BR-04 ở service | P0 | 6 | GR-03, TK-04 | `feature/assignment-create` | `createGroupTask` (1 record); PENDING; trùng PENDING/ACCEPTED → 409 `ASSIGNMENT_ALREADY_ACTIVE` | tests | 11-22 |
 | AS-02 | Accept / decline / revoke + list + notify | P0 | 4 | AS-01 | `feature/assignment-respond` | BR-05; decline thiếu reason → 400; `acceptedTaskIds` | permission matrix | 11-23 |
-| AI-01 | `AiClient` + Gemini + Fake | P0 | 5 | GR-01 | `feature/ai-client` | Timeout 5s; key chỉ từ env; Fake khi thiếu key | `MockRestServiceServer` | 11-24 |
+| AI-01 | `AiClient` + Gemini + Unconfigured (thiếu key) | P0 | 5 | GR-01 | `feature/ai-client` | Timeout 5s; key chỉ từ env; thiếu key → `UnconfiguredAiClient` (`AI_UNAVAILABLE`) | `MockRestServiceServer` | 11-24 |
 | AI-02 | `POST /v1/ai/tasks/parse` + validate + log | P0 | 7 | AI-01 | `feature/ai-task-parse` | Draft, không lưu; 503 khi lỗi; log hash | tests | 11-25 (freeze riêng 11-26 12:00 nếu cần) |
 | AS-PG | `@Tag("pg")` partial unique V8 | P0 | 1 | F-03, AS-01 | `test/assignment-unique-pg` | 2 PENDING → vi phạm; DECLINED + PENDING ok | pg | 11-26 |
 | FE-GR-01 | Groups + members | P0 | 6 | FE-01, GR-03 | `feature/fe-groups` | | E2E thủ công | 11-23 → 11-26 |

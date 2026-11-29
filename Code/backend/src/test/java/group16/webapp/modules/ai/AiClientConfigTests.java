@@ -1,12 +1,13 @@
 package group16.webapp.modules.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import group16.webapp.modules.ai.client.AiClient;
-import group16.webapp.modules.ai.client.AiResponse;
-import group16.webapp.modules.ai.client.FakeAiClient;
+import group16.webapp.modules.ai.client.AiNotConfiguredException;
 import group16.webapp.modules.ai.client.GeminiAiClient;
 import group16.webapp.modules.ai.client.TaskDraftJsonSchema;
+import group16.webapp.modules.ai.client.UnconfiguredAiClient;
 import group16.webapp.modules.ai.config.AiClientConfig;
 import group16.webapp.modules.ai.config.AiProperties;
 import java.time.Duration;
@@ -28,7 +29,7 @@ class AiClientConfigTests {
 					"app.ai.gemini.model=gemini-3.5-flash-lite",
 					"app.ai.gemini.base-url=https://gemini.test");
 
-	/** C1 + C4: the real application starts without a key (test profile blanks it) and uses the defaults. */
+	/** C1 + C4: the real application starts without a key (test profile blanks it): Gemini not configured, defaults bound. */
 	@Nested
 	@SpringBootTest
 	@ActiveProfiles("test")
@@ -44,11 +45,11 @@ class AiClientConfigTests {
 		AiProperties properties;
 
 		@Test
-		void c1StartsWithFakeClientAndNoGeminiBean() {
-			assertThat(aiClient).isInstanceOf(FakeAiClient.class);
+		void c1StartsWithGeminiNotConfiguredAndNoGeminiBean() {
+			assertThat(aiClient).isInstanceOf(UnconfiguredAiClient.class);
 			assertThat(context.getBeansOfType(GeminiAiClient.class)).isEmpty();
-			assertThat(aiClient.generateJson("Ôn tập chương 3", TaskDraftJsonSchema.SCHEMA))
-					.isEqualTo(new AiResponse("{}", 0));
+			assertThatThrownBy(() -> aiClient.generateJson("Ôn tập chương 3", TaskDraftJsonSchema.SCHEMA))
+					.isInstanceOf(AiNotConfiguredException.class);
 		}
 
 		@Test
@@ -61,12 +62,12 @@ class AiClientConfigTests {
 	}
 
 	@Test
-	void c2MissingOrWhitespaceKeyChoosesFake() {
-		runner.run(context -> assertThat(context.getBean(AiClient.class)).isInstanceOf(FakeAiClient.class));
+	void c2MissingEmptyOrWhitespaceKeyChoosesUnconfigured() {
+		runner.run(context -> assertThat(context.getBean(AiClient.class)).isInstanceOf(UnconfiguredAiClient.class));
 		runner.withPropertyValues("app.ai.gemini.api-key=")
-				.run(context -> assertThat(context.getBean(AiClient.class)).isInstanceOf(FakeAiClient.class));
+				.run(context -> assertThat(context.getBean(AiClient.class)).isInstanceOf(UnconfiguredAiClient.class));
 		runner.withPropertyValues("app.ai.gemini.api-key=   ")
-				.run(context -> assertThat(context.getBean(AiClient.class)).isInstanceOf(FakeAiClient.class));
+				.run(context -> assertThat(context.getBean(AiClient.class)).isInstanceOf(UnconfiguredAiClient.class));
 	}
 
 	@Test
