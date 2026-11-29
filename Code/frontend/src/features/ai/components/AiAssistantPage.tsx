@@ -86,6 +86,8 @@ export function AiAssistantPage() {
   const timeZone = accountZone && isValidTimeZone(accountZone) ? accountZone : DEFAULT_TIME_ZONE
   const accountReady = current.status === 'ready'
   const parsing = parse.status === 'parsing'
+  // While a save is in flight, no new parse or manual form: its result would be dropped though the task exists.
+  const saving = editor?.saving === true
   const length = codePointLength(text)
 
   function openEditor(source: Editor['source'], form: DraftForm) {
@@ -94,6 +96,7 @@ export function AiAssistantPage() {
 
   async function analyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (saving) return
     const error = parseTextError(text)
     if (error) {
       setTextError(error)
@@ -279,7 +282,7 @@ export function AiAssistantPage() {
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" className="h-11" disabled={parsing || !accountReady}>
+            <Button type="submit" className="h-11" disabled={parsing || saving || !accountReady}>
               <WandSparkles aria-hidden="true" />
               {parsing ? 'Đang phân tích…' : 'Phân tích'}
             </Button>
@@ -287,8 +290,13 @@ export function AiAssistantPage() {
               type="button"
               variant="outline"
               className="h-11"
-              disabled={!accountReady}
+              disabled={saving || !accountReady}
               onClick={() => {
+                // A parse still in flight must not replace the manual form when it resolves.
+                if (parsing) {
+                  parseGuard.cancel()
+                  setParse({ status: 'idle' })
+                }
                 setSaved(null)
                 openEditor('manual', EMPTY_FORM)
               }}
