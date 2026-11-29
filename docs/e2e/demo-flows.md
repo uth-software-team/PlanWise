@@ -5,16 +5,16 @@ Nguồn: [06_TEST_DOD.md](../plan/06_TEST_DOD.md) (6 luồng, owner), `Code/back
 
 ## 0. Tình trạng sẵn sàng
 
-Kiểm trên `develop` = `1a91375` ngày 2026-11-28. **Cập nhật bảng này trước mỗi lần chạy.**
+Kiểm trên `develop` = `61061c2` ngày 2026-11-29 (đọc code + `gh`, chưa chạy UI). **Cập nhật bảng này trước mỗi lần chạy.**
 
 | Luồng | Backend trên `develop` | Frontend trên `develop` | Đang ở PR / nhánh | Chạy được qua UI? |
 |---|---|---|---|---|
-| 1 Auth + profile | Có (`/auth/*`, `/users/me`) | Chưa (login/register/settings ở PR #52) | #52 `feature/fe-auth` (TV1) | Sau khi #52 merge |
-| 2 Tasks | **501** (TaskController stub) | Chưa (FE-TK-01/02, TV3) | #35 `feature/task-crud` (TV3, CHANGES_REQUESTED) | Không |
-| 3 Lịch | Schedule có; availability-rules, fixed-events, calendar **501** | Có trang `/schedule`; chưa có FE-AV (TV3), FE-CAL (TV2) | #36, #39 (TV3, CHANGES_REQUESTED) | Không |
-| 4 Nhóm + giao việc | Group + members có; assignments **501** (AS-01/02, TV4) | Chưa (FE-GR-01, FE-AS-01/02, TV4) | Không có nhánh trên origin | Không |
-| 5 AI | **501** (AI-01/02, TV4) | Chưa (FE-AI, TV4) | Không có nhánh trên origin | Không |
-| 6 BUSY/FREE | `GET /v1/groups/{id}/availability` có, nhưng trả 501 khi chưa có calendar provider (CAL-01) | Chưa (FE-AS-02 lưới BUSY/FREE, TV4) | Phụ thuộc #39 | Không |
+| 1 Auth + profile | Có (`/auth/*`, `/users/me`) | Có: `/login`, `/register`, `/settings` (#52) | — | Có |
+| 2 Tasks | Có (TK-01, #55) | Chưa: `/tasks` còn là placeholder | #60 `feature/fe-tasks` (TV3), CHANGES_REQUESTED @ `d7fe6b7`, chưa có commit sửa (hạn 11-30 12:00) | Không |
+| 3 Lịch | Có: schedule, availability-rules, fixed-events, calendar (#56) | Một phần: `/schedule` (generate, sửa session, confirm); chưa có UI availability rules / fixed events | #62 `feature/fe-availability` (TV3), CHANGES_REQUESTED @ `6f4d3d3`, chưa có commit sửa; bước tạo task cần #60 | Không (thiếu #60, #62) |
+| 4 Nhóm + giao việc | Có: groups, members, assignments (#65). **Thiếu:** member không xem được task được giao trong `GET /tasks` và không đổi được status của nó (`TaskService` chỉ cho owner; task nhóm có owner = LEADER) → bước 4.9, 4.12 không chạy được | Một phần: `/groups`, `/groups/:id` (4.1–4.3, 4.13) | #77 `feature/fe-assignments` (TV4, LEADER giao/thu hồi: 4.4, 4.11), head `d8a82d8` (đã xoá 2 file Postman, 11-29 21:57), cần xác nhận approve còn hiệu lực, chưa merge; inbox member (4.5–4.8) chưa có trên origin (TV4 đang làm, FE-AS-02) | Không. 4.9/4.12 cần TV1 quyết (sửa backend hoặc sửa bước) |
+| 5 AI | Có (AI-02, #72) | Có: `/ai` (#76) | — | Một phần: 5.1, 5.4, 5.5, 5.7 được; 5.2, 5.3, 5.6 xem "danh sách task" cần #60. 5.1/5.7 cần key Gemini (TV1) |
+| 6 BUSY/FREE | Có: `GET /v1/groups/{id}/availability` (không còn 501: `CalendarService` cung cấp `CalendarApi`) | Chưa | `feature/fe-group-availability` @ `eb6290c` (TV1, FE-GA), chưa có PR; có thể trùng phần "lưới BUSY/FREE" của FE-AS-02 (TV4), cần TV1 chốt. Bước 7.1 cần #62, 7.2 cần #60 | Không |
 
 Gate 11-30 yêu cầu chạy **qua UI**. Kiểm bằng API (Swagger, curl) chỉ để tìm lỗi backend sớm, không tính là PASS cho gate.
 
@@ -130,20 +130,24 @@ Owner: TV4 + TV2. Liên quan: người tạo nhóm = LEADER; MEMBER chỉ ACCEPT
 | 4.13 | C mở nhóm qua URL | Bị chặn (403/404), không thấy thành viên hay task | | |
 | 4.14 | B (MEMBER) thử giao task trong nhóm | Không có nút, hoặc bị chặn 403 | | |
 
-## 6. Luồng 5 — AI parse → sửa draft → lưu; tắt Gemini vẫn nhập tay được
+## 6. Luồng 5 — AI parse → sửa draft → lưu; thiếu Gemini vẫn nhập tay được
 
-Owner: TV4. Liên quan: AI chỉ gợi ý; backend kiểm JSON, kiểu, deadline, priority, thời lượng; người dùng xác nhận mới lưu; AI không ghi DB; timeout 5 s / JSON sai / hết quota → 503 `AI_UNAVAILABLE`, người dùng nhập tay tiếp.
-Điều kiện trước: đăng nhập A; AI-01/02, FE-AI đã merge; TV4 cung cấp cách bật/tắt Gemini trên máy chạy (không đưa API key vào repo hay vào checklist).
+Owner: TV4 (FE-AI), backend AI-02 (TV1). Liên quan: UC-02; AI chỉ gợi ý; backend kiểm JSON gốc (field lạ, null, kiểu, enum, miền giá trị), người dùng xác nhận mới lưu; parse không tạo task; timeout 5 s / JSON sai / hết quota / Gemini chưa cấu hình → 503 `AI_UNAVAILABLE`, người dùng nhập tay tiếp. Mỗi lần gọi AI ghi một dòng `ai_request_logs` (chỉ hash, không lưu text).
+Chỉ chạy qua triển khai chính thức (UI → endpoint thật → xác thực thật → Gemini thật → validator thật); không dùng mock, stub hay fixture khi demo.
+Điều kiện trước: đăng nhập A (timezone tài khoản `Asia/Ho_Chi_Minh`); AI-02 và FE-AI đã merge; backend khởi chạy từ `Code/backend/`, key Gemini đặt trong `Code/backend/.env` (TV1 giữ; không đưa key vào repo hay checklist, không mở/in key khi demo).
+Deadline kỳ vọng ở 5.1: "trước thứ Sáu tuần sau" = 00:00 đầu thứ Sáu của tuần ISO kế tiếp theo timezone tài khoản. Ví dụ chạy ngày CN 29/11/2026 → `2026-12-04T00:00+07:00` (API trả `2026-12-03T17:00:00Z`); chạy ngày T2 30/11/2026 → `2026-12-11T00:00+07:00` (`2026-12-10T17:00:00Z`). Ghi ngày chạy vào cột Ghi chú.
 
 | # | Thao tác (UI) | Kết quả mong đợi | KQ | Ghi chú |
 |---|---|---|---|---|
-| 5.1 | Nhập "Ôn thi Cơ sở dữ liệu 3 tiếng trước thứ Sáu tuần sau, ưu tiên cao", bấm phân tích | Hiện bản nháp có tiêu đề, deadline, priority, thời lượng để sửa (`POST /v1/ai/tasks/parse` 200) | | |
+| 5.1 | Chạy backend bình thường (có key trong `.env`). Nhập "Ôn thi Cơ sở dữ liệu 3 tiếng trước thứ Sáu tuần sau, ưu tiên cao", bấm phân tích | `POST /v1/ai/tasks/parse` 200; bản nháp có tiêu đề, deadline đúng quy ước trên, priority HIGH, 180 phút, cờ ước tính = false | | Ghi ngày chạy và deadline thực nhận |
 | 5.2 | Mở danh sách task ở tab khác (chưa lưu nháp) | Chưa có task mới: AI không tự lưu | | |
-| 5.3 | Sửa thời lượng nháp thành 150 phút, bấm Lưu | Task được tạo với 150 phút (`POST /v1/tasks` 201) | | |
-| 5.4 | Gửi nội dung trống | Báo lỗi nhập, không gọi AI | | |
-| 5.5 | TV4 tắt Gemini; nhập lại câu ở 5.1 | Báo AI tạm không dùng được (503 `AI_UNAVAILABLE`); form nhập tay vẫn mở | | |
-| 5.6 | Tạo task bằng form nhập tay khi Gemini đang tắt | Tạo được bình thường | | |
-| 5.7 | Bật lại Gemini | Phân tích hoạt động lại | | |
+| 5.3 | Sửa thời lượng nháp thành 150 phút, bấm Lưu; tải lại danh sách | Task được tạo với 150 phút (`POST /v1/tasks` 201), vẫn còn sau khi tải lại | | |
+| 5.4 | Gửi nội dung trống | Báo lỗi nhập (400 `INVALID_INPUT` hoặc chặn ở form), không gọi AI | | |
+| 5.5 | Dừng backend, chạy lại riêng tiến trình demo với Gemini chưa cấu hình: `cd Code/backend && GEMINI_API_KEY= ./gradlew bootRun` (giữ nguyên `.env`). Nhập lại câu ở 5.1 | 503 `AI_UNAVAILABLE`; báo AI tạm không dùng được; nội dung đã nhập vẫn giữ trong form; DB có dòng `ai_request_logs` với `error_code = AI_NOT_CONFIGURED`, `tokens_used = 0` | | |
+| 5.6 | Vẫn ở tiến trình 5.5, tạo task bằng form nhập tay; tải lại danh sách | `POST /v1/tasks` 201; task xuất hiện sau khi tải lại | | |
+| 5.7 | Dừng tiến trình 5.5, chạy lại backend bình thường (có key trong `.env`); phân tích lại câu ở 5.1 | Parse hoạt động trở lại (200, bản nháp như 5.1) | | |
+
+Ghi kết quả: PASS / FAIL kèm giá trị thực nhận. Chỉ ghi BLOCKED khi xác định được trở ngại bên ngoài, dựa vào log WARN `Gemini request failed: <lý do>` của backend: `http_400` / `http_403` (key hoặc quyền dùng model), `http_404` (model), `http_429` (quota), `transport_*` (mạng); ghi nguyên nhân và cách khắc phục. Gemini trả 200 nhưng giá trị sai là FAIL, không phải BLOCKED. Smoke test Gemini thật qua API: TV1; E2E qua UI: TV1/TV4 sau khi FE-AI sẵn sàng. Kết quả test tự động (mock/stub) không được ghi là demo đạt.
 
 ## 7. Luồng 6 — Leader xem BUSY/FREE, không lộ title/note
 

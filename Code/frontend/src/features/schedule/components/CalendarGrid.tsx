@@ -66,15 +66,15 @@ export function CalendarGrid({
 
   if (sessions.length === 0 && showEmptyState) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
-        <div className="rounded-full bg-indigo-50 p-3 text-indigo-600">
+      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
+        <div className="rounded-full bg-accent p-3 text-primary">
           <CalendarIcon className="h-6 w-6" />
         </div>
-        <h3 className="mt-4 text-base font-semibold text-slate-900">
+        <h3 className="mt-4 text-base font-semibold text-foreground">
           No sessions scheduled in this period
         </h3>
-        <p className="mt-1 max-w-md text-sm text-slate-500">
-          Click <span className="font-medium text-indigo-600">Generate Smart Schedule</span> to
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">
+          Click <span className="font-medium text-primary">Generate Smart Schedule</span> to
           automatically fit your pending tasks into your available time slots.
         </p>
       </div>
@@ -82,18 +82,18 @@ export function CalendarGrid({
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs">
+    <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
       <div className={cn('min-w-[720px]', viewMode === 'day' && 'min-w-full')}>
         {/* Header row */}
         <div
           className={cn(
-            'grid border-b border-slate-200 bg-slate-50/80',
+            'grid border-b border-border bg-muted/80',
             viewMode === 'week'
               ? 'grid-cols-[64px_repeat(7,minmax(0,1fr))]'
               : 'grid-cols-[64px_1fr]',
           )}
         >
-          <div className="border-r border-slate-200 px-2 py-3 text-center text-xs font-medium text-slate-400">
+          <div className="border-r border-border px-2 py-3 text-center text-xs font-medium text-muted-foreground">
             GMT{new Date().getTimezoneOffset() <= 0 ? '+' : '-'}
             {Math.abs(Math.round(new Date().getTimezoneOffset() / 60))}
           </div>
@@ -103,17 +103,17 @@ export function CalendarGrid({
               <div
                 key={day.toISOString()}
                 className={cn(
-                  'border-r border-slate-200 px-3 py-2.5 text-center last:border-r-0',
-                  isToday && 'bg-indigo-50/60',
+                  'border-r border-border px-3 py-2.5 text-center last:border-r-0',
+                  isToday && 'bg-accent/60',
                 )}
               >
-                <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   {day.toLocaleDateString('en-US', { weekday: 'short' })}
                 </div>
                 <div
                   className={cn(
                     'mx-auto mt-1 flex h-7 w-7 items-center justify-center rounded-full text-sm font-semibold',
-                    isToday ? 'bg-indigo-600 text-white' : 'text-slate-800',
+                    isToday ? 'bg-primary text-primary-foreground' : 'text-foreground',
                   )}
                 >
                   {day.getDate()}
@@ -134,12 +134,12 @@ export function CalendarGrid({
           style={{ height: `${hours.length * HOUR_HEIGHT}px` }}
         >
           {/* Hour labels column */}
-          <div className="border-r border-slate-200 bg-slate-50/40">
+          <div className="border-r border-border bg-muted/40">
             {hours.map((h) => (
               <div
                 key={h}
                 style={{ height: `${HOUR_HEIGHT}px` }}
-                className="relative border-b border-slate-100 pr-2 text-right text-[11px] font-medium text-slate-400"
+                className="relative border-b border-border/60 pr-2 text-right text-[11px] font-medium text-muted-foreground"
               >
                 <span className="-top-2 relative">{`${String(h).padStart(2, '0')}:00`}</span>
               </div>
@@ -152,13 +152,13 @@ export function CalendarGrid({
             return (
               <div
                 key={day.toISOString()}
-                className="relative border-r border-slate-200 last:border-r-0"
+                className="relative border-r border-border last:border-r-0"
               >
                 {hours.map((h) => (
                   <div
                     key={h}
                     style={{ height: `${HOUR_HEIGHT}px` }}
-                    className="border-b border-slate-100"
+                    className="border-b border-border/60"
                   />
                 ))}
 
@@ -180,9 +180,9 @@ export function CalendarGrid({
                       <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
                         <span className="truncate">{session.taskTitle}</span>
                         {isProposed ? (
-                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-warning" />
                         ) : (
-                          <Lock className="h-3 w-3 shrink-0 text-emerald-600" />
+                          <Lock className="h-3 w-3 shrink-0 text-success" />
                         )}
                       </div>
                       <div className="truncate text-[11px] opacity-80">
@@ -194,7 +194,8 @@ export function CalendarGrid({
                   const baseClass =
                     'absolute inset-x-1.5 z-10 flex flex-col justify-between overflow-hidden rounded-lg px-2.5 py-1.5 text-left text-xs shadow-xs'
                   const conflictClass =
-                    hasConflict && 'ring-2 ring-rose-500 border-rose-500 bg-rose-50 text-rose-950'
+                    hasConflict &&
+                    'ring-2 ring-destructive border-destructive bg-destructive-soft text-destructive-soft-foreground'
 
                   if (!isProposalSession(session)) {
                     return (
@@ -204,7 +205,7 @@ export function CalendarGrid({
                         title={`${session.status} (read-only)`}
                         className={cn(
                           baseClass,
-                          'border border-emerald-300 bg-emerald-50/95 text-emerald-950',
+                          'border border-success-border bg-success-soft text-success-soft-foreground',
                           conflictClass,
                         )}
                       >
@@ -223,8 +224,8 @@ export function CalendarGrid({
                         baseClass,
                         'transition-all cursor-pointer',
                         isProposed
-                          ? 'border-2 border-dashed border-amber-400 bg-amber-50/95 text-amber-950 hover:bg-amber-100'
-                          : 'border border-emerald-300 bg-emerald-50/95 text-emerald-950 hover:bg-emerald-100',
+                          ? 'border-2 border-dashed border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-border/30'
+                          : 'border border-success-border bg-success-soft text-success-soft-foreground hover:bg-success-border/30',
                         conflictClass,
                       )}
                     >

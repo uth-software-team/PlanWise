@@ -1,4 +1,4 @@
-import { LogOut, Settings, User } from 'lucide-react'
+import { LogOut, Monitor, Moon, Settings, Sun, User, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -7,10 +7,23 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { signOut, useCurrentUser } from '@/features/auth/session'
+import { setThemePreference, useThemePreference, type ThemePreference } from '@/lib/theme'
+
+const THEME_OPTIONS: { value: ThemePreference; label: string; icon: LucideIcon }[] = [
+  { value: 'light', label: 'Sáng', icon: Sun },
+  { value: 'dark', label: 'Tối', icon: Moon },
+  { value: 'system', label: 'Theo hệ thống', icon: Monitor },
+]
+
+function isThemePreference(value: string): value is ThemePreference {
+  return THEME_OPTIONS.some((option) => option.value === value)
+}
 
 /** Up to two initials of the full name, e.g. "Nguyễn Minh Anh" → "NA". */
 function initialsOf(fullName: string | undefined): string {
@@ -26,6 +39,7 @@ export function UserMenu() {
   const current = useCurrentUser()
   const user = current.status === 'ready' ? current.user : undefined
   const initials = initialsOf(user?.fullName)
+  const theme = useThemePreference()
 
   return (
     <DropdownMenu>
@@ -52,6 +66,23 @@ export function UserMenu() {
             'Tài khoản'
           )}
         </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+          Giao diện
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup
+          value={theme}
+          onValueChange={(value) => {
+            if (isThemePreference(value)) setThemePreference(value)
+          }}
+        >
+          {THEME_OPTIONS.map(({ value, label, icon: Icon }) => (
+            <DropdownMenuRadioItem key={value} value={value}>
+              <Icon aria-hidden="true" className="text-muted-foreground" />
+              {label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link to="/settings">
