@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, ChevronRight, Lock, Plus, RefreshCw, Users } from 'lucide-react'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
@@ -52,26 +53,19 @@ export function GroupsPage() {
 
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-            Không gian cộng tác
-          </p>
-          <h1
-            id="page-title"
-            className="mt-2 text-3xl font-semibold tracking-tight text-foreground"
-          >
-            Nhóm của tôi
-          </h1>
-          <p className="mt-2 text-muted-foreground">Quản lý và truy cập các nhóm bạn tham gia.</p>
-        </div>
-        <Button className="h-11" onClick={() => setCreateOpen(true)}>
-          <Plus aria-hidden="true" />
-          Tạo nhóm
-        </Button>
-      </div>
+      <PageHeader
+        eyebrow="Không gian cộng tác"
+        title="Nhóm của tôi"
+        description="Quản lý và truy cập các nhóm bạn tham gia."
+        actions={
+          <Button className="h-11" onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden="true" />
+            Tạo nhóm
+          </Button>
+        }
+      />
 
-      <h2 id="groups-heading" className="mt-10 text-xl font-semibold text-foreground">
+      <h2 id="groups-heading" className="mt-10 text-xl font-medium text-foreground">
         Nhóm đang tham gia
         {view.status === 'ready' && (
           <span className="ml-1 font-normal text-muted-foreground">({view.groups.length})</span>
@@ -117,22 +111,28 @@ export function GroupsPage() {
               <li key={group.id}>
                 <Link
                   to={`/groups/${group.id}`}
-                  className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+                  className="group flex h-full flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
                 >
-                  <Initials name={group.groupName} className="size-14 text-lg" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold text-foreground">
-                      {group.groupName}
+                  {/* Team design 03.09.16: tile, name and role, chevron top-right; "Xem chi tiết" bottom-right. */}
+                  <span className="flex items-start gap-4">
+                    <Initials name={group.groupName} className="size-14 text-lg" />
+                    <span className="min-w-0 flex-1 pt-1">
+                      <span className="block truncate text-lg font-semibold text-foreground">
+                        {group.groupName}
+                      </span>
+                      <span className="mt-1 block text-sm text-muted-foreground">
+                        {roleLabel(group.myRole)}
+                      </span>
                     </span>
-                    <span className="mt-1 block text-sm text-muted-foreground">
-                      {roleLabel(group.myRole)}
-                    </span>
-                    <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">
-                      Xem chi tiết
-                      <ArrowRight aria-hidden="true" className="size-4" />
-                    </span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="mt-1 size-5 shrink-0 text-muted-foreground"
+                    />
                   </span>
-                  <ChevronRight aria-hidden="true" className="size-5 text-muted-foreground" />
+                  <span className="mt-auto inline-flex items-center gap-1 self-end text-sm font-semibold text-primary">
+                    Xem chi tiết
+                    <ArrowRight aria-hidden="true" className="size-4" />
+                  </span>
                 </Link>
               </li>
             ))}

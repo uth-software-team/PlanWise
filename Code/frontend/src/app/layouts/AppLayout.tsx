@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Menu } from 'lucide-react'
+import { ChevronRight, Menu } from 'lucide-react'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 
 import { findNavItem } from '@/app/nav'
@@ -68,9 +68,18 @@ export function AppLayout() {
             </SheetContent>
           </Sheet>
 
-          <p className="truncate text-sm font-semibold text-foreground">
-            {current?.label ?? 'PlanWise'}
-          </p>
+          {/* Breadcrumb as in the team design: "Không gian cá nhân › <page>". */}
+          <nav aria-label="Vị trí hiện tại" className="min-w-0">
+            <ol className="flex min-w-0 items-center gap-2 text-sm">
+              <li className="hidden shrink-0 text-muted-foreground sm:block">Không gian cá nhân</li>
+              <li aria-hidden="true" className="hidden shrink-0 text-muted-foreground sm:block">
+                <ChevronRight className="size-4" />
+              </li>
+              <li aria-current="page" className="truncate font-semibold text-foreground">
+                {current?.label ?? 'PlanWise'}
+              </li>
+            </ol>
+          </nav>
 
           <div className="ml-auto flex items-center gap-2">
             <UserMenu />

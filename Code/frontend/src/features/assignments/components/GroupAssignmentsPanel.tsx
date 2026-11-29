@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw, Undo2, UserPlus } from 'lucide-react'
+import { RefreshCw, Undo2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import type { GroupMember } from '@/features/groups/api/groupsApi'
@@ -72,18 +72,32 @@ type PanelProps = {
   groupId: number
   members: readonly GroupMember[]
   myUserId: number
+  /** The "Giao việc mới" dialog; opened by the page header button (team design 03.09.34) or "Mở lại bản nháp". */
+  assignOpen: boolean
+  onAssignOpenChange: (open: boolean) => void
 }
 
-/** LEADER only (FE-AS-01): the group's assignments, "Giao việc" and "Thu hồi". */
-export function GroupAssignmentsPanel({ groupId, members, myUserId }: PanelProps) {
+/** LEADER only (FE-AS-01): the group's assignments and "Thu hồi"; the page header opens "Giao việc". */
+export function GroupAssignmentsPanel({
+  groupId,
+  members,
+  myUserId,
+  assignOpen,
+  onAssignOpenChange,
+}: PanelProps) {
   const { list, pendingWrite, listPending } = useGroupAssignments()
-  const [assignOpen, setAssignOpen] = useState(false)
   // The last chosen row stays set while its dialog closes, so Radix can return focus before unmount.
   const [target, setTarget] = useState<Assignment | null>(null)
   const [revokeOpen, setRevokeOpen] = useState(false)
   const [notice, setNotice] = useState<'created' | 'created-list-failed' | null>(null)
   // An unconfirmed create keeps its draft in the dialog; the banner lets the user reopen it after checking the list.
   const [hasDraft, setHasDraft] = useState(false)
+  // Opening the dialog (from here or the page header) clears the last notice; adjusted during render.
+  const [wasAssignOpen, setWasAssignOpen] = useState(assignOpen)
+  if (assignOpen !== wasAssignOpen) {
+    setWasAssignOpen(assignOpen)
+    if (assignOpen) setNotice(null)
+  }
 
   useEffect(() => openAssignments(groupId, myUserId), [groupId, myUserId])
 
@@ -106,7 +120,7 @@ export function GroupAssignmentsPanel({ groupId, members, myUserId }: PanelProps
     <section
       aria-labelledby={HEADING_ID}
       aria-busy={loading}
-      className="mt-6 rounded-xl border border-border bg-card p-6"
+      className="rounded-xl border border-border bg-card p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -115,36 +129,22 @@ export function GroupAssignmentsPanel({ groupId, members, myUserId }: PanelProps
             tabIndex={-1}
             className="text-lg font-semibold text-foreground focus-visible:outline-none"
           >
-            Giao việc
+            Phân công công việc
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Công việc bạn đã giao cho thành viên trong nhóm.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11"
-            disabled={pendingWrite || loading}
-            onClick={() => void refreshAssignments()}
-          >
-            <RefreshCw aria-hidden="true" />
-            Tải lại
-          </Button>
-          <Button
-            type="button"
-            className="h-11"
-            disabled={pendingWrite || list.status === 'forbidden'}
-            onClick={() => {
-              setNotice(null)
-              setAssignOpen(true)
-            }}
-          >
-            <UserPlus aria-hidden="true" />
-            Giao việc
-          </Button>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11"
+          disabled={pendingWrite || loading}
+          onClick={() => void refreshAssignments()}
+        >
+          <RefreshCw aria-hidden="true" />
+          Tải lại
+        </Button>
       </div>
 
       <p role="status" aria-live="polite" className="mt-3 text-sm text-foreground">
@@ -166,7 +166,7 @@ export function GroupAssignmentsPanel({ groupId, members, myUserId }: PanelProps
             type="button"
             variant="outline"
             className="h-11"
-            onClick={() => setAssignOpen(true)}
+            onClick={() => onAssignOpenChange(true)}
           >
             Mở lại bản nháp
           </Button>
@@ -262,7 +262,7 @@ export function GroupAssignmentsPanel({ groupId, members, myUserId }: PanelProps
 
       <AssignTaskDialog
         open={assignOpen}
-        onOpenChange={setAssignOpen}
+        onOpenChange={onAssignOpenChange}
         groupId={groupId}
         members={members}
         myUserId={myUserId}
