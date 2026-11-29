@@ -164,7 +164,7 @@ class TaskAvailabilityDashboardPgTests extends PostgresContainerTest {
 
     private long insertGroup(String name, long creatorId) {
         Long id = jdbc.queryForObject(
-                "INSERT INTO team_groups (name, created_by_user_id) VALUES (?, ?) RETURNING id",
+                "INSERT INTO team_groups (group_name, description, created_by_user_id) VALUES (?, 'PG test group', ?) RETURNING id",
                 Long.class, name, creatorId);
         assertThat(id).isNotNull();
         return id;
