@@ -83,6 +83,8 @@ public class AssignmentController {
      * status to TODO, IN_PROGRESS or COMPLETED; the assignment stays ACCEPTED (BR-15). 400 INVALID_INPUT for
      * CANCELLED; 403 for anyone else or a former member; 404 missing assignment or deleted task; 409 DATA_CONFLICT
      * if the assignment is not ACCEPTED or the task is CANCELLED; 409 STALE_VERSION if version is not current.
+     * Order: the body is validated first, like {@code @Valid}, so an invalid body (CANCELLED included) is 400
+     * before any 401/403/404/409 check runs.
      */
     @PatchMapping("/{id}/task-status")
     public ApiResponse<AssignmentResponse> changeTaskStatus(@PathVariable Long id,

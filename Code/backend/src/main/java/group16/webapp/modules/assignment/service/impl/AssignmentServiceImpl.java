@@ -192,6 +192,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
     @Transactional
     public AssignmentResponse changeTaskStatus(Long callerId, Long assignmentId,
                                                AssignmentTaskStatusRequest request) {
+        // Body validation first, like @Valid: CANCELLED is 400 before any 401/403/404/409 check (TV1, review N1).
         if (!ASSIGNEE_TASK_STATUSES.contains(request.status())) {
             throw new AppException(ErrorCode.INVALID_INPUT, ErrorCode.INVALID_INPUT.getMessage(),
                     Map.of("status", "must be one of TODO, IN_PROGRESS, COMPLETED"));
