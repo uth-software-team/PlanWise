@@ -33,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -88,6 +89,7 @@ class ScheduleServiceIntegrationTests {
     static class StandInModules {
 
         @Bean
+        @Primary
         AvailabilityApi availabilityApi() {
             return new AvailabilityApi() {
                 public boolean hasActiveRule(Long userId) { return true; }
@@ -101,11 +103,13 @@ class ScheduleServiceIntegrationTests {
         }
 
         @Bean
+        @Primary
         AssignmentApi assignmentApi() {
             return userId -> Set.of();
         }
 
         @Bean
+        @Primary
         TaskApi taskApi() {
             return new TaskApi() {
                 public List<SchedulableTask> schedulableTasks(Long userId, Collection<Long> acceptedGroupTaskIds) {
@@ -122,6 +126,7 @@ class ScheduleServiceIntegrationTests {
                             .toList();
                 }
                 public Optional<Long> findActiveGroupTaskGroupId(Long taskId) { return Optional.empty(); }
+                public List<Long> groupTaskIds(Long groupId) { return List.of(); }
             };
         }
     }
