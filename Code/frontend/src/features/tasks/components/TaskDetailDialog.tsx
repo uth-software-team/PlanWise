@@ -1,15 +1,16 @@
 import { CalendarClock, Clock, Pencil, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { STATUS_LABELS, TASK_STATUSES, type TaskResponse, type TaskStatus } from '../types'
 import { CategoryBadge, OverdueBadge, PriorityBadge, StatusBadge } from './TaskBadges'
 
 interface TaskDetailDialogProps {
   task: TaskResponse | null
   isBusy: boolean
+  focusFallback?: () => HTMLElement | null
   onClose: () => void
   onEdit: (task: TaskResponse) => void
   onDelete: (task: TaskResponse) => void
@@ -32,13 +33,14 @@ function formatDateTime(iso: string | null): string {
 export function TaskDetailDialog({
   task,
   isBusy,
+  focusFallback,
   onClose,
   onEdit,
   onDelete,
   onStatusChange,
 }: TaskDetailDialogProps) {
   return (
-    <Dialog
+    <GroupDialog
       open={task !== null}
       onOpenChange={(open) => {
         if (!open) onClose()
@@ -47,6 +49,7 @@ export function TaskDetailDialog({
       description={
         task ? `Mã công việc #${task.id} • Phiên bản dữ liệu v${task.version}` : undefined
       }
+      focusFallback={focusFallback}
     >
       {task && (
         <div className="space-y-4">
@@ -125,6 +128,7 @@ export function TaskDetailDialog({
               type="button"
               variant="destructive"
               size="sm"
+              className="focus-visible:ring-ring"
               disabled={isBusy}
               onClick={() => onDelete(task)}
             >
@@ -143,6 +147,6 @@ export function TaskDetailDialog({
           </div>
         </div>
       )}
-    </Dialog>
+    </GroupDialog>
   )
 }

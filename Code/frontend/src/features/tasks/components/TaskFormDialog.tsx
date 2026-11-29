@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { RefreshCw, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { isStaleVersionError, taskErrorMessageOf, taskFieldErrorsOf } from '../errors'
 import {
   CATEGORY_LABELS,
@@ -22,6 +22,7 @@ interface TaskFormDialogProps {
   open: boolean
   mode: 'create' | 'edit'
   task: TaskResponse | null
+  focusFallback?: () => HTMLElement | null
   onClose: () => void
   onCreate: (payload: TaskCreateRequest) => Promise<void>
   onUpdate: (taskId: number, payload: TaskUpdateRequest) => Promise<void>
@@ -48,6 +49,7 @@ export function TaskFormDialog({
   open,
   mode,
   task,
+  focusFallback,
   onClose,
   onCreate,
   onUpdate,
@@ -109,56 +111,54 @@ export function TaskFormDialog({
     e.preventDefault()
     if (isSubmitting || isReloading) return
     setFormError(null)
-    setStaleConflict(false)
-
     if (!validateForm()) return
 
-    const deadlineIso = fromLocalDateTimeInput(deadlineLocal)
-    const estValue = Number(estimatedMinutes)
+    const estimatedDurationMinutes = Number(estimatedMinutes)
+    const deadline = deadlineLocal.trim() ? fromLocalDateTimeInput(deadlineLocal) : null
 
     setIsSubmitting(true)
     try {
       if (isEdit) {
-        const actualValue =
-          actualMinutes.trim() === '' ? null : Number.parseInt(actualMinutes.trim(), 10)
+        const actualDurationMinutes = actualMinutes.trim() !== '' ? Number(actualMinutes) : null
         await onUpdate(task.id, {
           title: title.trim(),
-          description,
-          deadline: deadlineIso,
+          description: description.trim(),
+          deadline,
           priority,
           category,
-          estimatedDurationMinutes: estValue,
-          actualDurationMinutes: actualValue,
+          estimatedDurationMinutes,
+          actualDurationMinutes,
           version: task.version,
         })
       } else {
         await onCreate({
           title: title.trim(),
-          description,
-          deadline: deadlineIso,
+          description: description.trim(),
+          deadline,
           priority,
           category,
-          estimatedDurationMinutes: estValue,
+          estimatedDurationMinutes,
         })
       }
       onClose()
     } catch (error) {
       setFieldErrors(taskFieldErrorsOf(error))
       setFormError(taskErrorMessageOf(error))
-      setStaleConflict(isStaleVersionError(error))
+      if (isStaleVersionError(error)) {
+        setStaleConflict(true)
+      }
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  async function handleReloadClick() {
-    if (!isEdit || isReloading || isSubmitting) return
+  async function handleReload() {
+    if (!task || isSubmitting || isReloading) return
     setIsReloading(true)
     setFormError(null)
     try {
       await onReloadLatest(task.id)
       setStaleConflict(false)
-      setFieldErrors({})
     } catch (error) {
       setFormError(taskErrorMessageOf(error))
     } finally {
@@ -167,7 +167,7 @@ export function TaskFormDialog({
   }
 
   return (
-    <Dialog
+    <GroupDialog
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !isSubmitting && !isReloading) onClose()
@@ -175,28 +175,29 @@ export function TaskFormDialog({
       title={isEdit ? 'Chỉnh sửa công việc' : 'Tạo công việc mới'}
       description={
         isEdit
-          ? `Cập nhật thông tin cho công việc #${task.id} (phiên bản v${task.version}).`
-          : 'Nhập thông tin công việc cá nhân để theo dõi và xếp lịch tự động.'
+          ? 'Cập nhật thông tin chi tiết, thời lượng hoặc hạn chót của công việc.'
+          : 'Nhập thông tin công việc cá nhân để đưa vào danh sách và xếp lịch tự động.'
       }
+      focusFallback={focusFallback}
     >
       <div className="max-h-[75vh] overflow-y-auto pr-1">
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
           {formError && (
             <div
               role="alert"
-              className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2.5 text-sm text-destructive"
+              className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
             >
               <p>{formError}</p>
-              {staleConflict && isEdit && (
+              {isEdit && staleConflict && (
                 <Button
                   type="button"
-                  size="sm"
                   variant="outline"
+                  size="sm"
                   disabled={isReloading}
-                  onClick={() => void handleReloadClick()}
+                  onClick={() => void handleReload()}
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${isReloading ? 'animate-spin' : ''}`} />
-                  {isReloading ? 'Đang tải bản mới...' : 'Tải lại dữ liệu mới nhất'}
+                  <RefreshCw className={isReloading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
+                  Tải bản mới nhất
                 </Button>
               )}
             </div>
@@ -356,6 +357,6 @@ export function TaskFormDialog({
           </div>
         </form>
       </div>
-    </Dialog>
+    </GroupDialog>
   )
 }

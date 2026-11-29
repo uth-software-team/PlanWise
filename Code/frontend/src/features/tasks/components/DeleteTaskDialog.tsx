@@ -1,11 +1,12 @@
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import type { TaskResponse } from '../types'
 
 interface DeleteTaskDialogProps {
   task: TaskResponse | null
   isDeleting: boolean
   errorMessage: string | null
+  focusFallback?: () => HTMLElement | null
   onClose: () => void
   onConfirm: (task: TaskResponse) => Promise<void>
 }
@@ -14,11 +15,12 @@ export function DeleteTaskDialog({
   task,
   isDeleting,
   errorMessage,
+  focusFallback,
   onClose,
   onConfirm,
 }: DeleteTaskDialogProps) {
   return (
-    <Dialog
+    <GroupDialog
       open={task !== null}
       onOpenChange={(open) => {
         if (!open && !isDeleting) onClose()
@@ -29,6 +31,7 @@ export function DeleteTaskDialog({
           ? `Bạn có chắc chắn muốn xóa công việc "${task.title}"? Công việc sẽ bị ẩn khỏi danh sách và không được đưa vào lịch tự động nữa.`
           : undefined
       }
+      focusFallback={focusFallback}
     >
       <div className="space-y-4">
         {errorMessage && (
@@ -47,6 +50,7 @@ export function DeleteTaskDialog({
           <Button
             type="button"
             variant="destructive"
+            className="focus-visible:ring-ring"
             disabled={!task || isDeleting}
             onClick={() => {
               if (task) void onConfirm(task)
@@ -56,6 +60,6 @@ export function DeleteTaskDialog({
           </Button>
         </div>
       </div>
-    </Dialog>
+    </GroupDialog>
   )
 }

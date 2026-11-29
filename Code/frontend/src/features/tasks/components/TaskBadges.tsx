@@ -16,7 +16,7 @@ const PRIORITY_BADGE_CONFIG: Record<
   { variant: NonNullable<BadgeProps['variant']>; className?: string }
 > = {
   LOW: { variant: 'neutral' },
-  MEDIUM: { variant: 'neutral', className: 'border-sky-300 bg-sky-50 text-sky-900' },
+  MEDIUM: { variant: 'neutral', className: 'border-primary/30 bg-primary/10 text-primary' },
   HIGH: { variant: 'proposed' },
   URGENT: { variant: 'danger' },
 }
@@ -26,9 +26,12 @@ const STATUS_BADGE_CONFIG: Record<
   { variant: NonNullable<BadgeProps['variant']>; className?: string }
 > = {
   TODO: { variant: 'neutral' },
-  IN_PROGRESS: { variant: 'neutral', className: 'border-indigo-300 bg-indigo-50 text-indigo-900' },
+  IN_PROGRESS: { variant: 'neutral', className: 'border-primary/30 bg-primary/10 text-primary' },
   COMPLETED: { variant: 'confirmed' },
-  CANCELLED: { variant: 'neutral', className: 'border-zinc-300 bg-zinc-100 text-zinc-700' },
+  CANCELLED: {
+    variant: 'neutral',
+    className: 'border-border bg-secondary text-secondary-foreground',
+  },
 }
 
 export function PriorityBadge({ priority }: { priority: TaskPriority }) {

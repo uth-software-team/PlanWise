@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { getToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 import {
   changeTaskStatus,
@@ -88,8 +89,14 @@ export function TasksPage() {
   const [isDeleting, setIsDeleting] = useState<boolean>(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
   const requestSeqRef = useRef<number>(0)
+  const contextEpochRef = useRef<number>(0)
   const modalCounterRef = useRef<number>(0)
+
+  const isCurrentContext = useCallback((startToken: string | null, startEpoch: number): boolean => {
+    return contextEpochRef.current === startEpoch && getToken() === startToken
+  }, [])
 
   const hasInvalidDateRange =
     deadlineFromLocal.trim() !== '' &&
@@ -110,6 +117,8 @@ export function TasksPage() {
     }
 
     const seq = ++requestSeqRef.current
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
     setIsLoading(true)
     setLoadError(null)
 
@@ -122,20 +131,28 @@ export function TasksPage() {
         page,
         size: PAGE_SIZE,
       })
-      if (seq !== requestSeqRef.current) return
+      if (seq !== requestSeqRef.current || !isCurrentContext(startToken, startEpoch)) return
       setPageData(response)
       setDetailTask((prev) =>
         prev ? (response.content.find((item) => item.id === prev.id) ?? prev) : null,
       )
     } catch (error) {
-      if (seq !== requestSeqRef.current) return
+      if (seq !== requestSeqRef.current || !isCurrentContext(startToken, startEpoch)) return
       setLoadError(taskErrorMessageOf(error))
     } finally {
-      if (seq === requestSeqRef.current) {
+      if (seq === requestSeqRef.current && isCurrentContext(startToken, startEpoch)) {
         setIsLoading(false)
       }
     }
-  }, [hasInvalidDateRange, statusFilter, priorityFilter, deadlineFromLocal, deadlineToLocal, page])
+  }, [
+    hasInvalidDateRange,
+    statusFilter,
+    priorityFilter,
+    deadlineFromLocal,
+    deadlineToLocal,
+    page,
+    isCurrentContext,
+  ])
 
   useEffect(() => {
     void Promise.resolve().then(() => {
@@ -145,6 +162,11 @@ export function TasksPage() {
 
   useEffect(() => {
     function onStorage() {
+      contextEpochRef.current += 1
+      requestSeqRef.current += 1
+      setPageData(null)
+      setActionError(null)
+      setBusyTaskIds(new Set())
       setFormModal({ open: false })
       setDetailTask(null)
       setDeleteTarget(null)
@@ -177,13 +199,19 @@ export function TasksPage() {
   }
 
   async function handleCreateTask(payload: TaskCreateRequest) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
     await createTask(payload)
+    if (!isCurrentContext(startToken, startEpoch)) return
     setPage(0)
     await fetchTasks()
   }
 
   async function handleUpdateTask(taskId: number, payload: TaskUpdateRequest) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
     const updated = await updateTask(taskId, payload)
+    if (!isCurrentContext(startToken, startEpoch)) return
     setPageData((prev) =>
       prev
         ? {
@@ -196,7 +224,10 @@ export function TasksPage() {
   }
 
   async function handleReloadLatestForForm(taskId: number) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
     const latest = await getTask(taskId)
+    if (!isCurrentContext(startToken, startEpoch)) return
     modalCounterRef.current += 1
     setFormModal({ open: true, mode: 'edit', task: latest, key: modalCounterRef.current })
     setPageData((prev) =>
@@ -210,6 +241,8 @@ export function TasksPage() {
   }
 
   async function handleQuickStatusChange(task: TaskResponse, nextStatus: TaskStatus) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
     setActionError(null)
     setBusyTaskIds((prev) => new Set(prev).add(task.id))
     try {
@@ -217,6 +250,7 @@ export function TasksPage() {
         status: nextStatus,
         version: task.version,
       })
+      if (!isCurrentContext(startToken, startEpoch)) return
       setPageData((prev) =>
         prev
           ? {
@@ -228,21 +262,27 @@ export function TasksPage() {
       setDetailTask((prev) => (prev && prev.id === updated.id ? updated : prev))
       await fetchTasks()
     } catch (error) {
+      if (!isCurrentContext(startToken, startEpoch)) return
       setActionError(taskErrorMessageOf(error))
     } finally {
-      setBusyTaskIds((prev) => {
-        const next = new Set(prev)
-        next.delete(task.id)
-        return next
-      })
+      if (isCurrentContext(startToken, startEpoch)) {
+        setBusyTaskIds((prev) => {
+          const next = new Set(prev)
+          next.delete(task.id)
+          return next
+        })
+      }
     }
   }
 
   async function handleConfirmDelete(task: TaskResponse) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
     setIsDeleting(true)
     setDeleteError(null)
     try {
       await deleteTask(task.id)
+      if (!isCurrentContext(startToken, startEpoch)) return
       setDeleteTarget(null)
       setDetailTask((prev) => (prev && prev.id === task.id ? null : prev))
       const remainingOnPage = (pageData?.content.length ?? 1) - 1
@@ -252,9 +292,12 @@ export function TasksPage() {
         await fetchTasks()
       }
     } catch (error) {
+      if (!isCurrentContext(startToken, startEpoch)) return
       setDeleteError(taskErrorMessageOf(error))
     } finally {
-      setIsDeleting(false)
+      if (isCurrentContext(startToken, startEpoch)) {
+        setIsDeleting(false)
+      }
     }
   }
 
@@ -267,7 +310,13 @@ export function TasksPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">Công việc cá nhân</h1>
+          <h1
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-2xl font-bold tracking-tight text-foreground focus:outline-none"
+          >
+            Công việc cá nhân
+          </h1>
           <p className="text-sm text-muted-foreground">
             Quản lý danh sách công việc, mức độ ưu tiên và hạn chót để lên lịch thông minh.
           </p>
@@ -379,7 +428,7 @@ export function TasksPage() {
         </div>
       </section>
 
-      {/* Action-level Error Alert (e.g. 409 STALE_VERSION on quick status change) */}
+      {/* Action-level Error Alert */}
       {actionError && (
         <div
           role="alert"
@@ -404,7 +453,7 @@ export function TasksPage() {
         </div>
       )}
 
-      {/* Main Content States: Loading / Error / Empty / Success */}
+      {/* Main Content States */}
       {isLoading && pageData === null ? (
         <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-6 text-center">
           <RefreshCw className="h-6 w-6 animate-spin text-primary" />
@@ -469,7 +518,6 @@ export function TasksPage() {
                 )}
               >
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  {/* Left: Info */}
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -511,7 +559,6 @@ export function TasksPage() {
                     </div>
                   </div>
 
-                  {/* Right: Actions */}
                   <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
                     <select
                       aria-label={`Trạng thái của ${task.title}`}
@@ -574,7 +621,6 @@ export function TasksPage() {
             )
           })}
 
-          {/* Pagination */}
           {totalPages > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
               <span className="text-muted-foreground">
@@ -615,6 +661,7 @@ export function TasksPage() {
           open={formModal.open}
           mode={formModal.mode}
           task={formModal.task}
+          focusFallback={() => headingRef.current}
           onClose={() => setFormModal({ open: false })}
           onCreate={handleCreateTask}
           onUpdate={handleUpdateTask}
@@ -625,6 +672,7 @@ export function TasksPage() {
       <TaskDetailDialog
         task={detailTask}
         isBusy={detailTask !== null && busyTaskIds.has(detailTask.id)}
+        focusFallback={() => headingRef.current}
         onClose={() => setDetailTask(null)}
         onEdit={openEditModal}
         onDelete={(task) => {
@@ -638,6 +686,7 @@ export function TasksPage() {
         task={deleteTarget}
         isDeleting={isDeleting}
         errorMessage={deleteError}
+        focusFallback={() => headingRef.current}
         onClose={() => {
           if (!isDeleting) {
             setDeleteTarget(null)

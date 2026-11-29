@@ -1,22 +1,19 @@
-export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT'
-export type TaskCategory = 'STUDY' | 'WORK' | 'PERSONAL' | 'PROJECT' | 'OTHER'
-export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
+import type { components } from '@/api/schema'
 
-export interface TaskResponse {
-  id: number
+type Schemas = components['schemas']
+type SchemaTaskResponse = Schemas['TaskResponse']
+
+export type TaskPriority = NonNullable<SchemaTaskResponse['priority']>
+export type TaskCategory = NonNullable<SchemaTaskResponse['category']>
+export type TaskStatus = NonNullable<SchemaTaskResponse['status']>
+export type TaskStatusRequest = Schemas['TaskStatusRequest']
+
+export type TaskResponse = Required<
+  Omit<SchemaTaskResponse, 'groupId' | 'deadline' | 'actualDurationMinutes'>
+> & {
   groupId: number | null
-  title: string
-  description: string
   deadline: string | null
-  priority: TaskPriority
-  category: TaskCategory
-  status: TaskStatus
-  estimatedDurationMinutes: number
   actualDurationMinutes: number | null
-  overdue: boolean
-  version: number
-  createdAt: string
-  updatedAt: string
 }
 
 export interface TaskCreateRequest {
@@ -36,11 +33,6 @@ export interface TaskUpdateRequest {
   category: TaskCategory
   estimatedDurationMinutes: number
   actualDurationMinutes: number | null
-  version: number
-}
-
-export interface TaskStatusRequest {
-  status: TaskStatus
   version: number
 }
 

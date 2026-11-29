@@ -19,9 +19,11 @@ import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
 /** Feature pages that replace a placeholder; paths stay those of APP_PAGES (FE-01 rule). */
 const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
-  '/tasks': <TasksPage />,
+  '/ai': <AiAssistantPage />,
+  '/groups': <GroupsPage />,
   '/schedule': <SchedulePage />,
   '/settings': <SettingsPage />,
+  '/tasks': <TasksPage />,
 }
 
 export const router = createBrowserRouter([
