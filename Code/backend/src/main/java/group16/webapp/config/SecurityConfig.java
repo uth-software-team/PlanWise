@@ -2,6 +2,7 @@ package group16.webapp.config;
 
 import group16.webapp.common.exception.ErrorCode;
 import group16.webapp.modules.auth.service.JwtService;
+import group16.webapp.modules.auth.service.TokenVersionValidator;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,6 +19,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -51,7 +53,7 @@ public class SecurityConfig {
 
     /** Paths are relative to the context-path (/api). Logout is NOT public: it needs the current user. */
     private static final String[] PUBLIC_ENDPOINTS = {
-            "/v1/auth/register", "/v1/auth/login", "/v1/auth/password/**",
+            "/v1/auth/register", "/v1/auth/login", "/v1/auth/password/**", "/v1/auth/email/**",
             "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**"
     };
 
@@ -92,10 +94,12 @@ public class SecurityConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder() {
+    public JwtDecoder jwtDecoder(TokenVersionValidator tokenVersionValidator) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey).macAlgorithm(MacAlgorithm.HS256).build();
-        // Default exp/nbf checks plus iss == "planwise" (the issuer JwtService writes).
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(JwtService.ISSUER));
+        // Default exp/nbf checks plus iss == "planwise" (the issuer JwtService writes), then the "tv" claim
+        // against users.token_version (revoked after a password reset).
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(JwtService.ISSUER), tokenVersionValidator));
         return decoder;
     }
 
