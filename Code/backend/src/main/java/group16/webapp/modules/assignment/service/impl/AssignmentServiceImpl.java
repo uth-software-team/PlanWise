@@ -6,6 +6,7 @@ import group16.webapp.modules.assignment.api.AssignmentApi;
 import group16.webapp.modules.assignment.api.AssignmentStatus;
 import group16.webapp.modules.assignment.dto.AssignmentCreateRequest;
 import group16.webapp.modules.assignment.dto.AssignmentResponse;
+import group16.webapp.modules.assignment.dto.AssignmentTaskStatusRequest;
 import group16.webapp.modules.assignment.dto.AssignmentTaskSummary;
 import group16.webapp.modules.assignment.entity.TaskAssignment;
 import group16.webapp.modules.assignment.repository.TaskAssignmentRepository;
@@ -17,6 +18,7 @@ import group16.webapp.modules.task.api.NewGroupTaskCommand;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskCategory;
 import group16.webapp.modules.task.api.TaskPriority;
+import group16.webapp.modules.task.api.TaskStatus;
 import group16.webapp.modules.task.api.TaskSummary;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -44,6 +46,10 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
 
     private static final Set<AssignmentStatus> ACTIVE_STATUSES =
             EnumSet.of(AssignmentStatus.PENDING, AssignmentStatus.ACCEPTED);
+
+    /** Statuses the assignee may set (D17); CANCELLED is the LEADER's (A2). */
+    private static final Set<TaskStatus> ASSIGNEE_TASK_STATUSES =
+            EnumSet.of(TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.COMPLETED);
 
     private final TaskAssignmentRepository repository;
     private final TaskApi taskApi;
@@ -175,6 +181,38 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
         return reload(assignmentId);
     }
 
+    /**
+     * AS-03 (D17). Lock order, always: task_assignments row (FOR UPDATE) → team_groups row (FOR SHARE) → tasks row
+     * (UPDATE). Membership mutations only take team_groups → group_members, and revoke/accept/decline only the
+     * assignment row, so no lock cycle exists. A revoke that commits first makes this call 409; a revoke that comes
+     * second waits for this transaction and then still revokes. A removal from the group that commits first makes
+     * this call 403; one that comes second waits on the group lock.
+     */
+    @Override
+    @Transactional
+    public AssignmentResponse changeTaskStatus(Long callerId, Long assignmentId,
+                                               AssignmentTaskStatusRequest request) {
+        if (!ASSIGNEE_TASK_STATUSES.contains(request.status())) {
+            throw new AppException(ErrorCode.INVALID_INPUT, ErrorCode.INVALID_INPUT.getMessage(),
+                    Map.of("status", "must be one of TODO, IN_PROGRESS, COMPLETED"));
+        }
+        requireActiveCaller(callerId);
+        TaskAssignment assignment = repository.findByIdForUpdate(assignmentId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (!assignment.getAssigneeUserId().equals(callerId)) {
+            throw new AppException(ErrorCode.FORBIDDEN);
+        }
+        if (assignment.getStatus() != AssignmentStatus.ACCEPTED) {
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        Long groupId = taskApi.findActiveGroupTaskGroupId(assignment.getTaskId())
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        groupAccessApi.requireMemberLocked(groupId, callerId);
+
+        TaskSummary task = taskApi.changeGroupTaskStatus(assignment.getTaskId(), request.status(), request.version());
+        return toResponse(assignment, task);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public Set<Long> acceptedTaskIds(Long userId) {
@@ -228,7 +266,8 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
                 task.title(),
                 task.deadline(),
                 task.priority() == null ? null : task.priority().name(),
-                task.status() == null ? null : task.status().name());
+                task.status() == null ? null : task.status().name(),
+                task.version());
         return new AssignmentResponse(
                 a.getId(),
                 a.getStatus(),

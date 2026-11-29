@@ -332,6 +332,158 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.data.assignmentStatus").value("REVOKED"));
 	}
 
+	// ---------- PATCH /v1/assignments/{id}/task-status (AS-03, D17) ----------
+
+	@Test
+	void assigneeChangesTheTaskStatusAndTheAssignmentStaysAccepted() throws Exception {
+		long id = acceptedAssignment(memberC);
+		callAs(memberC, HttpMethod.GET, "/v1/assignments?status=ACCEPTED", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[0].task.taskVersion").value(0));
+
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("IN_PROGRESS", 0))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.id").value(id))
+				.andExpect(jsonPath("$.data.assignmentStatus").value("ACCEPTED"))
+				.andExpect(jsonPath("$.data.task.taskStatus").value("IN_PROGRESS"))
+				.andExpect(jsonPath("$.data.task.taskVersion").value(1))
+				.andExpect(jsonPath("$.data.task.title").value("Write report"));
+
+		assertThat(jdbc.queryForObject("SELECT status FROM tasks WHERE id = ?", String.class, taskIdOf(id)))
+				.isEqualTo("IN_PROGRESS");
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, id))
+				.isEqualTo("ACCEPTED");
+	}
+
+	@Test
+	void assigneeMayCompleteAndReopenTheTask() throws Exception {
+		long id = acceptedAssignment(memberC);
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("COMPLETED", 0))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.task.taskStatus").value("COMPLETED"));
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("TODO", 1))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.task.taskStatus").value("TODO"))
+				.andExpect(jsonPath("$.data.task.taskVersion").value(2));
+	}
+
+	@Test
+	void invalidTaskStatusBodiesAre400AndChangeNothing() throws Exception {
+		long id = acceptedAssignment(memberC);
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("CANCELLED", 0))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.data.status").isNotEmpty());
+		for (String body : List.of("{\"version\":0}", "{\"status\":\"IN_PROGRESS\"}",
+				"{\"status\":\"DONE\",\"version\":0}", "{\"status\":\"IN_PROGRESS\",\"version\":-1}")) {
+			callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), body)
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		}
+		assertTaskUnchanged(id);
+	}
+
+	@Test
+	void taskStatusNeedsAnAuthenticatedActiveCaller() throws Exception {
+		long id = acceptedAssignment(memberC);
+		mockMvc.perform(request(HttpMethod.PATCH, taskStatusUri(id))
+						.contentType(MediaType.APPLICATION_JSON).content(taskStatusBody("IN_PROGRESS", 0)))
+				.andExpect(status().isUnauthorized());
+		String token = jwtService.issue(memberC).value();
+		memberC.deactivate();
+		userRepository.save(memberC);
+		mockMvc.perform(request(HttpMethod.PATCH, taskStatusUri(id))
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON).content(taskStatusBody("IN_PROGRESS", 0)))
+				.andExpect(status().isUnauthorized());
+		assertTaskUnchanged(id);
+	}
+
+	@Test
+	void onlyTheAssigneeMayChangeTheTaskStatus() throws Exception {
+		long id = acceptedAssignment(memberC);
+		// The LEADER (group task owner) and another member get 403: D15 is unchanged, AS-03 is assignee only.
+		callAuthenticated(HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("IN_PROGRESS", 0))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+		callAs(memberB, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("IN_PROGRESS", 0))
+				.andExpect(status().isForbidden());
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id + 1000), taskStatusBody("IN_PROGRESS", 0))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+		assertTaskUnchanged(id);
+	}
+
+	@Test
+	void onlyAnAcceptedAssignmentAllowsATaskStatusChange() throws Exception {
+		long pending = createAssignment(memberC);
+		long declined = createAssignment(memberC);
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + declined + "/decline", "{\"reason\":\"No\"}")
+				.andExpect(status().isOk());
+		long revoked = acceptedAssignment(memberC);
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + revoked + "/revoke", null).andExpect(status().isOk());
+
+		for (long id : List.of(pending, declined, revoked)) {
+			callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("IN_PROGRESS", 0))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
+			assertTaskUnchanged(id);
+		}
+	}
+
+	@Test
+	void formerMemberCannotChangeTheTaskStatus() throws Exception {
+		long id = acceptedAssignment(memberC);
+		callAuthenticated(HttpMethod.DELETE, "/v1/groups/" + group.getId() + "/members/" + memberC.getId(), null)
+				.andExpect(status().is2xxSuccessful());
+
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("COMPLETED", 0))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+		assertTaskUnchanged(id);
+	}
+
+	@Test
+	void staleTaskVersionIs409() throws Exception {
+		long id = acceptedAssignment(memberC);
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("IN_PROGRESS", 0))
+				.andExpect(status().isOk());
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("COMPLETED", 0))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_VERSION"));
+		assertThat(jdbc.queryForObject("SELECT status FROM tasks WHERE id = ?", String.class, taskIdOf(id)))
+				.isEqualTo("IN_PROGRESS");
+	}
+
+	@Test
+	void cancelledTaskIs409AndDeletedTaskIs404() throws Exception {
+		long cancelled = acceptedAssignment(memberC);
+		jdbc.update("UPDATE tasks SET status = 'CANCELLED' WHERE id = ?", taskIdOf(cancelled));
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(cancelled), taskStatusBody("TODO", 0))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
+		assertThat(jdbc.queryForObject("SELECT status FROM tasks WHERE id = ?", String.class, taskIdOf(cancelled)))
+				.isEqualTo("CANCELLED");
+
+		long deleted = acceptedAssignment(memberC);
+		jdbc.update("UPDATE tasks SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", taskIdOf(deleted));
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(deleted), taskStatusBody("IN_PROGRESS", 0))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+	}
+
+	/** D15 unchanged: the personal endpoint still gives 404 for a group task, even to its owner and its assignee. */
+	@Test
+	void personalStatusEndpointStillRejectsGroupTasks() throws Exception {
+		long id = acceptedAssignment(memberC);
+		String body = "{\"status\":\"IN_PROGRESS\",\"version\":0}";
+		callAuthenticated(HttpMethod.PATCH, "/v1/tasks/" + taskIdOf(id) + "/status", body)
+				.andExpect(status().isNotFound());
+		callAs(memberC, HttpMethod.PATCH, "/v1/tasks/" + taskIdOf(id) + "/status", body)
+				.andExpect(status().isNotFound());
+		assertTaskUnchanged(id);
+	}
+
 	// ---------- AssignmentApi (HC-08, used by schedule generate/confirm) ----------
 
 	@Test
@@ -361,6 +513,28 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				newTaskBody(group.getId(), assignee.getId()))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		return ((Number) JsonPath.read(body, "$.data.id")).longValue();
+	}
+
+	private long acceptedAssignment(User assignee) throws Exception {
+		long id = createAssignment(assignee);
+		callAs(assignee, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null).andExpect(status().isOk());
+		return id;
+	}
+
+	private static String taskStatusUri(long assignmentId) {
+		return "/v1/assignments/" + assignmentId + "/task-status";
+	}
+
+	private static String taskStatusBody(String status, int version) {
+		return "{\"status\":\"" + status + "\",\"version\":" + version + "}";
+	}
+
+	/** The task of the assignment is still TODO at version 0 (nothing was written). */
+	private void assertTaskUnchanged(long assignmentId) {
+		long taskId = taskIdOf(assignmentId);
+		assertThat(jdbc.queryForObject("SELECT status FROM tasks WHERE id = ?", String.class, taskId))
+				.isEqualTo("TODO");
+		assertThat(jdbc.queryForObject("SELECT version FROM tasks WHERE id = ?", Integer.class, taskId)).isZero();
 	}
 
 	private long taskIdOf(long assignmentId) {

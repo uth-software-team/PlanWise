@@ -27,4 +27,14 @@ public interface TaskApi {
 
     /** Ids of the non-deleted tasks of a group, any status (assignment list by group). Empty for an unknown group. */
     List<Long> groupTaskIds(Long groupId);
+
+    /**
+     * Sets the status of a non-deleted group task (AS-03, D17). The caller (assignment module) has already checked
+     * that the user may do so; this method only checks the task itself and joins the caller's transaction.
+     *
+     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND for a personal, deleted or missing
+     *                                                      task; DATA_CONFLICT if the task is CANCELLED;
+     *                                                      STALE_VERSION if {@code expectedVersion} is not current
+     */
+    TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion);
 }

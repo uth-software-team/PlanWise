@@ -20,6 +20,7 @@ import group16.webapp.modules.group.repository.GroupMemberRepository;
 import group16.webapp.modules.group.repository.TeamGroupRepository;
 import group16.webapp.modules.group.service.GroupService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -209,6 +210,15 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
     @Transactional(readOnly = true)
     public void requireMember(Long groupId, Long userId) {
         requireGroup(groupId);
+        requireActiveMembership(groupId, userId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireMemberLocked(Long groupId, Long userId) {
+        groupRepository.findByIdForShare(groupId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        // A new statement after the lock: under READ COMMITTED it sees any membership change committed before it.
         requireActiveMembership(groupId, userId);
     }
 

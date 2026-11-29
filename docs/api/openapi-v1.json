@@ -453,6 +453,21 @@
         },
         "type" : "object"
       },
+      "AssignmentTaskStatusRequest" : {
+        "properties" : {
+          "status" : {
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED" ],
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "status", "version" ],
+        "type" : "object"
+      },
       "AssignmentTaskSummary" : {
         "properties" : {
           "deadline" : {
@@ -470,6 +485,10 @@
           "taskStatus" : {
             "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
             "type" : "string"
+          },
+          "taskVersion" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "title" : {
             "type" : "string"
@@ -1646,6 +1665,43 @@
             "type" : "integer"
           }
         } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssignmentResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assignment-controller" ]
+      }
+    },
+    "/v1/assignments/{id}/task-status" : {
+      "patch" : {
+        "operationId" : "changeTaskStatus",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignmentTaskStatusRequest"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {
