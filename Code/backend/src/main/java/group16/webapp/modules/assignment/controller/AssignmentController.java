@@ -5,11 +5,13 @@ import group16.webapp.common.util.SecurityUtils;
 import group16.webapp.modules.assignment.api.AssignmentStatus;
 import group16.webapp.modules.assignment.dto.AssignmentCreateRequest;
 import group16.webapp.modules.assignment.dto.AssignmentResponse;
+import group16.webapp.modules.assignment.dto.AssignmentTaskStatusRequest;
 import group16.webapp.modules.assignment.dto.DeclineRequest;
 import group16.webapp.modules.assignment.service.AssignmentService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,10 +23,10 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * UC-03 task assignment (AS-01 create; AS-02 list, accept, decline, revoke). Errors: an authorized but stale
- * transition is 409 DATA_CONFLICT (conditional update); an existing PENDING/ACCEPTED assignment for the same
- * task is 409 ASSIGNMENT_ALREADY_ACTIVE; an assignee who is not an ACTIVE member with an active account is
- * 400 INVALID_INPUT.
+ * UC-03 task assignment (AS-01 create; AS-02 list, accept, decline, revoke; AS-03 task status by the assignee).
+ * Errors: an authorized but stale transition is 409 DATA_CONFLICT (conditional update); an existing
+ * PENDING/ACCEPTED assignment for the same task is 409 ASSIGNMENT_ALREADY_ACTIVE; an assignee who is not an ACTIVE
+ * member with an active account is 400 INVALID_INPUT.
  */
 @RestController
 @RequestMapping("/v1/assignments")
@@ -74,5 +76,17 @@ public class AssignmentController {
     @PostMapping("/{id}/revoke")
     public ApiResponse<AssignmentResponse> revokeAssignment(@PathVariable Long id) {
         return ApiResponse.ok(assignmentService.revoke(SecurityUtils.requireCurrentUserId(), id));
+    }
+
+    /**
+     * AS-03 (D17): the assignee of an ACCEPTED assignment, still an ACTIVE member of the group, sets the task's
+     * status to TODO, IN_PROGRESS or COMPLETED; the assignment stays ACCEPTED (BR-15). 400 INVALID_INPUT for
+     * CANCELLED; 403 for anyone else or a former member; 404 missing assignment or deleted task; 409 DATA_CONFLICT
+     * if the assignment is not ACCEPTED or the task is CANCELLED; 409 STALE_VERSION if version is not current.
+     */
+    @PatchMapping("/{id}/task-status")
+    public ApiResponse<AssignmentResponse> changeTaskStatus(@PathVariable Long id,
+                                                            @Valid @RequestBody AssignmentTaskStatusRequest request) {
+        return ApiResponse.ok(assignmentService.changeTaskStatus(SecurityUtils.requireCurrentUserId(), id, request));
     }
 }

@@ -18,6 +18,9 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
 
     Optional<TaskEntity> findByIdAndDeletedAtIsNull(Long id);
 
+    /** Non-deleted group task (AS-03); personal tasks are excluded. */
+    Optional<TaskEntity> findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(Long id);
+
     List<TaskEntity> findByIdInAndDeletedAtIsNull(Collection<Long> ids);
 
     /** Ids of a group's non-deleted tasks. */

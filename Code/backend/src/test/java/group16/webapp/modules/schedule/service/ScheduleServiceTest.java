@@ -235,7 +235,7 @@ class ScheduleServiceTest {
         ));
         when(sessionRepository.findByUserIdAndTaskIdInAndStatusIn(eq(1L), eq(Set.of(10L)), any())).thenReturn(List.of());
         when(taskApi.summaries(anyList())).thenReturn(List.of(
-                new TaskSummary(10L, null, "Algorithm Lab", end.plus(2, ChronoUnit.HOURS), TaskPriority.HIGH, TaskStatus.TODO)
+                new TaskSummary(10L, null, "Algorithm Lab", end.plus(2, ChronoUnit.HOURS), TaskPriority.HIGH, TaskStatus.TODO, 0)
         ));
         when(sessionRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
 

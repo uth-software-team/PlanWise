@@ -89,6 +89,11 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
                 public List<Long> groupTaskIds(Long groupId) {
                     return List.of();
                 }
+
+                @Override
+                public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
+                    throw new UnsupportedOperationException();
+                }
             };
         }
     }
@@ -199,7 +204,7 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
         TASK_SUMMARIES.add(new TaskSummary(
                 50L, null, "Write Architecture Doc",
                 Instant.parse("2026-11-26T00:00:00Z"),
-                TaskPriority.HIGH, TaskStatus.IN_PROGRESS
+                TaskPriority.HIGH, TaskStatus.IN_PROGRESS, 0
         ));
 
         // Create ONCE event overlapping 02:00Z - 03:00Z -> returns SESSION_AFFECTED warning
