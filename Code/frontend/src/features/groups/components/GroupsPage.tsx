@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ChevronRight, Lock, Plus, RefreshCw, Users } from 'lucide-react'
+import { ArrowRight, ChevronRight, Inbox, Lock, Plus, RefreshCw, Users } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { getToken, subscribeToken } from '@/lib/auth-token'
@@ -65,10 +65,18 @@ export function GroupsPage() {
           </h1>
           <p className="mt-2 text-muted-foreground">Quản lý và truy cập các nhóm bạn tham gia.</p>
         </div>
-        <Button className="h-11" onClick={() => setCreateOpen(true)}>
-          <Plus aria-hidden="true" />
-          Tạo nhóm
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" className="h-11">
+            <Link to="/groups/inbox">
+              <Inbox aria-hidden="true" />
+              Việc được giao
+            </Link>
+          </Button>
+          <Button className="h-11" onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden="true" />
+            Tạo nhóm
+          </Button>
+        </div>
       </div>
 
       <h2 id="groups-heading" className="mt-10 text-xl font-semibold text-foreground">
