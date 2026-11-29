@@ -3,7 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PlanWise AI</title>
+    <meta name="description" content="PlanWise — AI Smart Scheduling" />
+    <meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>PlanWise — AI Smart Scheduling</title>
+    <!-- Theme before first paint (no flash). Same rules as src/lib/theme.ts; checked by check:theme TH8. -->
+    <script id="theme-init">
+      ;(function () {
+        var pref = null
+        try {
+          pref = window.localStorage.getItem('planwise.theme')
+        } catch (e) {}
+        if (pref !== 'light' && pref !== 'dark') pref = 'system'
+        var dark = false
+        try {
+          dark =
+            pref === 'dark' ||
+            (pref === 'system' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+        } catch (e) {}
+        var root = document.documentElement
+        root.classList.toggle('dark', dark)
+        root.style.colorScheme = dark ? 'dark' : 'light'
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

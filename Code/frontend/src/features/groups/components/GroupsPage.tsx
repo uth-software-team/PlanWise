@@ -117,7 +117,7 @@ export function GroupsPage() {
               <li key={group.id}>
                 <Link
                   to={`/groups/${group.id}`}
-                  className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+                  className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <Initials name={group.groupName} className="size-14 text-lg" />
                   <span className="min-w-0 flex-1">
