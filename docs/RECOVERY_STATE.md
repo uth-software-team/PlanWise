@@ -8,7 +8,7 @@ Each recovery task needs its own TV1 approval; Claude never commits or pushes (D
 - Baseline: `origin/develop` 1a91375e6de7e5390a92e60530bc1be1eb45267e (2026-11-28, after #51)
 - Phase: 4 (implementation, one task at a time)
 - Strategy A (approved in principle): new branch from `origin/develop`, TV1 cherry-picks the original commit (`-x`, author kept), fixes on top as separate commits, new PR by TV1; the original PR is closed manually by TV1 after merge. Never push to another member's branch.
-- Scope decisions (TV1, 2026-11-28): C-4 conditionally approved (FakeAiClient while E6 is open; keep Gemini-compatible design; fake output must be marked as fake; no claim of real Gemini). C-5 not approved. Group task status: option (a), no new endpoint in MVP (known limitation: an ACCEPTED group task stays TODO and keeps being scheduled until revoked).
+- Scope decisions (TV1, 2026-11-28): C-4 conditionally approved (FakeAiClient while E6 is open; keep Gemini-compatible design; fake output must be marked as fake; no claim of real Gemini) — superseded: C-4 replaced (TV1, 2026-11-29): no runtime fake; demo features run only through the real implementation (mocks/stubs/fixtures only in isolated tests). Missing/blank `GEMINI_API_KEY` → app starts, `UnconfiguredAiClient` sends no HTTP and fails with `AI_UNAVAILABLE` (503 at the endpoint from AI-02). C-5 not approved. Group task status: option (a), no new endpoint in MVP (known limitation: an ACCEPTED group task stays TODO and keeps being scheduled until revoked).
 
 ## Recovery tasks
 
