@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppLayout } from '@/app/layouts/AppLayout'
 import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { APP_PAGES, DEFAULT_APP_PATH } from '@/app/nav'
+import { AiAssistantPage } from '@/features/ai/components/AiAssistantPage'
 import { LoginPage } from '@/features/auth/components/LoginPage'
 import { RegisterPage } from '@/features/auth/components/RegisterPage'
 import { SettingsPage } from '@/features/auth/components/SettingsPage'
@@ -17,6 +18,7 @@ import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
 /** Feature pages that replace a placeholder; paths stay those of APP_PAGES (FE-01 rule). */
 const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
+  '/ai': <AiAssistantPage />,
   '/groups': <GroupsPage />,
   '/schedule': <SchedulePage />,
   '/settings': <SettingsPage />,

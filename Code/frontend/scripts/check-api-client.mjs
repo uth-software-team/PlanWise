@@ -7,6 +7,8 @@
 //     T13 current-user store bound to the token (FE-AU).
 //     T14 group detail store: stale responses after a write, a token change or leaving the page (FE-GR-01a, B2).
 //     T15 transfer / leave / remove with the same rules, plus the successor name shown in the leave dialog (FE-GR-01b).
+//     T16 AI parse page (FE-AI): account-zone deadline conversion, draft → form → TaskCreateRequest, text limit,
+//         parse/create requests, newest-request guard bound to the token.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -64,7 +66,10 @@ async function load(server) {
   const groups = await server.ssrLoadModule('/src/features/groups/groupDetailStore.ts')
   const groupsApi = await server.ssrLoadModule('/src/features/groups/api/groupsApi.ts')
   const groupLabels = await server.ssrLoadModule('/src/features/groups/labels.ts')
-  return { api, auth, session, redirect, groups, groupsApi, groupLabels }
+  const zoned = await server.ssrLoadModule('/src/lib/zoned-time.ts')
+  const aiDraft = await server.ssrLoadModule('/src/features/ai/draft.ts')
+  const aiApi = await server.ssrLoadModule('/src/features/ai/api/aiApi.ts')
+  return { api, auth, session, redirect, groups, groupsApi, groupLabels, zoned, aiDraft, aiApi }
 }
 
 // ---------- fake fetch ----------
@@ -79,7 +84,7 @@ function useFakeFetch(handler) {
   globalThis.fetch = async (url, init = {}) => {
     const auth = new Headers(init.headers).get('Authorization')
     const method = init.method ?? 'GET'
-    calls.push({ url: String(url), auth, method })
+    calls.push({ url: String(url), auth, method, body: init.body })
     return respond({ url: String(url), auth, method })
   }
 }
@@ -1018,6 +1023,185 @@ async function unitChecks() {
           'một thành viên khác',
           'not in members',
         )
+      },
+    )
+
+    await check('T16a', 'AI: deadline shown and read in the account time zone', async () => {
+      reset()
+      const { zoned } = await load(server)
+      const hcm = 'Asia/Ho_Chi_Minh'
+      // demo-flows §6 example: Friday 00:00 +07:00 is 17:00Z the day before.
+      expectEqual(
+        zoned.toZonedLocalInput('2026-12-03T17:00:00Z', hcm),
+        '2026-12-04T00:00',
+        'to local',
+      )
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-12-04T00:00', hcm),
+        '2026-12-03T17:00:00.000Z',
+        'from local',
+      )
+      expectEqual(zoned.toZonedLocalInput('2026-12-03T17:00:00Z', 'UTC'), '2026-12-03T17:00', 'UTC')
+      expectEqual(zoned.toZonedLocalInput('not a date', hcm), '', 'bad instant')
+      expectEqual(zoned.fromZonedLocalInput('2026-02-31T10:00', hcm), null, 'no such day')
+      expectEqual(zoned.fromZonedLocalInput('2026-12-04T00:00', 'Mars/Base'), null, 'unknown zone')
+      expectEqual(zoned.isValidTimeZone(''), false, 'empty zone')
+      // DST (America/New_York): 02:30 on 2026-03-08 does not exist; 01:30 on 2026-11-01 happens twice.
+      const ny = 'America/New_York'
+      expectEqual(zoned.fromZonedLocalInput('2026-03-08T02:30', ny), null, 'DST gap')
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-11-01T01:30', ny),
+        '2026-11-01T05:30:00.000Z',
+        'DST overlap → first occurrence (EDT)',
+      )
+      expectEqual(
+        zoned.fromZonedLocalInput('2026-07-01T09:00', ny),
+        '2026-07-01T13:00:00.000Z',
+        'summer',
+      )
+    })
+
+    await check(
+      'T16b',
+      'AI: draft fills the form; absent fields stay empty (no default)',
+      async () => {
+        reset()
+        const { aiDraft } = await load(server)
+        const hcm = 'Asia/Ho_Chi_Minh'
+        const full = aiDraft.formFromDraft(
+          {
+            title: 'Ôn thi CSDL',
+            deadline: '2026-12-03T17:00:00Z',
+            priority: 'HIGH',
+            category: 'STUDY',
+            estimatedDurationMinutes: 180,
+            estimatedDurationGuessed: false,
+          },
+          hcm,
+        )
+        expectEqual(full.title, 'Ôn thi CSDL', 'title')
+        expectEqual(full.deadline, '2026-12-04T00:00', 'deadline')
+        expectEqual(full.durationMinutes, '180', 'duration')
+        expectEqual(full.priority, 'HIGH', 'priority')
+        expectEqual(full.durationGuessed, false, 'guessed')
+        const sparse = aiDraft.formFromDraft(
+          { title: 'Đọc sách', estimatedDurationMinutes: 60, estimatedDurationGuessed: true },
+          hcm,
+        )
+        expectEqual(sparse.priority, '', 'priority absent')
+        expectEqual(sparse.category, '', 'category absent')
+        expectEqual(sparse.deadline, '', 'deadline absent')
+        expectEqual(sparse.durationGuessed, true, 'guessed flag')
+        const empty = aiDraft.formFromDraft({}, hcm)
+        expectEqual(JSON.stringify(empty), JSON.stringify(aiDraft.EMPTY_FORM), 'empty draft')
+      },
+    )
+
+    await check('T16c', 'AI: form validation and the TaskCreateRequest it builds', async () => {
+      reset()
+      const { aiDraft } = await load(server)
+      const hcm = 'Asia/Ho_Chi_Minh'
+      const blank = aiDraft.validateForm(aiDraft.EMPTY_FORM, hcm)
+      expectEqual(blank.ok, false, 'empty form rejected')
+      expectEqual(
+        Object.keys(blank.errors).sort().join(','),
+        'category,durationMinutes,priority,title',
+        'required fields',
+      )
+      const form = {
+        ...aiDraft.EMPTY_FORM,
+        title: '  Ôn thi  ',
+        durationMinutes: '150',
+        deadline: '2026-12-04T00:00',
+        priority: 'HIGH',
+        category: 'STUDY',
+      }
+      const ok = aiDraft.validateForm(form, hcm)
+      expectEqual(ok.ok, true, 'valid form')
+      expectEqual(
+        JSON.stringify(ok.request),
+        JSON.stringify({
+          title: 'Ôn thi',
+          deadline: '2026-12-03T17:00:00.000Z',
+          priority: 'HIGH',
+          category: 'STUDY',
+          estimatedDurationMinutes: 150,
+        }),
+        'request (no description, trimmed title)',
+      )
+      for (const bad of ['0', '-5', '1.5', 'abc', '2147483648']) {
+        const result = aiDraft.validateForm({ ...form, durationMinutes: bad }, hcm)
+        expectEqual(Boolean(result.errors?.durationMinutes), true, `duration ${bad} rejected`)
+      }
+      const long = aiDraft.validateForm({ ...form, title: 'a'.repeat(256) }, hcm)
+      expectEqual(Boolean(long.errors?.title), true, 'title > 255 rejected')
+      const noDeadline = aiDraft.validateForm({ ...form, deadline: '', description: ' x ' }, hcm)
+      expectEqual(noDeadline.request.deadline, undefined, 'no deadline sent')
+      expectEqual(noDeadline.request.description, 'x', 'description trimmed')
+      expectEqual(
+        JSON.stringify(
+          aiDraft.draftErrorsFrom({ estimatedDurationMinutes: 'must be > 0', unknown: 'x' }),
+        ),
+        JSON.stringify({ durationMinutes: 'must be > 0' }),
+        'backend field errors mapped',
+      )
+    })
+
+    await check('T16d', 'AI: text limit counts code points; blank text is not sent', async () => {
+      reset()
+      const { aiDraft } = await load(server)
+      expectEqual(aiDraft.codePointLength('😀a'), 2, 'emoji = 1')
+      expectEqual(aiDraft.parseTextError('   ') !== null, true, 'blank rejected')
+      expectEqual(aiDraft.parseTextError('😀'.repeat(1000)), null, '1000 emoji accepted')
+      expectEqual(aiDraft.parseTextError('a'.repeat(1001)) !== null, true, '1001 rejected')
+    })
+
+    await check(
+      'T16e',
+      'AI: parse and create send the right requests; 503 is an ApiError',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiApi } = await load(server)
+        useFakeFetch(({ url }) =>
+          url.endsWith('/ai/tasks/parse')
+            ? json(503, { success: false, code: 'AI_UNAVAILABLE', message: 'AI unavailable' })
+            : json(201, { success: true, data: { id: 5, title: 'Ôn thi' } }),
+        )
+        await expectApiError(aiApi.parseTask('Ôn thi'), 503, 'AI_UNAVAILABLE')
+        expectEqual(calls[0].method, 'POST', 'parse method')
+        expectEqual(calls[0].url, '/api/v1/ai/tasks/parse', 'parse URL')
+        expectEqual(calls[0].body, JSON.stringify({ text: 'Ôn thi' }), 'parse body')
+        expectEqual(store.get(KEY), 'tok-a', 'session kept on 503')
+        const task = await aiApi.createTask({
+          title: 'Ôn thi',
+          priority: 'HIGH',
+          category: 'STUDY',
+          estimatedDurationMinutes: 150,
+        })
+        expectEqual(task.id, 5, 'created task')
+        expectEqual(calls[1].url, '/api/v1/tasks', 'create URL')
+        expectEqual(calls[1].method, 'POST', 'create method')
+        expectEqual(calls.length, 2, 'no other request')
+      },
+    )
+
+    await check(
+      'T16f',
+      'AI: a late result after a newer request or a token change is dropped',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiDraft, auth } = await load(server)
+        const guard = aiDraft.createRequestGuard()
+        const first = guard.begin()
+        expectEqual(guard.isCurrent(first), true, 'current')
+        const second = guard.begin()
+        expectEqual(guard.isCurrent(first), false, 'older request dropped')
+        expectEqual(guard.isCurrent(second), true, 'newest kept')
+        auth.setToken('tok-b')
+        expectEqual(guard.isCurrent(second), false, 'other account dropped')
+        const third = guard.begin()
+        guard.cancel()
+        expectEqual(guard.isCurrent(third), false, 'cancelled (page closed)')
       },
     )
   } finally {

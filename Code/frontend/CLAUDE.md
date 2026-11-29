@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T15, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -61,6 +61,15 @@ Don't add other UI/state libraries without approval.
 - Every write goes through `runWrite` in the store (one rule set). Transfer applies the returned `GroupResponse` (no extra GET). Leave calls `onLeft` (navigate to `/groups`) right after the 204, with nothing awaited in between; a leave that ends after the page, group or account changed never navigates.
 - D16 UI: the LEADER sees "Chuyển quyền" / "Xóa" on other members; everyone sees "Rời nhóm". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
 - `GroupDialog` returns focus to the opener, or to `focusFallback` (the "Thành viên" heading) when the opener is gone. The `destructive` button variant's focus ring is below 3:1: add `focus-visible:ring-ring` when using it.
+
+## AI assistant (FE-AI)
+- `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
+- Text ≤ 1000 Unicode code points (`MAX_PARSE_CODE_POINTS`, same as backend); blank text is blocked in the form (no request).
+- `POST /ai/tasks/parse` → editable draft (`features/ai/draft.ts`). Absent draft fields stay empty; priority and category have no default and must be picked (TV1). `estimatedDurationGuessed` shows a hint until the user edits the duration.
+- Save = `POST /tasks` (`createTask` in `features/ai/api/aiApi.ts`; temporary copy, move to `features/tasks` after #60). Nothing is saved by parse.
+- 503 `AI_UNAVAILABLE`: message, text kept, "Nhập thủ công" opens an empty form. 400 field errors map onto the form (`draftErrorsFrom`).
+- Deadline is shown and read in the account `timezone` (`src/lib/zoned-time.ts`, `Intl` only; fallback `Asia/Ho_Chi_Minh` like the backend). A wall-clock time skipped by DST is rejected; a repeated one takes the first occurrence. Never use the browser zone.
+- `createRequestGuard()`: newest request wins and the token must be unchanged; a token change also clears the page.
 
 ## Brand & theme (UI-01)
 - One logo: `src/components/brand/Logo.tsx` (`Logo`, `LogoMark`), approved by TV1 2026-11-29. Wordmark "PlanWise"; tagline "AI Smart Scheduling" only on login/register and in `<title>`. `public/favicon.svg` draws the same mark (TL1 checks it). Never draw a page-specific logo; `app/layouts/BrandMark.tsx` only wraps `Logo`.
