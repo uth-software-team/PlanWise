@@ -18,6 +18,9 @@
 //         decline 409 / 404 / 5xx / network / unreadable 2xx lock the item (no second POST). Store assertions only; UI behaviour is a manual check.
 //     T20 email verification (AU-05): register 202 → void, verify / resend requests, 403 EMAIL_NOT_VERIFIED and 429
 //         messages, token read from the URL fragment, new public-only pages refused as redirect targets.
+//     T21 accepted assignments (FE-3, AS-03): GET ?status=ACCEPTED, PATCH task-status by assignment id with
+//         taskVersion, busy item never sent twice, new version after success, 409/403/404/5xx reload by GET only,
+//         400 keeps the item, only TODO/IN_PROGRESS/COMPLETED, account switch / section exit drop late results.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -85,6 +88,7 @@ async function load(server) {
     '/src/features/assignments/api/assignmentsApi.ts',
   )
   const inbox = await server.ssrLoadModule('/src/features/assignments/pendingInboxStore.ts')
+  const accepted = await server.ssrLoadModule('/src/features/assignments/acceptedTasksStore.ts')
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
@@ -102,6 +106,7 @@ async function load(server) {
     assignments,
     assignmentsApi,
     inbox,
+    accepted,
     authApi,
     authErrors,
     verifyLink,
@@ -2436,6 +2441,352 @@ async function unitChecks() {
         )
       }
     })
+
+    // ---------- T21: accepted assignments, assignee task status (FE-3, AS-03) ----------
+
+    const isAcceptedList = (req) =>
+      req.method === 'GET' && req.url === '/api/v1/assignments?status=ACCEPTED'
+    const isTaskStatus = (req, id) =>
+      req.method === 'PATCH' && req.url === `/api/v1/assignments/${id}/task-status`
+    const acceptedItem = (id, taskStatus = 'TODO', taskVersion = 0) => ({
+      id,
+      assigneeUserId: 1,
+      assignmentStatus: 'ACCEPTED',
+      task: { taskId: id + 100, title: `A${id}`, priority: 'HIGH', taskStatus, taskVersion },
+    })
+    const changed = (id, taskStatus, taskVersion) =>
+      json(200, { success: true, data: acceptedItem(id, taskStatus, taskVersion) })
+    const acceptedServerError = () =>
+      json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+    const patchCount = () => calls.filter((c) => c.method === 'PATCH').length
+    const acceptedGets = () => calls.filter(isAcceptedList).length
+    const acceptedSnap = (m) => m.accepted.getAcceptedSnapshot()
+    const acceptedIds = (m) =>
+      acceptedSnap(m)
+        .items.map((i) => i.id)
+        .join()
+    const taskOf = (m, id) => acceptedSnap(m).items.find((i) => i.id === id)?.task
+    /** Opens "Đã nhận" as fake-a; `custom` may answer before the default list [5 TODO v0, 6 IN_PROGRESS v3]. */
+    async function openAcceptedAs(custom = () => undefined) {
+      reset({ [KEY]: 'fake-a' })
+      const modules = await load(server)
+      useFakeFetch(
+        (req) =>
+          custom(req) ??
+          (isAcceptedList(req)
+            ? listBody(acceptedItem(5), acceptedItem(6, 'IN_PROGRESS', 3))
+            : acceptedServerError()),
+      )
+      modules.accepted.openAccepted()
+      await settleMany()
+      return modules
+    }
+
+    await check(
+      'T21a',
+      'accepted: exact GET; PATCH by assignment id with taskVersion',
+      async () => {
+        const m = await openAcceptedAs((req) =>
+          isTaskStatus(req, 6) ? changed(6, 'COMPLETED', 4) : undefined,
+        )
+        try {
+          expectEqual(calls[0].url, '/api/v1/assignments?status=ACCEPTED', 'GET URL (no groupId)')
+          expectEqual(calls[0].auth, 'Bearer fake-a', 'GET Authorization')
+          expectEqual(acceptedIds(m), '5,6', 'items')
+          const result = await m.accepted.changeTaskStatus(6, 'COMPLETED')
+          expectEqual(result.status, 'ok', 'result')
+          const patch = calls.find((c) => c.method === 'PATCH')
+          expectEqual(patch.url, '/api/v1/assignments/6/task-status', 'URL (id 6, not taskId 106)')
+          expectEqual(patch.body, JSON.stringify({ status: 'COMPLETED', version: 3 }), 'body')
+          expectEqual(patch.auth, 'Bearer fake-a', 'PATCH Authorization')
+          expectEqual(taskOf(m, 6).taskStatus, 'COMPLETED', 'new status shown')
+          expectEqual(taskOf(m, 6).taskVersion, 4, 'new version kept')
+          expectEqual(acceptedGets(), 1, 'no reload after a confirmed change')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21b',
+      'accepted: an item is busy during its PATCH and never sent twice',
+      async () => {
+        const gate = deferred()
+        const m = await openAcceptedAs((req) => (isTaskStatus(req, 5) ? gate.promise : undefined))
+        try {
+          const pending = m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(acceptedSnap(m).busyIds.join(), '5', 'busyIds during the PATCH')
+          // Not awaited before the count: a second PATCH would wait on the same gate and hang the check.
+          const second = m.accepted.changeTaskStatus(5, 'COMPLETED')
+          await settleMany()
+          expectEqual(patchCount(), 1, 'PATCHes while busy')
+          gate.release(changed(5, 'IN_PROGRESS', 1))
+          expectEqual((await second).status, 'ignored', 'second change while busy')
+          expectEqual((await pending).status, 'ok', 'result')
+          expectEqual(acceptedSnap(m).busyIds.length, 0, 'busyIds after')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21c',
+      'accepted: the next PATCH sends the version of the last response',
+      async () => {
+        let patches = 0
+        const m = await openAcceptedAs((req) => {
+          if (!isTaskStatus(req, 5)) return undefined
+          patches += 1
+          return patches === 1 ? changed(5, 'IN_PROGRESS', 1) : changed(5, 'COMPLETED', 2)
+        })
+        try {
+          expectEqual((await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')).status, 'ok', 'first')
+          expectEqual((await m.accepted.changeTaskStatus(5, 'COMPLETED')).status, 'ok', 'second')
+          const bodies = calls.filter((c) => c.method === 'PATCH').map((c) => c.body)
+          expectEqual(
+            bodies[0],
+            JSON.stringify({ status: 'IN_PROGRESS', version: 0 }),
+            'first body',
+          )
+          expectEqual(bodies[1], JSON.stringify({ status: 'COMPLETED', version: 1 }), 'second body')
+          expectEqual(
+            (await m.accepted.changeTaskStatus(5, 'COMPLETED')).status,
+            'ignored',
+            'same status again',
+          )
+          expectEqual(patchCount(), 2, 'PATCHes')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21d',
+      'accepted: 409 STALE_VERSION reloads by GET and shows the fresh version',
+      async () => {
+        let gets = 0
+        const m = await openAcceptedAs((req) => {
+          if (isTaskStatus(req, 5)) return conflict('STALE_VERSION')
+          if (isAcceptedList(req)) {
+            gets += 1
+            return gets === 1
+              ? listBody(acceptedItem(5), acceptedItem(6, 'IN_PROGRESS', 3))
+              : listBody(acceptedItem(5, 'IN_PROGRESS', 1), acceptedItem(6, 'IN_PROGRESS', 3))
+          }
+        })
+        try {
+          const result = await m.accepted.changeTaskStatus(5, 'COMPLETED')
+          expectEqual(result.status, 'recovered', 'status')
+          expectEqual(result.outcome, 'present', 'outcome')
+          expectEqual(result.error?.code, 'STALE_VERSION', 'error code kept for the message')
+          expectEqual(taskOf(m, 5).taskStatus, 'IN_PROGRESS', 'fresh status')
+          expectEqual(taskOf(m, 5).taskVersion, 1, 'fresh version')
+          expectEqual(acceptedSnap(m).lockedIds.length, 0, 'unlocked after the reload')
+          expectEqual(patchCount(), 1, 'PATCHes (never replayed)')
+          expectEqual(acceptedGets(), 2, 'GETs')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21e',
+      'accepted: 409 DATA_CONFLICT / 403 / 404 / 5xx / network reload by GET only',
+      async () => {
+        const failures = [
+          ['409', () => conflict('DATA_CONFLICT')],
+          ['403', () => forbidden()],
+          ['404', () => json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })],
+          ['500', () => acceptedServerError()],
+          ['network', () => Promise.reject(new TypeError('Failed to fetch'))],
+        ]
+        for (const [name, failure] of failures) {
+          let gets = 0
+          const m = await openAcceptedAs((req) => {
+            if (isTaskStatus(req, 5)) return failure()
+            if (isAcceptedList(req)) {
+              gets += 1
+              return gets === 1
+                ? listBody(acceptedItem(5), acceptedItem(6, 'IN_PROGRESS', 3))
+                : listBody(acceptedItem(6, 'IN_PROGRESS', 3))
+            }
+          })
+          try {
+            const result = await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+            expectEqual(result.status, 'recovered', `${name}: status`)
+            expectEqual(result.outcome, 'gone', `${name}: outcome`)
+            expectEqual(acceptedIds(m), '6', `${name}: items after the reload`)
+            expectEqual(patchCount(), 1, `${name}: PATCHes (never replayed)`)
+            expectEqual(acceptedGets(), 2, `${name}: GETs`)
+          } finally {
+            m.accepted.closeAccepted()
+          }
+        }
+        // A failed reload keeps the item locked until a GET succeeds.
+        let mode = 'ok'
+        const m = await openAcceptedAs((req) => {
+          if (isTaskStatus(req, 5)) return conflict('DATA_CONFLICT')
+          if (isAcceptedList(req) && mode === 'fail') return acceptedServerError()
+        })
+        try {
+          mode = 'fail'
+          const result = await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(result.outcome, 'unknown', 'outcome when the reload fails')
+          expectEqual(acceptedSnap(m).lockedIds.join(), '5', 'locked')
+          expectEqual(
+            (await m.accepted.changeTaskStatus(5, 'COMPLETED')).status,
+            'ignored',
+            'change while locked',
+          )
+          mode = 'ok'
+          expectEqual(await m.accepted.refreshAccepted(), 'ok', 'retry GET')
+          expectEqual(acceptedSnap(m).lockedIds.length, 0, 'unlocked')
+          expectEqual(patchCount(), 1, 'PATCHes')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21f',
+      'accepted: a GET or PATCH sent before an account switch is dropped',
+      async () => {
+        const slowGet = deferred()
+        let first = true
+        const m = await openAcceptedAs((req) => {
+          if (isAcceptedList(req) && req.auth === 'Bearer fake-a' && first) {
+            first = false
+            return slowGet.promise
+          }
+          if (isAcceptedList(req) && req.auth === 'Bearer fake-b') return listBody(acceptedItem(7))
+        })
+        try {
+          m.auth.setToken('fake-b')
+          await settleMany()
+          expectEqual(acceptedIds(m), '7', "account b's list")
+          slowGet.release(listBody(acceptedItem(99)))
+          await settleMany()
+          expectEqual(acceptedIds(m), '7', 'late list of account a ignored')
+
+          const slowPatch = deferred()
+          useFakeFetch((req) => {
+            if (isTaskStatus(req, 7)) return slowPatch.promise
+            if (isAcceptedList(req) && req.auth === 'Bearer fake-c')
+              return listBody(acceptedItem(8))
+            return listBody(acceptedItem(7))
+          })
+          const pending = m.accepted.changeTaskStatus(7, 'IN_PROGRESS')
+          m.auth.setToken('fake-c')
+          await settleMany()
+          slowPatch.release(changed(7, 'IN_PROGRESS', 1))
+          expectEqual((await pending).status, 'stale', 'PATCH result after the switch')
+          expectEqual(acceptedIds(m), '8', "account c's list")
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check('T21g', 'accepted: leaving the section drops GET and PATCH results', async () => {
+      const slowPatch = deferred()
+      const m = await openAcceptedAs((req) =>
+        isTaskStatus(req, 5) ? slowPatch.promise : undefined,
+      )
+      const pending = m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+      m.accepted.closeAccepted()
+      slowPatch.release(changed(5, 'IN_PROGRESS', 1))
+      expectEqual((await pending).status, 'stale', 'PATCH result after close')
+      expectEqual(acceptedSnap(m).status, 'idle', 'state cleared')
+      expectEqual(acceptedSnap(m).items.length, 0, 'no items')
+      expectEqual(await m.accepted.refreshAccepted(), 'stale', 'refresh while closed')
+    })
+
+    await check(
+      'T21h',
+      'accepted: only TODO/IN_PROGRESS/COMPLETED; nothing sent without a version or for a CANCELLED task',
+      async () => {
+        const m = await openAcceptedAs((req) => {
+          if (isAcceptedList(req)) {
+            const noVersion = acceptedItem(9)
+            delete noVersion.task.taskVersion
+            return listBody(acceptedItem(5), acceptedItem(8, 'CANCELLED', 2), noVersion)
+          }
+        })
+        try {
+          expectEqual(
+            m.assignmentsApi.ASSIGNEE_TASK_STATUSES.join(),
+            'TODO,IN_PROGRESS,COMPLETED',
+            'offered statuses',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(5, 'CANCELLED')).status,
+            'invalid',
+            'CANCELLED',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(8, 'TODO')).status,
+            'invalid',
+            'task CANCELLED',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(9, 'IN_PROGRESS')).status,
+            'invalid',
+            'no taskVersion',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(42, 'IN_PROGRESS')).status,
+            'ignored',
+            'unknown item',
+          )
+          const items = acceptedSnap(m).items
+          expectEqual(m.accepted.canChangeTaskStatus(items[0]), true, 'item 5 changeable')
+          expectEqual(m.accepted.canChangeTaskStatus(items[1]), false, 'item 8 not changeable')
+          expectEqual(m.accepted.canChangeTaskStatus(items[2]), false, 'item 9 not changeable')
+          expectEqual(patchCount(), 0, 'PATCHes')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21i',
+      'accepted: 400 or an unreadable 2xx never changes the item silently',
+      async () => {
+        const m = await openAcceptedAs((req) =>
+          isTaskStatus(req, 5)
+            ? json(400, { success: false, code: 'INVALID_INPUT', message: 'x' })
+            : undefined,
+        )
+        try {
+          const result = await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(result.status, 'error', 'status')
+          expectEqual(taskOf(m, 5).taskStatus, 'TODO', 'item unchanged (the select snaps back)')
+          expectEqual(acceptedSnap(m).busyIds.length, 0, 'not busy')
+          expectEqual(acceptedSnap(m).lockedIds.length, 0, 'not locked')
+          expectEqual(acceptedGets(), 1, 'no reload for a definite rejection')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+        // A 2xx that is not the expected ACCEPTED assignment is an unknown outcome: reload, never success.
+        const m2 = await openAcceptedAs((req) =>
+          isTaskStatus(req, 5) ? json(200, { success: true, data: { id: 5 } }) : undefined,
+        )
+        try {
+          const result = await m2.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(result.status, 'recovered', 'unreadable 2xx')
+          expectEqual(acceptedGets(), 2, 'reloaded by GET')
+          expectEqual(patchCount(), 1, 'PATCHes')
+        } finally {
+          m2.accepted.closeAccepted()
+        }
+      },
+    )
   } finally {
     await server.close()
   }
