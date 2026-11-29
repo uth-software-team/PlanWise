@@ -28,6 +28,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -245,6 +246,17 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         }
         return memberRepository.findByGroupIdAndStatusOrderByJoinedAtAscIdAsc(groupId, MembershipStatus.ACTIVE)
                 .stream().map(GroupMember::getUserId).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> activeGroupIds(Long userId) {
+        if (userId == null) {
+            return Set.of();
+        }
+        return memberRepository.findByUserIdAndStatus(userId, MembershipStatus.ACTIVE).stream()
+                .map(GroupMember::getGroupId)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** SELECT ... FOR UPDATE on the group; must run before any membership of the group is read. */

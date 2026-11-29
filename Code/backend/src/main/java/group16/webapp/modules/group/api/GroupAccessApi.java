@@ -1,6 +1,7 @@
 package group16.webapp.modules.group.api;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Public contract of the group module for other modules (assignment, GR-04 group availability).
@@ -45,4 +46,10 @@ public interface GroupAccessApi {
 
     /** User ids of the ACTIVE members, leaders included; empty for a missing group. */
     List<Long> memberIds(Long groupId);
+
+    /**
+     * Ids of the groups where {@code userId} is an ACTIVE member (BE-A1, D18): group work of any other group is
+     * ignored for this user. Not locked; use {@link #requireMemberLocked} before a write.
+     */
+    Set<Long> activeGroupIds(Long userId);
 }
