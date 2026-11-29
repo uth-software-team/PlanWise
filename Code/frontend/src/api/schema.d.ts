@@ -909,6 +909,7 @@ export interface components {
             category?: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
             /** Format: date-time */
             deadline?: string;
+            estimatedDurationGuessed?: boolean;
             /** Format: int32 */
             estimatedDurationMinutes?: number;
             /** @enum {string} */

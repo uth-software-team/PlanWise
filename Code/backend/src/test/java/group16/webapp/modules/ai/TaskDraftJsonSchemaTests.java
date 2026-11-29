@@ -7,7 +7,10 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** AI-01 K1: the provider schema matches the approved TaskDraftResponse contract plus the two agreed constraints. */
+/**
+ * AI-01 K1: the provider schema has five TaskDraftResponse fields plus the two agreed constraints. The sixth field,
+ * estimatedDurationGuessed, joins the provider schema in AI-02 (with prompt and validator), not in the contract PR.
+ */
 class TaskDraftJsonSchemaTests {
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
