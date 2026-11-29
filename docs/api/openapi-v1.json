@@ -85,6 +85,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseDashboardSummaryResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/DashboardSummaryResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseFixedEventResponse" : {
         "properties" : {
           "code" : {
@@ -629,6 +650,31 @@
           }
         },
         "required" : [ "version" ],
+        "type" : "object"
+      },
+      "DashboardSummaryResponse" : {
+        "properties" : {
+          "completed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dueSoon" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "inProgress" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "overdue" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "DeclineRequest" : {
@@ -1792,6 +1838,24 @@
           }
         },
         "tags" : [ "calendar-controller" ]
+      }
+    },
+    "/v1/dashboard/summary" : {
+      "get" : {
+        "operationId" : "getSummary",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDashboardSummaryResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dashboard-controller" ]
       }
     },
     "/v1/fixed-events" : {

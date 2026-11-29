@@ -229,6 +229,23 @@ public class TaskService implements TaskApi {
         return taskRepository.findActiveIdsByGroupId(groupId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<TaskSummary> personalTaskSummaries(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        return taskRepository.findByOwnerUserIdAndGroupIdIsNullAndDeletedAtIsNull(userId).stream()
+                .map(t -> new TaskSummary(
+                        t.getId(),
+                        t.getGroupId(),
+                        t.getTitle(),
+                        t.getDeadline(),
+                        t.getPriority(),
+                        t.getStatus()))
+                .toList();
+    }
+
     private TaskEntity findOwnedActiveTask(Long userId, Long taskId) {
         return taskRepository.findByIdAndOwnerUserIdAndGroupIdIsNullAndDeletedAtIsNull(taskId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));

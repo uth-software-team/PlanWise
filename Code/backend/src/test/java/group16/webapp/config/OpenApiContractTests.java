@@ -43,7 +43,8 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"POST /v1/schedules/generate", "GET /v1/schedules/proposals/{proposalId}",
 			"DELETE /v1/schedules/proposals/{proposalId}", "PUT /v1/schedules/sessions/{id}",
 			"DELETE /v1/schedules/sessions/{id}", "POST /v1/schedules/{proposalId}/confirm",
-			"POST /v1/ai/tasks/parse");
+			"POST /v1/ai/tasks/parse",
+			"GET /v1/dashboard/summary");
 
 	private static final Set<String> HTTP_METHODS =
 			Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
@@ -60,7 +61,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(41);
+		assertThat(EXPECTED_OPERATIONS).hasSize(42);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 

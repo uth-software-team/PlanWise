@@ -27,4 +27,9 @@ public interface TaskApi {
 
     /** Ids of the non-deleted tasks of a group, any status (assignment list by group). Empty for an unknown group. */
     List<Long> groupTaskIds(Long groupId);
+
+    /** Summaries of the user's non-deleted personal tasks ({@code groupId == null}) for dashboard aggregation (BR-15). */
+    default List<TaskSummary> personalTaskSummaries(Long userId) {
+        return List.of();
+    }
 }

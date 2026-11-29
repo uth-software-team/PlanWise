@@ -180,6 +180,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboard/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fixed-events": {
         parameters: {
             query?: never;
@@ -477,6 +493,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseDashboardSummaryResponse: {
+            code?: string;
+            data?: components["schemas"]["DashboardSummaryResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseFixedEventResponse: {
             code?: string;
             data?: components["schemas"]["FixedEventResponse"];
@@ -687,6 +711,18 @@ export interface components {
         ConfirmRequest: {
             /** Format: int32 */
             version: number;
+        };
+        DashboardSummaryResponse: {
+            /** Format: int32 */
+            completed?: number;
+            /** Format: int32 */
+            dueSoon?: number;
+            /** Format: int32 */
+            inProgress?: number;
+            /** Format: int32 */
+            overdue?: number;
+            /** Format: int32 */
+            total?: number;
         };
         DeclineRequest: {
             reason: string;
@@ -1315,6 +1351,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCalendarResponse"];
+                };
+            };
+        };
+    };
+    getSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDashboardSummaryResponse"];
                 };
             };
         };
