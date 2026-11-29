@@ -9,6 +9,8 @@
 //     T15 transfer / leave / remove with the same rules, plus the successor name shown in the leave dialog (FE-GR-01b).
 //     T16 AI parse page (FE-AI): account-zone deadline conversion, draft → form → TaskCreateRequest, text limit,
 //         parse/create requests, newest-request guard bound to the token.
+//     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
+//         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -69,7 +71,26 @@ async function load(server) {
   const zoned = await server.ssrLoadModule('/src/lib/zoned-time.ts')
   const aiDraft = await server.ssrLoadModule('/src/features/ai/draft.ts')
   const aiApi = await server.ssrLoadModule('/src/features/ai/api/aiApi.ts')
-  return { api, auth, session, redirect, groups, groupsApi, groupLabels, zoned, aiDraft, aiApi }
+  const assignments = await server.ssrLoadModule(
+    '/src/features/assignments/groupAssignmentsStore.ts',
+  )
+  const assignmentsApi = await server.ssrLoadModule(
+    '/src/features/assignments/api/assignmentsApi.ts',
+  )
+  return {
+    api,
+    auth,
+    session,
+    redirect,
+    groups,
+    groupsApi,
+    groupLabels,
+    zoned,
+    aiDraft,
+    aiApi,
+    assignments,
+    assignmentsApi,
+  }
 }
 
 // ---------- fake fetch ----------
@@ -84,8 +105,9 @@ function useFakeFetch(handler) {
   globalThis.fetch = async (url, init = {}) => {
     const auth = new Headers(init.headers).get('Authorization')
     const method = init.method ?? 'GET'
-    calls.push({ url: String(url), auth, method, body: init.body })
-    return respond({ url: String(url), auth, method })
+    const request = { url: String(url), auth, method, body: init.body }
+    calls.push(request)
+    return respond(request)
   }
 }
 
@@ -1202,6 +1224,616 @@ async function unitChecks() {
         const third = guard.begin()
         guard.cancel()
         expectEqual(guard.isCurrent(third), false, 'cancelled (page closed)')
+      },
+    )
+
+    // ---------- T17: LEADER assignments (FE-AS-01) ----------
+
+    const isList = (req) => req.method === 'GET' && req.url === '/api/v1/assignments?groupId=7'
+    const isCreate = (req) => req.method === 'POST' && req.url === '/api/v1/assignments'
+    const isRevoke = (req, id) =>
+      req.method === 'POST' && req.url === `/api/v1/assignments/${id}/revoke`
+    const isGroupGet = (req) => req.method === 'GET' && req.url === '/api/v1/groups/7'
+    const assignment = (id, status = 'PENDING') => ({
+      id,
+      assigneeUserId: 2,
+      assignmentStatus: status,
+      task: { taskId: id + 100, title: `T${id}`, priority: 'HIGH', taskStatus: 'TODO' },
+    })
+    const listBody = (...items) => json(200, { success: true, data: items })
+    const createdBody = (id) => json(201, { success: true, data: assignment(id) })
+    const notFound = () => json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+    const conflict = (code) => json(409, { success: false, code, message: 'x' })
+    const postCount = () => calls.filter((c) => c.method === 'POST').length
+    const getCount = (pred) => calls.filter((c) => pred(c)).length
+    const NEW_TASK = {
+      title: 'Thiết kế ERD',
+      priority: 'HIGH',
+      category: 'PROJECT',
+      estimatedDurationMinutes: 90,
+      groupId: 7,
+    }
+    // Role of user 1 in the group answered by the fake server (user 1 is the signed-in LEADER).
+    let myRole = 'LEADER'
+    const settleMany = async () => {
+      for (let i = 0; i < 6; i += 1) await settle()
+    }
+    const assignmentCalls = () => calls.filter((c) => c.url.includes('/assignments')).length
+    const baseRoutes = (req) => {
+      if (isGroupGet(req))
+        return groupWith('G', [
+          [1, myRole],
+          [2, 'MEMBER'],
+        ])
+      if (isList(req)) return listBody()
+      if (isCreate(req)) return createdBody(5)
+      return json(500, { success: false })
+    }
+    /** Opens group 7 and its assignment list as the LEADER; `custom` may answer a request before `baseRoutes`. */
+    async function openLeader(custom = () => undefined) {
+      reset({ [KEY]: 'fake-a' })
+      myRole = 'LEADER'
+      const modules = await load(server)
+      useFakeFetch((req) => custom(req) ?? baseRoutes(req))
+      modules.groups.openGroup(7)
+      modules.assignments.openAssignments(7, 1)
+      await settle()
+      return modules
+    }
+    const closeAll = ({ assignments, groups }) => {
+      assignments.closeAssignments()
+      groups.closeGroup()
+    }
+
+    await check('T17a', 'assignments: create sends one exact POST /assignments', async () => {
+      const m = await openLeader()
+      try {
+        const deadline = '2026-12-01T03:00:00.000Z'
+        const result = await m.assignments.createAssignment(1, { ...NEW_TASK, deadline })
+        expectEqual(result.status, 'created', 'status')
+        expectEqual(await result.listRefresh, 'ok', 'list refresh')
+        const post = calls.find((c) => c.method === 'POST')
+        expectEqual(post.url, '/api/v1/assignments', 'URL')
+        expectEqual(post.auth, 'Bearer fake-a', 'Authorization')
+        const body = JSON.parse(post.body)
+        expectEqual(Object.keys(body).sort().join(), 'assigneeUserId,newTask', 'body keys')
+        expectEqual(body.assigneeUserId, 1, 'assigneeUserId (the LEADER may assign to self)')
+        expectEqual(
+          Object.keys(body.newTask).sort().join(),
+          'category,deadline,estimatedDurationMinutes,groupId,priority,title',
+          'newTask keys',
+        )
+        expectEqual(body.newTask.title, 'Thiết kế ERD', 'title')
+        expectEqual(body.newTask.priority, 'HIGH', 'priority')
+        expectEqual(body.newTask.category, 'PROJECT', 'category')
+        expectEqual(body.newTask.estimatedDurationMinutes, 90, 'duration')
+        expectEqual(body.newTask.groupId, 7, 'groupId')
+        expectEqual(body.newTask.deadline, deadline, 'deadline')
+        expectEqual(postCount(), 1, 'POSTs')
+        const last = calls[calls.length - 1]
+        expectEqual(`${last.method} ${last.url}`, 'GET /api/v1/assignments?groupId=7', 'reload')
+      } finally {
+        closeAll(m)
+      }
+    })
+
+    await check('T17b', 'assignments: form validation, payload and helper rules', async () => {
+      reset()
+      const { assignmentsApi: a } = await load(server)
+      const form = {
+        title: '  Thiết kế ERD ',
+        priority: 'HIGH',
+        category: 'PROJECT',
+        duration: '90',
+        deadline: '',
+      }
+      const ok = a.buildNewTask(form, 7)
+      expectEqual(ok.ok, true, 'valid form')
+      expectEqual(ok.task.title, 'Thiết kế ERD', 'trimmed title')
+      expectEqual('deadline' in ok.task, false, 'no deadline key when empty')
+      expectEqual(ok.task.groupId, 7, 'groupId')
+      const withDeadline = a.buildNewTask({ ...form, deadline: '2026-12-01T10:00' }, 7)
+      expectEqual(
+        withDeadline.task.deadline,
+        new Date('2026-12-01T10:00').toISOString(),
+        'ISO deadline',
+      )
+      for (const duration of ['', '0', '-1', '1.5', 'abc', '1e3', '2147483648']) {
+        const r = a.buildNewTask({ ...form, duration }, 7)
+        expectEqual(r.ok === false && typeof r.errors.duration, 'string', `duration "${duration}"`)
+      }
+      expectEqual(a.buildNewTask({ ...form, duration: '2147483647' }, 7).ok, true, 'int32 max')
+      expectEqual(
+        a.buildNewTask({ ...form, title: '   ' }, 7).errors?.title !== undefined,
+        true,
+        'blank title',
+      )
+      expectEqual(a.buildNewTask({ ...form, title: 'x'.repeat(256) }, 7).ok, false, 'title 256')
+      expectEqual(a.buildNewTask({ ...form, title: 'x'.repeat(255) }, 7).ok, true, 'title 255')
+      expectEqual(a.buildNewTask({ ...form, priority: '' }, 7).ok, false, 'priority')
+      expectEqual(a.buildNewTask({ ...form, category: '' }, 7).ok, false, 'category')
+      expectEqual(a.buildNewTask({ ...form, deadline: 'abc' }, 7).ok, false, 'bad deadline')
+      const members = [
+        { userId: 1, role: 'LEADER', status: 'ACTIVE' },
+        { userId: 2, role: 'MEMBER', status: 'ACTIVE' },
+        { userId: 3, role: 'MEMBER', status: 'INACTIVE' },
+        { role: 'MEMBER', status: 'ACTIVE' },
+      ]
+      expectEqual(
+        a
+          .assignableMembers(members)
+          .map((m) => m.userId)
+          .join(),
+        '1,2',
+        'assignable members (LEADER included)',
+      )
+      const row = (id, assignmentStatus) => ({ id, assignmentStatus })
+      expectEqual(a.canRevoke(row(5, 'PENDING')), true, 'PENDING')
+      expectEqual(a.canRevoke(row(5, 'ACCEPTED')), true, 'ACCEPTED')
+      expectEqual(a.canRevoke(row(5, 'DECLINED')), false, 'DECLINED')
+      expectEqual(a.canRevoke(row(5, 'REVOKED')), false, 'REVOKED')
+      expectEqual(a.canRevoke(row(0, 'PENDING')), false, 'id 0')
+      for (const bad of [undefined, null, {}, { id: 0 }, { id: -1 }, { id: 1.5 }, { id: '7' }]) {
+        expectEqual(a.isConfirmedAssignment(bad), false, `invalid ${JSON.stringify(bad)}`)
+      }
+      expectEqual(a.isConfirmedAssignment({ id: 7 }), true, 'valid id')
+    })
+
+    await check(
+      'T17c',
+      'assignments: revoke posts to the assignment id, then reloads',
+      async () => {
+        let listCalls = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            listCalls += 1
+            return listBody(assignment(5, listCalls === 1 ? 'PENDING' : 'REVOKED'))
+          }
+          if (isRevoke(req, 5)) return json(200, { success: true, data: assignment(5, 'REVOKED') })
+        })
+        try {
+          expectEqual(
+            m.assignments.getAssignmentsSnapshot().list.items[0].assignmentStatus,
+            'PENDING',
+            'before',
+          )
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.status, 'ok', 'status')
+          const post = calls.find((c) => c.method === 'POST')
+          expectEqual(post.url, '/api/v1/assignments/5/revoke', 'URL')
+          expectEqual(post.body, undefined, 'no body')
+          const list = m.assignments.getAssignmentsSnapshot().list
+          expectEqual(list.items[0].assignmentStatus, 'REVOKED', 'after')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check('T17d', 'assignments: a create sent before a token change is dropped', async () => {
+      const post = deferred()
+      const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
+      try {
+        const pending = m.assignments.createAssignment(2, NEW_TASK)
+        m.auth.setToken('fake-b')
+        await settle()
+        const sent = calls.length
+        post.release(createdBody(5))
+        expectEqual((await pending).status, 'stale', 'result')
+        await settle()
+        expectEqual(calls.length, sent, 'requests after the stale create')
+        expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+      } finally {
+        closeAll(m)
+      }
+    })
+
+    await check(
+      'T17e',
+      'assignments: a late list of another group or a closed panel is dropped',
+      async () => {
+        const m = await openLeader()
+        try {
+          const slow = deferred()
+          useFakeFetch((req) =>
+            req.url === '/api/v1/assignments?groupId=7' ? slow.promise : listBody(assignment(9)),
+          )
+          void m.assignments.refreshAssignments()
+          m.assignments.openAssignments(8, 1)
+          await settle()
+          slow.release(listBody(assignment(1)))
+          await settle()
+          const list = m.assignments.getAssignmentsSnapshot().list
+          expectEqual(list.items.map((i) => i.id).join(), '9', 'items of the open group only')
+          m.assignments.closeAssignments()
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'idle', 'closed')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17f',
+      'assignments: 403 clears the list and drops pending results before the group reload',
+      async () => {
+        const lateList = deferred()
+        let lists = 0
+        let atReload = null
+        let m
+        m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1 ? listBody(assignment(5)) : lateList.promise
+          }
+          if (isRevoke(req, 5)) return forbidden()
+          if (isGroupGet(req) && m) {
+            const { list } = m.assignments.getAssignmentsSnapshot()
+            atReload = `${list.status}:${list.items.length}`
+          }
+        })
+        try {
+          const groupGets = getCount(isGroupGet)
+          myRole = 'MEMBER'
+          const refresh = m.assignments.refreshAssignments()
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.kind, 'forbidden', 'kind')
+          expectEqual(getCount(isGroupGet), groupGets + 1, 'group reloaded once')
+          expectEqual(atReload, 'forbidden:0', 'list state when the group reload started')
+          lateList.release(listBody(assignment(5)))
+          await refresh
+          await settle()
+          const list = m.assignments.getAssignmentsSnapshot().list
+          expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'late list ignored')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17g',
+      'assignments: 403 on the list clears it and reloads the group',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        myRole = 'MEMBER'
+        const m = await load(server)
+        useFakeFetch((req) => (isList(req) ? forbidden() : baseRoutes(req)))
+        m.groups.openGroup(7)
+        m.assignments.openAssignments(7, 1)
+        await settle()
+        try {
+          const { list } = m.assignments.getAssignmentsSnapshot()
+          expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'list')
+          expectEqual(getCount(isGroupGet), 2, 'group GETs (open + permission refresh)')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17h',
+      'assignments: 409 on create reloads the list, then reports the conflict',
+      async () => {
+        const m = await openLeader((req) =>
+          isCreate(req) ? conflict('ASSIGNMENT_ALREADY_ACTIVE') : undefined,
+        )
+        try {
+          const before = getCount(isList)
+          const result = await m.assignments.createAssignment(2, NEW_TASK)
+          expectEqual(result.status, 'error', 'status')
+          expectEqual(result.error.status, 409, 'HTTP status')
+          expectEqual(result.error.code, 'ASSIGNMENT_ALREADY_ACTIVE', 'code')
+          expectEqual(getCount(isList), before + 1, 'list reloaded before the result')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    const unconfirmedCases = [
+      ['201 with an unreadable body', () => new Response('<html>oops', { status: 201 })],
+      ['201 with an empty body', () => new Response('', { status: 201 })],
+      ['204', () => new Response(null, { status: 204 })],
+      ['201 with null data', () => json(201, { success: true, data: null })],
+      ['201 without an id', () => json(201, { success: true, data: {} })],
+      ['201 with id 0', () => json(201, { success: true, data: { id: 0 } })],
+      ['201 with a string id', () => json(201, { success: true, data: { id: '7' } })],
+      ['201 with a fractional id', () => json(201, { success: true, data: { id: 1.5 } })],
+      ['POST 502 (JSON)', () => json(502, { success: false, code: 'BAD_GATEWAY', message: 'x' })],
+      ['POST 502 (not JSON)', () => new Response('Bad Gateway', { status: 502 })],
+      ['POST 500', () => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })],
+      ['network failure', () => Promise.reject(new TypeError('fetch failed'))],
+    ]
+    for (const [name, reply] of unconfirmedCases) {
+      await check(
+        'T17i',
+        `assignments: ${name} is unconfirmed and a refresh never resends`,
+        async () => {
+          const m = await openLeader((req) => (isCreate(req) ? reply() : undefined))
+          try {
+            const result = await m.assignments.createAssignment(2, NEW_TASK)
+            expectEqual(result.status, 'unconfirmed', 'status')
+            expectEqual(postCount(), 1, 'POSTs after the create')
+            expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+            const gets = getCount((c) => c.method === 'GET')
+            for (let i = 0; i < 3; i += 1) {
+              expectEqual(await m.assignments.refreshAssignments(), 'ok', 'refresh')
+            }
+            expectEqual(postCount(), 1, 'POSTs after three refreshes')
+            expectEqual(
+              getCount((c) => c.method === 'GET'),
+              gets + 3,
+              'GETs sent by the refreshes',
+            )
+            // A manual retry is a new, deliberate create with the same fields.
+            await m.assignments.createAssignment(2, NEW_TASK)
+            expectEqual(postCount(), 2, 'POSTs after a manual retry')
+            const [first, second] = calls.filter((c) => c.method === 'POST')
+            expectEqual(
+              JSON.stringify(JSON.parse(second.body)),
+              JSON.stringify(JSON.parse(first.body)),
+              'retry body',
+            )
+          } finally {
+            closeAll(m)
+          }
+        },
+      )
+    }
+
+    await check(
+      'T17j',
+      'assignments: a valid POST id is reported at once; the list reload is separate',
+      async () => {
+        const reload = deferred()
+        let created = false
+        const m = await openLeader((req) => {
+          if (isCreate(req)) {
+            created = true
+            return createdBody(5)
+          }
+          if (isList(req) && created) return reload.promise
+        })
+        try {
+          const result = await m.assignments.createAssignment(2, NEW_TASK)
+          expectEqual(result.status, 'created', 'create confirmed while the list GET is pending')
+          const snapshot = m.assignments.getAssignmentsSnapshot()
+          expectEqual(snapshot.listPending, true, 'list GET pending')
+          expectEqual(snapshot.pendingWrite, false, 'pendingWrite')
+          expectEqual(
+            (await m.assignments.createAssignment(2, NEW_TASK)).status,
+            'busy',
+            'a new create waits for the list GET',
+          )
+          expectEqual(postCount(), 1, 'POSTs while the list GET is pending')
+          reload.release(json(500, { success: false, code: 'X', message: 'x' }))
+          expectEqual(await result.listRefresh, 'error', 'list refresh outcome')
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'error', 'list status')
+          expectEqual(m.assignments.getAssignmentsSnapshot().listPending, false, 'listPending')
+          expectEqual(await m.assignments.refreshAssignments(), 'error', 'refresh while failing')
+          expectEqual(await m.assignments.refreshAssignments(), 'error', 'refresh again')
+          expectEqual(postCount(), 1, 'POSTs after the failed refreshes')
+          created = false
+          expectEqual(await m.assignments.refreshAssignments(), 'ok', 'refresh once the list loads')
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'ready', 'list status')
+          expectEqual(postCount(), 1, 'POSTs in total')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T17k',
+      'assignments: a second write or a refresh during a write is busy',
+      async () => {
+        const post = deferred()
+        const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
+        try {
+          const first = m.assignments.createAssignment(2, NEW_TASK)
+          expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'busy', 'create')
+          expectEqual((await m.assignments.revokeAssignment(5)).status, 'busy', 'revoke')
+          expectEqual(await m.assignments.refreshAssignments(), 'busy', 'refresh')
+          expectEqual(postCount(), 1, 'POSTs')
+          post.release(createdBody(5))
+          expectEqual((await first).status, 'created', 'first create')
+          expectEqual(postCount(), 1, 'POSTs after release')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    for (const [name, listReply, kind, reloadsGroup] of [
+      ['the row is gone from a loadable list', () => listBody(), 'assignment-missing', false],
+      ['the list is 404 (group gone)', () => notFound(), 'group-missing', true],
+      ['the list is 403 (access lost)', () => forbidden(), 'forbidden', true],
+      ['the row is still listed', () => listBody(assignment(5)), 'other', false],
+    ]) {
+      await check('T17l', `assignments: revoke 404, ${name} → ${kind}`, async () => {
+        let lists = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1 ? listBody(assignment(5)) : listReply()
+          }
+          if (isRevoke(req, 5)) return notFound()
+        })
+        try {
+          const groupGets = getCount(isGroupGet)
+          myRole = 'MEMBER'
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.status, 'error', 'status')
+          expectEqual(result.kind, kind, 'kind')
+          expectEqual(getCount(isGroupGet), groupGets + (reloadsGroup ? 1 : 0), 'group reloads')
+          const { list } = m.assignments.getAssignmentsSnapshot()
+          if (reloadsGroup)
+            expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'list')
+          expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
+        } finally {
+          closeAll(m)
+        }
+      })
+    }
+
+    await check(
+      'T17m',
+      'assignments: revoke 409 reloads the list and reports a conflict',
+      async () => {
+        const m = await openLeader((req) =>
+          isRevoke(req, 5) ? conflict('DATA_CONFLICT') : undefined,
+        )
+        try {
+          const before = getCount(isList)
+          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(result.kind, 'conflict', 'kind')
+          expectEqual(getCount(isList), before + 1, 'list reloaded')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    for (const [name, recheckReply, unlocks] of [
+      [
+        'the group says MEMBER',
+        () =>
+          groupWith('G', [
+            [1, 'MEMBER'],
+            [2, 'LEADER'],
+          ]),
+        false,
+      ],
+      [
+        'the user leads a different group',
+        () =>
+          json(200, {
+            success: true,
+            data: {
+              id: 8,
+              groupName: 'Other',
+              members: [{ userId: 1, email: 'u1@x', role: 'LEADER', status: 'ACTIVE' }],
+            },
+          }),
+        false,
+      ],
+      ['the group GET fails', () => json(500, { success: false, code: 'X', message: 'x' }), false],
+      [
+        'the group says ACTIVE LEADER',
+        () =>
+          groupWith('G', [
+            [1, 'LEADER'],
+            [2, 'MEMBER'],
+          ]),
+        true,
+      ],
+    ]) {
+      await check(
+        'T17o',
+        `assignments: after 403, nothing is sent until the group recheck (${name})`,
+        async () => {
+          const recheck = deferred()
+          let groupGets = 0
+          const m = await openLeader((req) => {
+            if (isGroupGet(req)) {
+              groupGets += 1
+              if (groupGets === 2) return recheck.promise
+            }
+            if (isRevoke(req, 5)) return forbidden()
+          })
+          try {
+            myRole = 'MEMBER' // any later group GET (not the pending recheck) says MEMBER
+            const revoked = await m.assignments.revokeAssignment(5)
+            expectEqual(revoked.kind, 'forbidden', 'revoke result')
+            expectEqual(groupGets, 2, 'recheck group GET started')
+            const { list } = m.assignments.getAssignmentsSnapshot()
+            expectEqual(`${list.status}:${list.items.length}`, 'forbidden:0', 'list')
+            // The role recheck is pending: GET, create and revoke are all locked and send nothing.
+            const sent = calls.length
+            expectEqual(await m.assignments.refreshAssignments(), 'locked', 'refresh')
+            expectEqual(
+              (await m.assignments.createAssignment(2, NEW_TASK)).status,
+              'locked',
+              'create',
+            )
+            expectEqual((await m.assignments.revokeAssignment(5)).status, 'locked', 'revoke')
+            expectEqual(calls.length, sent, 'requests while the recheck is pending')
+            recheck.release(recheckReply())
+            await settleMany()
+            const lists = getCount(isList)
+            if (unlocks) {
+              const after = m.assignments.getAssignmentsSnapshot().list
+              expectEqual(after.status, 'ready', 'list reloaded after the LEADER was confirmed')
+              expectEqual(await m.assignments.refreshAssignments(), 'ok', 'refresh after unlock')
+              expectEqual(getCount(isList), lists + 1, 'GETs after unlock')
+            } else {
+              const before = assignmentCalls()
+              const after = m.assignments.getAssignmentsSnapshot().list
+              expectEqual(`${after.status}:${after.items.length}`, 'forbidden:0', 'still locked')
+              expectEqual(
+                (await m.assignments.createAssignment(2, NEW_TASK)).status,
+                'locked',
+                'create',
+              )
+              expectEqual((await m.assignments.revokeAssignment(5)).status, 'locked', 'revoke')
+              expectEqual(assignmentCalls(), before, 'assignment requests while still locked')
+            }
+            expectEqual(postCount(), 1, 'POSTs (only the 403 revoke)')
+          } finally {
+            closeAll(m)
+          }
+        },
+      )
+    }
+
+    await check('T17p', 'assignments: a new create waits while a list GET is pending', async () => {
+      const slow = deferred()
+      const m = await openLeader()
+      try {
+        useFakeFetch((req) => (isList(req) ? slow.promise : baseRoutes(req)))
+        const refresh = m.assignments.refreshAssignments()
+        expectEqual(m.assignments.getAssignmentsSnapshot().listPending, true, 'listPending')
+        expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'busy', 'create')
+        expectEqual(postCount(), 0, 'POSTs while the list GET is pending')
+        slow.release(listBody())
+        expectEqual(await refresh, 'ok', 'refresh')
+        expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'created', 'create')
+        expectEqual(postCount(), 1, 'POSTs after the list GET ended')
+      } finally {
+        closeAll(m)
+      }
+    })
+
+    await check(
+      'T17n',
+      'assignments: closing the panel or another group drops the create',
+      async () => {
+        const post = deferred()
+        const m = await openLeader((req) => (isCreate(req) ? post.promise : undefined))
+        try {
+          const sent = postCount()
+          expectEqual(
+            (await m.assignments.createAssignment(2, { ...NEW_TASK, groupId: 8 })).status,
+            'stale',
+            'task for another group',
+          )
+          expectEqual(postCount(), sent, 'no POST for another group')
+          const pending = m.assignments.createAssignment(2, NEW_TASK)
+          m.assignments.closeAssignments()
+          const afterClose = calls.length
+          post.release(createdBody(5))
+          expectEqual((await pending).status, 'stale', 'result after close')
+          await settle()
+          expectEqual(calls.length, afterClose, 'requests after close')
+          expectEqual(m.assignments.getAssignmentsSnapshot().list.status, 'idle', 'list')
+        } finally {
+          closeAll(m)
+        }
       },
     )
   } finally {
