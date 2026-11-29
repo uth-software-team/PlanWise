@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T20, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T21, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -69,6 +69,12 @@ Don't add other UI/state libraries without approval.
 - `pendingInboxStore.ts`: `GET /assignments?status=PENDING` (no `groupId`; the backend returns only the caller's own assignments), `POST /assignments/{id}/accept|decline` with `assignment.id` (never `taskId`). Decline sends `{ reason }` trimmed; a blank reason sends nothing. Requests carry `{token, epoch}` (epoch changes on open, token change and close; stale results are dropped); GETs: newest wins, and an older GET never restores an item removed by a confirmed POST.
 - A POST is sent once and never repeated. An item is removed only after a confirmed success and is `busy` (both actions disabled) during its POST. 409/404/5xx/network failure/unreadable 2xx: the item is locked and the list is reloaded with a GET; it is actionable again only if a successful reload shows it still PENDING, it shows "no longer pending" if absent, and stays locked with a GET retry if the reload fails.
 - The page is remounted per token (`key`), so dialog and messages never carry over to another account. The decline dialog (`GroupDialog`) closes by itself when its item leaves the list and returns focus to the heading (`focusFallback`).
+
+## Accepted assignments (FE-3, AS-03 / D17)
+- Section "Đã nhận" under "Chờ phản hồi" on `/groups/inbox` → `components/AcceptedTasksSection.tsx` + `acceptedTasksStore.ts` (TV1 2026-11-30: on the inbox page, not `/tasks`; stacked sections, no tabs; a status choice saves at once).
+- `GET /assignments?status=ACCEPTED`; `PATCH /assignments/{id}/task-status` with `{ status, version: task.taskVersion }` and `assignment.id`. Only TODO/IN_PROGRESS/COMPLETED are offered (`ASSIGNEE_TASK_STATUSES`); an item without a valid `taskVersion` or whose task is CANCELLED shows the status as text, no select.
+- Same request rules as the pending inbox (`{token, epoch}`, newest GET wins, a PATCH is sent once). Confirmed PATCH → the item is replaced by the response (new version). 400/other 4xx → item unchanged (the select shows the stored status, so it snaps back). 403/404/409 (incl. `STALE_VERSION`)/5xx/network/unreadable 2xx → item locked, list reloaded by GET; locked until a successful reload.
+- Accepting in "Chờ phản hồi" and the page's "Tải lại" also reload "Đã nhận" (GET only).
 
 ## Availability & Fixed Events (FE-AV-01/02)
 - `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).

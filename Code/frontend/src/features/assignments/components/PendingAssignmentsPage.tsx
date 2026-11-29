@@ -9,6 +9,7 @@ import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
+import { refreshAccepted } from '../acceptedTasksStore'
 import { labelOf, PRIORITY_LABEL, type Assignment } from '../api/assignmentsApi'
 import {
   acceptInboxAssignment,
@@ -19,6 +20,7 @@ import {
   usePendingInbox,
   type RespondResult,
 } from '../pendingInboxStore'
+import { AcceptedTasksSection } from './AcceptedTasksSection'
 
 const HEADING_ID = 'inbox-heading'
 const GONE_NOTICE = 'Việc này không còn ở trạng thái chờ phản hồi.'
@@ -86,6 +88,7 @@ function PendingInbox() {
   /** GET only. A locked item that is gone after the reload gets the "no longer pending" notice. */
   async function reload() {
     const lockedBefore = lockedIds
+    void refreshAccepted()
     const result = await refreshInbox()
     if (result !== 'ok') return
     const { items: after } = getInboxSnapshot()
@@ -100,6 +103,8 @@ function PendingInbox() {
     showNotice(null)
     const result = await acceptInboxAssignment(item.id)
     if (result.status === 'ok') {
+      // The accepted item now belongs to "Đã nhận" below (GET only).
+      void refreshAccepted()
       showNotice('Đã nhận việc.')
       headingElement()?.focus()
       return
@@ -145,7 +150,9 @@ function PendingInbox() {
           >
             Việc được giao
           </h1>
-          <p className="mt-2 text-muted-foreground">Các việc đang chờ bạn nhận hoặc từ chối.</p>
+          <p className="mt-2 text-muted-foreground">
+            Việc đang chờ bạn phản hồi và việc bạn đã nhận.
+          </p>
         </div>
         <Button
           type="button"
@@ -159,7 +166,9 @@ function PendingInbox() {
         </Button>
       </div>
 
-      <p role="status" aria-live="polite" className="mt-4 min-h-5 text-sm text-foreground">
+      <h2 className="mt-8 text-xl font-semibold text-foreground">Chờ phản hồi</h2>
+
+      <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm text-foreground">
         {notice}
       </p>
 
@@ -244,6 +253,8 @@ function PendingInbox() {
           </ul>
         )}
       </div>
+
+      <AcceptedTasksSection />
 
       <GroupDialog
         open={dialogOpen}
