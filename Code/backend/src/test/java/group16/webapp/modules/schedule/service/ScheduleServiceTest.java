@@ -2,6 +2,7 @@ package group16.webapp.modules.schedule.service;
 
 import group16.webapp.common.exception.AppException;
 import group16.webapp.common.exception.ErrorCode;
+import group16.webapp.common.util.DateUtils;
 import group16.webapp.modules.assignment.api.AssignmentApi;
 import group16.webapp.modules.auth.api.UserApi;
 import group16.webapp.modules.availability.api.AvailabilityApi;
@@ -32,6 +33,8 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
@@ -125,7 +128,7 @@ class ScheduleServiceTest {
         when(sessionRepository.findByIdAndUserId(50L, 1L)).thenReturn(Optional.of(session));
         when(proposalRepository.findByIdAndUserIdForUpdate(100L, 1L)).thenReturn(Optional.of(proposal));
 
-        Instant s = Instant.now().plus(2, ChronoUnit.HOURS);
+        Instant s = futureLocalMorning();
         Instant e = s.plus(1, ChronoUnit.HOURS);
 
         AppException ex = assertThrows(AppException.class,
@@ -158,6 +161,15 @@ class ScheduleServiceTest {
                 new SessionEditRequest(editedEnd.minus(1, ChronoUnit.HOURS), editedEnd, 1)));
         assertEquals(ErrorCode.CONSTRAINT_VIOLATION, ex.getErrorCode());
         verify(availabilityApi).availableIntervals(1L, siblingStart, editedEnd);
+    }
+
+    /**
+     * 09:00 local (default zone) two days ahead: in the future and far from a local midnight at any run time,
+     * so a one-hour session never crosses a day boundary (HC-04).
+     */
+    private static Instant futureLocalMorning() {
+        ZoneId zone = ZoneId.of(DateUtils.DEFAULT_TIMEZONE);
+        return LocalDate.now(zone).plusDays(2).atTime(9, 0).atZone(zone).toInstant();
     }
 
     /** Batch 100 (version 1) with editable session 50 and one sibling (51) starting at {@code siblingStart}. */
@@ -193,7 +205,7 @@ class ScheduleServiceTest {
 
     @Test
     void confirmProposal_confirmsSessionsWhenAllConstraintsPass() {
-        Instant start = Instant.now().plus(2, ChronoUnit.HOURS);
+        Instant start = futureLocalMorning();
         Instant end = start.plus(1, ChronoUnit.HOURS);
 
         ScheduleProposal proposal = new ScheduleProposal();
