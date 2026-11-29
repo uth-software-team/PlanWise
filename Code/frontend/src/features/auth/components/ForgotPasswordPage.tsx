@@ -61,8 +61,9 @@ export function ForgotPasswordPage() {
       <div role="status" aria-live="polite">
         {sent && (
           <p className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground">
-            Nếu email này đã được đăng ký, liên kết đặt lại mật khẩu đã được tạo. Liên kết chỉ dùng
-            được một lần và sẽ hết hạn sau một thời gian ngắn.
+            Nếu email này đã được đăng ký, chúng tôi đã gửi liên kết đặt lại mật khẩu tới hộp thư
+            của bạn (hãy xem cả thư mục Spam). Liên kết chỉ dùng được một lần và hết hạn sau 30
+            phút.
           </p>
         )}
       </div>

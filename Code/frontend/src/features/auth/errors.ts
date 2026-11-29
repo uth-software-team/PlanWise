@@ -5,7 +5,7 @@ const FIELD_MESSAGES: Record<string, string> = {
   email: 'Email không hợp lệ (tối đa 255 ký tự).',
   password: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
   newPassword: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
-  token: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
+  token: 'Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.',
   fullName: 'Họ và tên không được để trống (tối đa 100 ký tự).',
   timezone: 'Múi giờ không hợp lệ.',
   planningStart: 'Cần nhập cả giờ bắt đầu và giờ kết thúc.',
