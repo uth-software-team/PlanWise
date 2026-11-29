@@ -85,10 +85,12 @@ class SecurityConfigIntegrationTests {
 
 	@Test
 	void registerLoginAndPasswordEndpointsArePublic() throws Exception {
-		// GET is not mapped -> 405 (or 404 for password/**) proves the request was not blocked with 401.
+		// GET is not mapped -> 405 (or 404 for an unmapped password/** path) proves the request was not blocked with 401.
 		mockMvc.perform(get("/v1/auth/login")).andExpect(status().isMethodNotAllowed());
 		mockMvc.perform(get("/v1/auth/register")).andExpect(status().isMethodNotAllowed());
-		mockMvc.perform(get("/v1/auth/password/forgot")).andExpect(status().isNotFound());
+		mockMvc.perform(get("/v1/auth/password/forgot")).andExpect(status().isMethodNotAllowed());
+		mockMvc.perform(get("/v1/auth/password/reset")).andExpect(status().isMethodNotAllowed());
+		mockMvc.perform(get("/v1/auth/password/unknown")).andExpect(status().isNotFound());
 	}
 
 	@Test

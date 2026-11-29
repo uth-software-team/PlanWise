@@ -63,6 +63,9 @@ public class User extends AuditableEntity {
         this.planningEnd = planningEnd;
     }
 
+    /** UC-05 password reset. Caller passes an already encoded (BCrypt) hash. */
+    public void changePassword(String passwordHash) { this.passwordHash = passwordHash; }
+
     public void deactivate() { this.active = false; }
 
     public String getEmail() { return email; }
