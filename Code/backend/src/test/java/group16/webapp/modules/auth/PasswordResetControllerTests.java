@@ -139,6 +139,8 @@ class PasswordResetControllerTests extends MailIntegrationTest {
 	void forgotRejectsInvalidEmail() throws Exception {
 		forgot("not-an-email").andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		forgot("anna@example").andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.data.email").exists());
 	}
 
 	// ---------- reset ----------
@@ -210,8 +212,14 @@ class PasswordResetControllerTests extends MailIntegrationTest {
 		reset(rawToken, "short").andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
 				.andExpect(jsonPath("$.data.newPassword").exists());
-		// 37 two-byte characters: within 72 characters but 74 bytes in UTF-8 -> rejected by the service.
-		reset(rawToken, "é".repeat(37)).andExpect(status().isBadRequest())
+		// No special character / no uppercase / no digit: rejected before the token is looked at.
+		for (String weak : List.of("NewPassword456", "newpassword456#", "NewPassword#")) {
+			reset(rawToken, weak).andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.data.newPassword")
+							.value("must contain at least one uppercase letter, one digit and one special character"));
+		}
+		// 39 characters but 74 bytes in UTF-8 -> rejected by the service.
+		reset(rawToken, "A1@" + "é".repeat(35) + "x").andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.data.newPassword").value("must be at most 72 bytes"));
 		reset("", NEW_PASSWORD).andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.data.token").exists());

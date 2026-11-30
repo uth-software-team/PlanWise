@@ -1,10 +1,13 @@
 import { ApiError } from '@/lib/apiClient'
 
+const PASSWORD_RULE_MESSAGE =
+  'Mật khẩu cần 8 ký tự trở lên (tối đa 72 byte), có ít nhất 1 chữ in hoa, 1 chữ số và 1 ký tự đặc biệt.'
+
 /** Vietnamese text for a field the backend rejected; the backend's own messages are English. */
 const FIELD_MESSAGES: Record<string, string> = {
   email: 'Email không hợp lệ (tối đa 255 ký tự).',
-  password: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
-  newPassword: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+  password: PASSWORD_RULE_MESSAGE,
+  newPassword: PASSWORD_RULE_MESSAGE,
   token: 'Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.',
   fullName: 'Họ và tên không được để trống (tối đa 100 ký tự).',
   timezone: 'Múi giờ không hợp lệ.',
@@ -69,7 +72,11 @@ export function formErrorOf(error: unknown): string {
   }
 }
 
-/** Backend limits (RegisterRequest): at least 8 characters, at most 72 bytes in UTF-8 (BCrypt). */
+/**
+ * Backend rules (RegisterRequest, ResetPasswordRequest, CredentialRules.java): at least 8 characters, at most 72 bytes
+ * in UTF-8 (BCrypt), with at least one uppercase letter, one digit 0-9 and one special character (not a letter, digit
+ * or whitespace). Keep in sync with CredentialRules.PASSWORD_REGEX.
+ */
 export const PASSWORD_MIN_LENGTH = 8
 export const PASSWORD_MAX_BYTES = 72
 
@@ -78,5 +85,20 @@ export function passwordProblem(password: string): string | null {
   if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) {
     return 'Mật khẩu quá dài (tối đa 72 byte; chữ có dấu chiếm nhiều byte hơn).'
   }
+  if (!/\p{Lu}/u.test(password)) return 'Mật khẩu cần ít nhất 1 chữ in hoa.'
+  if (!/[0-9]/.test(password)) return 'Mật khẩu cần ít nhất 1 chữ số.'
+  if (!/[^\p{L}\p{N}\s]/u.test(password))
+    return 'Mật khẩu cần ít nhất 1 ký tự đặc biệt (ví dụ @ # ! $ %).'
+  return null
+}
+
+/** Same shape as CredentialRules.EMAIL_REGEX: no whitespace, one '@', a domain ending in a dot plus 2+ letters. */
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/
+export const EMAIL_MAX_LENGTH = 255
+
+/** Checks an already trimmed address. */
+export function emailProblem(email: string): string | null {
+  if (!email) return 'Vui lòng nhập email.'
+  if (email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) return 'Email không hợp lệ.'
   return null
 }

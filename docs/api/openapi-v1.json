@@ -1218,6 +1218,7 @@
           "password" : {
             "maxLength" : 72,
             "minLength" : 8,
+            "pattern" : "(?s)(?=.*\\p{Lu})(?=.*[0-9])(?=.*[^\\p{L}\\p{N}\\s]).*",
             "type" : "string"
           },
           "timezone" : {
@@ -1246,6 +1247,7 @@
           "newPassword" : {
             "maxLength" : 72,
             "minLength" : 8,
+            "pattern" : "(?s)(?=.*\\p{Lu})(?=.*[0-9])(?=.*[^\\p{L}\\p{N}\\s]).*",
             "type" : "string"
           },
           "token" : {
