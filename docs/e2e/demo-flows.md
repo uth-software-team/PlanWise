@@ -12,9 +12,9 @@ Kiểm trên `develop` = `61061c2` ngày 2026-11-29 (đọc code + `gh`, chưa c
 | 1 Auth + profile | Có (`/auth/*`, `/users/me`) | Có: `/login`, `/register`, `/settings` (#52) | — | Có |
 | 2 Tasks | Có (TK-01, #55) | Chưa: `/tasks` còn là placeholder | #60 `feature/fe-tasks` (TV3), CHANGES_REQUESTED @ `d7fe6b7`, chưa có commit sửa (hạn 11-30 12:00) | Không |
 | 3 Lịch | Có: schedule, availability-rules, fixed-events, calendar (#56) | Một phần: `/schedule` (generate, sửa session, confirm); chưa có UI availability rules / fixed events | #62 `feature/fe-availability` (TV3), CHANGES_REQUESTED @ `6f4d3d3`, chưa có commit sửa; bước tạo task cần #60 | Không (thiếu #60, #62) |
-| 4 Nhóm + giao việc | Có: groups, members, assignments (#65). **Thiếu:** member không xem được task được giao trong `GET /tasks` và không đổi được status của nó (`TaskService` chỉ cho owner; task nhóm có owner = LEADER) → bước 4.9, 4.12 không chạy được | Một phần: `/groups`, `/groups/:id` (4.1–4.3, 4.13) | #77 `feature/fe-assignments` (TV4, LEADER giao/thu hồi: 4.4, 4.11), head `d8a82d8` (đã xoá 2 file Postman, 11-29 21:57), cần xác nhận approve còn hiệu lực, chưa merge; inbox member (4.5–4.8) chưa có trên origin (TV4 đang làm, FE-AS-02) | Không. 4.9/4.12 cần TV1 quyết (sửa backend hoặc sửa bước) |
+| 4 Nhóm + giao việc | Có: groups, members, assignments (#65); assignee đổi status task nhóm: `PATCH /v1/assignments/{id}/task-status` (AS-03, #91, D17) | Có: `/groups`, `/groups/:id`, LEADER giao/thu hồi (#77), inbox "Chờ phản hồi" (#86); mục "Đã nhận" + đổi status (4.9, 4.12) ở `feature/fe-assigned-tasks` (FE-3) | FE-3 (chưa merge, cập nhật 2026-11-30) | Sau khi FE-3 merge: có (chưa chạy qua UI) |
 | 5 AI | Có (AI-02, #72) | Có: `/ai` (#76) | — | Một phần: 5.1, 5.4, 5.5, 5.7 được; 5.2, 5.3, 5.6 xem "danh sách task" cần #60. 5.1/5.7 cần key Gemini (TV1) |
-| 6 BUSY/FREE | Có: `GET /v1/groups/{id}/availability` (không còn 501: `CalendarService` cung cấp `CalendarApi`) | Chưa | `feature/fe-group-availability` @ `eb6290c` (TV1, FE-GA), chưa có PR; có thể trùng phần "lưới BUSY/FREE" của FE-AS-02 (TV4), cần TV1 chốt. Bước 7.1 cần #62, 7.2 cần #60 | Không |
+| 6 BUSY/FREE | Có: `GET /v1/groups/{id}/availability` (`CalendarApi`; chỉ trả `userId` + khoảng bận) | Lưới "Lịch bận/rảnh" trên `/groups/:groupId` ở `feature/fe-group-busy-free` (FE-GA), tuần và ngày theo múi giờ tài khoản | FE-GA (chưa merge, cập nhật 2026-11-30) | Sau khi FE-GA merge: có (chưa chạy qua UI) |
 
 Gate 11-30 yêu cầu chạy **qua UI**. Kiểm bằng API (Swagger, curl) chỉ để tìm lỗi backend sớm, không tính là PASS cho gate.
 
@@ -123,10 +123,10 @@ Owner: TV4 + TV2. Liên quan: người tạo nhóm = LEADER; MEMBER chỉ ACCEPT
 | 4.6 | B bấm **Từ chối** nhưng để trống lý do | Không gửi được, báo cần lý do | | |
 | 4.7 | B từ chối với lý do "Trùng lịch thi" | DECLINED; A thấy lý do (`POST /v1/assignments/{id}/decline`) | | |
 | 4.8 | A giao task mới "Viết API spec" cho B; B **Chấp nhận** | ACCEPTED (`POST /v1/assignments/{id}/accept`) | | |
-| 4.9 | B mở danh sách task, tab "Được giao" | Có "Viết API spec"; không có "Thiết kế ERD" (đã từ chối) | | |
+| 4.9 | B mở **Nhóm → Việc được giao**, mục "Đã nhận" | Có "Viết API spec"; không có "Thiết kế ERD" (đã từ chối) (`GET /v1/assignments?status=ACCEPTED`) | | Vị trí UI theo FE-3 (TV1 11-30) |
 | 4.10 | B generate lịch tuần [D, D+7) rồi xác nhận | "Viết API spec" được xếp và vào lịch của B | | |
 | 4.11 | A giao task thứ ba cho B, rồi **Thu hồi** khi còn PENDING | REVOKED; B không còn thấy để phản hồi (`POST /v1/assignments/{id}/revoke`) | | |
-| 4.12 | B đổi status "Viết API spec" sang IN_PROGRESS | Status task đổi; assignment vẫn ACCEPTED | | |
+| 4.12 | Trong mục "Đã nhận", B chọn trạng thái "Đang thực hiện" cho "Viết API spec" | Lưu ngay, báo "Đã cập nhật…"; assignment vẫn ACCEPTED; A thấy "Công việc: Đang thực hiện" trong panel phân công (`PATCH /v1/assignments/{id}/task-status`). Mở 2 tab, đổi ở tab 1 rồi đổi ở tab 2: tab 2 báo vừa được cập nhật ở nơi khác và tải lại (409 `STALE_VERSION`) | | Không có lựa chọn "Đã hủy" |
 | 4.13 | C mở nhóm qua URL | Bị chặn (403/404), không thấy thành viên hay task | | |
 | 4.14 | B (MEMBER) thử giao task trong nhóm | Không có nút, hoặc bị chặn 403 | | |
 

@@ -200,14 +200,24 @@ public class TaskService implements TaskApi {
             return List.of();
         }
         return taskRepository.findByIdInAndDeletedAtIsNull(taskIds).stream()
-                .map(t -> new TaskSummary(
-                        t.getId(),
-                        t.getGroupId(),
-                        t.getTitle(),
-                        t.getDeadline(),
-                        t.getPriority(),
-                        t.getStatus()))
+                .map(TaskService::toSummary)
                 .toList();
+    }
+
+    @Override
+    @Transactional
+    public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
+        TaskEntity entity = taskRepository.findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(taskId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (entity.getStatus() == TaskStatus.CANCELLED) {
+            // Only the LEADER may end a group task (A2); the assignee cannot reopen a cancelled one.
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        checkVersion(entity, expectedVersion);
+
+        entity.setStatus(status);
+        // The UPDATE carries "WHERE version = ?": a concurrent change that won fails here (409 STALE_VERSION).
+        return toSummary(taskRepository.saveAndFlush(entity));
     }
 
     @Override
@@ -229,9 +239,37 @@ public class TaskService implements TaskApi {
         return taskRepository.findActiveIdsByGroupId(groupId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<TaskSummary> personalTaskSummaries(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        return taskRepository.findByOwnerUserIdAndGroupIdIsNullAndDeletedAtIsNull(userId).stream()
+                .map(t -> new TaskSummary(
+                        t.getId(),
+                        t.getGroupId(),
+                        t.getTitle(),
+                        t.getDeadline(),
+                        t.getPriority(),
+                        t.getStatus(), t.getVersion()))
+                .toList();
+    }
+
     private TaskEntity findOwnedActiveTask(Long userId, Long taskId) {
         return taskRepository.findByIdAndOwnerUserIdAndGroupIdIsNullAndDeletedAtIsNull(taskId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    private static TaskSummary toSummary(TaskEntity t) {
+        return new TaskSummary(
+                t.getId(),
+                t.getGroupId(),
+                t.getTitle(),
+                t.getDeadline(),
+                t.getPriority(),
+                t.getStatus(),
+                t.getVersion());
     }
 
     private static void checkVersion(TaskEntity entity, Integer expectedVersion) {

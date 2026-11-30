@@ -84,6 +84,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assignments/{id}/task-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["changeTaskStatus"];
+        trace?: never;
+    };
+    "/v1/auth/email/verification/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resendVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/email/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/login": {
         parameters: {
             query?: never;
@@ -110,6 +158,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password/forgot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["forgotPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resetPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -172,6 +252,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboard/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSummary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -477,6 +573,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseDashboardSummaryResponse: {
+            code?: string;
+            data?: components["schemas"]["DashboardSummaryResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseFixedEventResponse: {
             code?: string;
             data?: components["schemas"]["FixedEventResponse"];
@@ -581,6 +685,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseVoid: {
+            code?: string;
+            data?: unknown;
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         /** @description assigneeUserId plus exactly one of newTask (first assignment) or taskId (reassignment of an existing group task). Omit the unused field. */
         AssignmentCreateRequest: {
             /** Format: int64 */
@@ -605,6 +717,12 @@ export interface components {
             respondedAt?: string;
             task?: components["schemas"]["AssignmentTaskSummary"];
         };
+        AssignmentTaskStatusRequest: {
+            /** @enum {string} */
+            status: "TODO" | "IN_PROGRESS" | "COMPLETED";
+            /** Format: int32 */
+            version: number;
+        };
         AssignmentTaskSummary: {
             /** Format: date-time */
             deadline?: string;
@@ -614,6 +732,8 @@ export interface components {
             taskId?: number;
             /** @enum {string} */
             taskStatus?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            /** Format: int32 */
+            taskVersion?: number;
             title?: string;
         };
         AuthResponse: {
@@ -688,6 +808,18 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
+        DashboardSummaryResponse: {
+            /** Format: int32 */
+            completed?: number;
+            /** Format: int32 */
+            dueSoon?: number;
+            /** Format: int32 */
+            inProgress?: number;
+            /** Format: int32 */
+            overdue?: number;
+            /** Format: int32 */
+            total?: number;
+        };
         DeclineRequest: {
             reason: string;
         };
@@ -744,6 +876,10 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
             warnings?: "SESSION_AFFECTED"[];
+        };
+        ForgotPasswordRequest: {
+            /** Format: email */
+            email: string;
         };
         GenerateScheduleRequest: {
             includeTaskIds?: number[];
@@ -880,6 +1016,14 @@ export interface components {
             password: string;
             timezone?: string;
         };
+        ResendVerificationRequest: {
+            /** Format: email */
+            email: string;
+        };
+        ResetPasswordRequest: {
+            newPassword: string;
+            token: string;
+        };
         RoleUpdateRequest: {
             /** @enum {string} */
             role: "LEADER" | "MEMBER";
@@ -989,6 +1133,9 @@ export interface components {
             /** Format: time-local */
             planningStart?: string;
             timezone?: string;
+        };
+        VerifyEmailRequest: {
+            token: string;
         };
     };
     responses: never;
@@ -1140,6 +1287,78 @@ export interface operations {
             };
         };
     };
+    changeTaskStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentTaskStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentResponse"];
+                };
+            };
+        };
+    };
+    resendVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendVerificationRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    verifyEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     login: {
         parameters: {
             query?: never;
@@ -1182,6 +1401,52 @@ export interface operations {
             };
         };
     };
+    forgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
+                };
+            };
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     register: {
         parameters: {
             query?: never;
@@ -1195,13 +1460,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created */
-            201: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseUserResponse"];
+                    "*/*": components["schemas"]["ApiResponseVoid"];
                 };
             };
         };
@@ -1315,6 +1580,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCalendarResponse"];
+                };
+            };
+        };
+    };
+    getSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDashboardSummaryResponse"];
                 };
             };
         };

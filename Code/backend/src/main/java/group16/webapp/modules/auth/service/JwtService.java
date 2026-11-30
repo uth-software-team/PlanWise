@@ -14,12 +14,15 @@ import java.time.Instant;
 
 /**
  * Issues HS256 access tokens (team decision CG-04): sub = user id, claim "email", lifetime
- * {@code app.jwt.expiration-minutes} (default 24h). No refresh token (D11) and no role claim (D8).
+ * {@code app.jwt.expiration-minutes} (default 24h), claim "tv" = users.token_version (revocation after a password
+ * reset, TV1 2026-11-30). No refresh token (D11) and no role claim (D8).
  */
 @Service
 public class JwtService {
 
     public static final String ISSUER = "planwise";
+    /** users.token_version at issue time (V14); checked on every request by {@code TokenVersionValidator}. */
+    public static final String TOKEN_VERSION_CLAIM = "tv";
 
     private final JwtEncoder jwtEncoder;
     private final Duration lifetime;
@@ -39,6 +42,7 @@ public class JwtService {
                 .issuer(ISSUER)
                 .subject(String.valueOf(user.getId()))
                 .claim("email", user.getEmail())
+                .claim(TOKEN_VERSION_CLAIM, user.getTokenVersion())
                 .issuedAt(now)
                 .expiresAt(expiresAt)
                 .build();

@@ -49,6 +49,49 @@ export function declineAssignment(assignmentId: number, reason: string): Promise
   })
 }
 
+/**
+ * GET /assignments?status=ACCEPTED (200): the tasks the signed-in user has accepted (FE-3). Like the inbox, the
+ * backend scopes the list to the caller. Each item carries `task.taskVersion`, needed to change the task status.
+ */
+export function listAcceptedAssignments(): Promise<Assignment[]> {
+  return apiRequest<Assignment[]>('/assignments?status=ACCEPTED')
+}
+
+export type AssigneeTaskStatus = components['schemas']['AssignmentTaskStatusRequest']['status']
+
+/** Statuses the assignee may set (D17). CANCELLED belongs to the LEADER and is never offered. */
+export const ASSIGNEE_TASK_STATUSES: readonly AssigneeTaskStatus[] = [
+  'TODO',
+  'IN_PROGRESS',
+  'COMPLETED',
+]
+
+export function isAssigneeTaskStatus(value: unknown): value is AssigneeTaskStatus {
+  return (ASSIGNEE_TASK_STATUSES as readonly unknown[]).includes(value)
+}
+
+/** A non-negative safe integer: the only value sent back as the task version. */
+export function isValidTaskVersion(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+/**
+ * PATCH /assignments/{id}/task-status (200) with `{ status, version }` (AS-03). `id` is the assignment id and
+ * `version` the task's `taskVersion`. 400 invalid body, 403 not the assignee or no longer a member, 404 missing
+ * assignment or deleted task, 409 DATA_CONFLICT (not ACCEPTED or task CANCELLED), 409 STALE_VERSION.
+ */
+export function changeAssignedTaskStatus(
+  assignmentId: number,
+  status: AssigneeTaskStatus,
+  version: number,
+): Promise<Assignment> {
+  const body: components['schemas']['AssignmentTaskStatusRequest'] = { status, version }
+  return apiRequest<Assignment>(`/assignments/${assignmentId}/task-status`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })
+}
+
 /** The trimmed decline reason, or null when it is blank (nothing may be sent then). */
 export function normalizeDeclineReason(raw: string): string | null {
   const reason = raw.trim()

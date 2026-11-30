@@ -2,7 +2,9 @@ package group16.webapp.modules.assignment.repository;
 
 import group16.webapp.modules.assignment.api.AssignmentStatus;
 import group16.webapp.modules.assignment.entity.TaskAssignment;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Transitions are conditional updates: they only change a row that is still in the expected status, so a stale
@@ -17,6 +20,14 @@ import java.util.List;
  * {@code updatedAt} themselves.
  */
 public interface TaskAssignmentRepository extends JpaRepository<TaskAssignment, Long> {
+
+    /**
+     * Loads the assignment with a PESSIMISTIC_WRITE lock (SELECT ... FOR UPDATE). A conditional transition of the
+     * same row (revoke, accept, decline) waits until the holder commits, then re-checks its status (AS-03).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from TaskAssignment a where a.id = :id")
+    Optional<TaskAssignment> findByIdForUpdate(@Param("id") Long id);
 
     boolean existsByTaskIdAndStatusIn(Long taskId, Collection<AssignmentStatus> statuses);
 

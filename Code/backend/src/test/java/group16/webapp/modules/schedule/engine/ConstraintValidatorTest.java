@@ -44,7 +44,7 @@ class ConstraintValidatorTest {
     }
 
     private static TaskSummary summary(long taskId, Instant deadline) {
-        return new TaskSummary(taskId, null, "Study", deadline, TaskPriority.HIGH, TaskStatus.TODO);
+        return new TaskSummary(taskId, null, "Study", deadline, TaskPriority.HIGH, TaskStatus.TODO, 0);
     }
 
     /** Valid baseline: availability 09–12, no fixed events, no committed sessions, deadline far away, 120 min left. */

@@ -63,6 +63,10 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
         @Primary
         TaskApi testTaskApi() {
             return new TaskApi() {
+            @Override
+            public java.util.List<group16.webapp.modules.task.api.TaskSummary> personalTaskSummaries(Long userId) {
+                return java.util.List.of();
+            }
                 @Override
                 public List<group16.webapp.modules.task.api.SchedulableTask> schedulableTasks(Long userId, Collection<Long> ids) {
                     return List.of();
@@ -88,6 +92,11 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
                 @Override
                 public List<Long> groupTaskIds(Long groupId) {
                     return List.of();
+                }
+
+                @Override
+                public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
+                    throw new UnsupportedOperationException();
                 }
             };
         }
@@ -199,7 +208,7 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
         TASK_SUMMARIES.add(new TaskSummary(
                 50L, null, "Write Architecture Doc",
                 Instant.parse("2026-11-26T00:00:00Z"),
-                TaskPriority.HIGH, TaskStatus.IN_PROGRESS
+                TaskPriority.HIGH, TaskStatus.IN_PROGRESS, 0
         ));
 
         // Create ONCE event overlapping 02:00Z - 03:00Z -> returns SESSION_AFFECTED warning

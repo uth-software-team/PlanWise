@@ -20,6 +20,7 @@ import group16.webapp.modules.group.repository.GroupMemberRepository;
 import group16.webapp.modules.group.repository.TeamGroupRepository;
 import group16.webapp.modules.group.service.GroupService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -27,6 +28,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -213,6 +215,15 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireMemberLocked(Long groupId, Long userId) {
+        groupRepository.findByIdForShare(groupId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        // A new statement after the lock: under READ COMMITTED it sees any membership change committed before it.
+        requireActiveMembership(groupId, userId);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public void requireLeader(Long groupId, Long userId) {
         requireGroup(groupId);
@@ -235,6 +246,17 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         }
         return memberRepository.findByGroupIdAndStatusOrderByJoinedAtAscIdAsc(groupId, MembershipStatus.ACTIVE)
                 .stream().map(GroupMember::getUserId).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> activeGroupIds(Long userId) {
+        if (userId == null) {
+            return Set.of();
+        }
+        return memberRepository.findByUserIdAndStatus(userId, MembershipStatus.ACTIVE).stream()
+                .map(GroupMember::getGroupId)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** SELECT ... FOR UPDATE on the group; must run before any membership of the group is read. */

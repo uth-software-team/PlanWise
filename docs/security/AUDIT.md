@@ -20,9 +20,9 @@ Persistent audit state. Follow CHECKLIST.md. Update after each completed module.
 |---|---|---|
 | 1 Auth bypass / token lifecycle | REVIEWED | SecurityConfig.java:50-90 (public list, anyRequest authenticated, HS256 decoder); JwtService.java:35-48 |
 | 1 Password hashing | REVIEWED | BCrypt (SecurityConfig.java:99), 72-byte cap, timing equalizer AuthServiceImpl.java:41,71-75 |
-| 1 Password recovery | PENDING | BR-14 implemented on `feature/auth-password-reset` (AU-04, not merged): SHA-256 hash only, 30 min TTL, single use with row lock, same 202 body for any email. To review: raw token logged (D3), JWTs not revoked after reset, no rate limit (SA-01) |
+| 1 Password recovery | PARTIALLY_FIXED | `feature/auth-email-verification` (TV1 2026-11-30, not committed): reset link emailed (no longer logged, D3), reset bumps `users.token_version` so older JWTs get 401, per-IP and per-email limits. OTP step deferred |
 | 1 RBAC / IDOR / privilege escalation | REVIEWED | Group: membership/leader checks + group row lock GroupServiceImpl.java:83-149,186-230. Schedule: every query scoped by `userId` (ScheduleService.java:183,207,214,263,289,313) |
-| 1 Rate limiting | REVIEWED | None found (grep rate/limit/bucket/lockout: 0 hits) → SA-01 |
+| 1 Rate limiting | PARTIALLY_FIXED | In-memory `RateLimiter` on register/login/resend/forgot (429 `TOO_MANY_REQUESTS`) on `feature/auth-email-verification`, not committed → SA-01 |
 | 2 Injection | REVIEWED | Only derived queries + 2 parameterized JPQL (TeamGroupRepository.java:19, ScheduleProposalRepository.java:25); no native SQL |
 | 2 CORS / headers / CSRF | REVIEWED | Explicit origins + credentials (SecurityConfig.java:104-113); CSRF off acceptable (Bearer header, no cookies); Spring default headers |
 | 2 Input validation / limits | PARTIAL | DTOs reviewed for group/schedule/auth → SA-03 |
@@ -70,7 +70,7 @@ Status: PENDING / REVIEWED / PARTIAL / BLOCKED / N/A.
 
 | ID | Severity | Status | File:Line | Root Cause | Evidence | Impact | Fix |
 |---|---|---|---|---|---|---|---|
-| SA-01 | MEDIUM | DEFERRED | AuthServiceImpl.java:69-80; SecurityConfig.java:50-53 | No throttling/lockout on public login/register (CWE-307) | grep: no limiter; login only checks BCrypt | Online password guessing, account enumeration via register 409, signup spam | Option A: in-memory per-email failure counter (e.g. 5 fails/15 min → 429) in AuthServiceImpl + new ErrorCode `TOO_MANY_REQUESTS` (contract change). Option B: DEFER (accept for MVP) |
+| SA-01 | MEDIUM | PARTIALLY_FIXED | AuthServiceImpl.java:69-80; SecurityConfig.java:50-53 | No throttling/lockout on public login/register (CWE-307) | grep: no limiter; login only checks BCrypt | Online password guessing, account enumeration via register 409, signup spam | Option A: in-memory per-email failure counter (e.g. 5 fails/15 min → 429) in AuthServiceImpl + new ErrorCode `TOO_MANY_REQUESTS` (contract change). Option B: DEFER (accept for MVP) |
 | SA-02 | LOW | VERIFIED | SecurityConfig.java:126-137; Code/backend/.env.example:9 | Placeholder `change-me-...` (49 bytes) passes the ≥32-byte check (CWE-1188) | `.env.example` value; setup-dev.sh:128-135 only replaces it when openssl exists | Copied `.env` → publicly known HS256 key → forged tokens for any user id | Reject secrets starting with `change-me` in `validateJwtSecret` + unit test |
 | SA-03 | LOW | DEFERRED | GroupRequest.java (description); GenerateScheduleRequest.java (includeTaskIds); 2026-11-29 same class: TaskCreateRequest.java:18 / TaskUpdateRequest.java:16 (description), FixedEventRequest.java:24 (note) | No size bound on `description` (TEXT) or `includeTaskIds` list; no max body size (CWE-770) | DTOs have no `@Size`; V7:12 `TEXT` | Large payloads stored/processed | `@Size(max=N)` on both (N needs TV1: e.g. 1000 chars / 500 ids) + OpenAPI snapshot re-export |
 | SA-04 | INFO | VERIFIED | SecurityConfig.java:88-91 | Decoder validates exp/nbf only, not `iss` | JwtService sets `iss=planwise`; decoder uses defaults | Minimal (single shared key) | `setJwtValidator(JwtValidators.createDefaultWithIssuer("planwise"))` |
@@ -104,6 +104,7 @@ Status: POTENTIAL / CONFIRMED / FALSE_POSITIVE / FIXED / VERIFIED / UNVERIFIED /
 | SA-02 | SecurityConfig.validateJwtSecret: reject `change-me` prefix (case-insensitive, trimmed) | Low; devs with placeholder must regenerate secret | SecurityConfigJwtSecretTests +2 | Revert commit | APPROVED (TV1 2026-11-28) |
 | SA-04 | jwtDecoder: `JwtValidators.createDefaultWithIssuer(JwtService.ISSUER)`; test token helpers set `iss` | Low; JwtService always sets iss=planwise | SecurityConfigIntegrationTests +2 (other iss, no iss → 401) | Revert commit | APPROVED (TV1 2026-11-28) |
 | SA-01 | Option B: accept for MVP, revisit post-MVP | Brute force remains possible | — | — | REJECTED fix / DEFERRED (TV1 2026-11-28) |
+| SA-01 | Reopened with email auth (TV1 2026-11-30): in-memory limits 20/h per IP (register/resend/forgot), login 30/IP + 10/email per 15 min, email cooldown 60 s + 5/h; register 202 removes the 409 enumeration | Single instance only, counters reset on restart; no account lockout | AuthRateLimitControllerTests, RateLimiterTests, AuthRateLimitsTests | build + pgTest 613/188 green (2026-11-30) | IMPLEMENTED, not committed |
 | SA-03 | `@Size` on 2 DTO fields + OpenAPI re-export | Contract change (limits) | Validation tests 400 INVALID_INPUT | Revert commit | REJECTED / DEFERRED (TV1 2026-11-28) |
 | SA-10 | Replace index.html with the FE-00 single document | Low; title/lang change visible | `npm run build`, dist/index.html has 1 root | Revert commit | APPROVED (TV1 2026-11-28) |
 | SA-11 | Gate token bar with `import.meta.env.DEV` | Low; testers on prod build lose the bar (no login UI until FE-AU) | lint/tsc/build; check bundle has no "Bearer Token:" | Revert commit | APPROVED (TV1 2026-11-28) |
@@ -153,7 +154,7 @@ Result: PASS / FAIL / NOT_RUN / BLOCKED / N/A.
 - Approved IDs: SA-02, SA-04 (done); SA-01 → option B (deferred); SA-03 deferred; SA-09 skipped; SA-10, SA-11 (done); SA-12 deferred; SA-15, SA-17, SA-20 approved and fixed on #49; SA-16 deferred until #39 (TV1 2026-11-28)
 - Blockers: None
 - Decisions: SA-05..SA-08 treated as accepted by G7/G8/D11/CG-04/CG-11
-- Remaining risks: SA-01 brute force (accepted); SA-03 unbounded description/includeTaskIds (accepted); SA-09 N+1 (accepted); SA-12 no fetch timeout (accepted); unreviewed stub modules; dependency CVEs unknown
+- Remaining risks: SA-01 brute force (partly fixed by in-memory limits on `feature/auth-email-verification`, not merged); SA-03 unbounded description/includeTaskIds (accepted); SA-09 N+1 (accepted); SA-12 no fetch timeout (accepted); unreviewed stub modules; dependency CVEs unknown
 - 2026-11-29: #49, #50, #51, #52 (SA-13), #55, #56 merged into develop (local ref 78549de; no fetch this session). Task + availability re-audited → SA-21, SA-22; SA-16 evidence refreshed
 - SA-21 (B) + SA-22 fixed on `fix/fixed-event-weekly-expansion` (from local origin/develop 8ff7e67), uncommitted; TV1 commits/opens PR (D13)
 - Next: TV1 commits + PR for SA-21/SA-22; SA-21 option A (caps) still open if wanted; then checklist 8 or CVE scan (network approval); re-audit assignment/AI after merge
