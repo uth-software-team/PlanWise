@@ -96,7 +96,7 @@ class PasswordResetControllerTests extends MailIntegrationTest {
 		assertThat(email.getSubject()).isEqualTo("Đặt lại mật khẩu PlanWise");
 		String rawToken = tokenIn(email);
 		assertThat(text(email)).contains("http://localhost:5173/reset-password?token=" + rawToken)
-				.contains("30 phút").contains("Anna");
+				.contains("5 phút").contains("Anna");
 
 		List<PasswordResetToken> tokens = tokenRepository.findAll();
 		assertThat(tokens).hasSize(1);
@@ -104,7 +104,7 @@ class PasswordResetControllerTests extends MailIntegrationTest {
 		assertThat(token.getUserId()).isEqualTo(user.getId());
 		assertThat(token.getTokenHash()).isEqualTo(sha256Hex(rawToken)).isNotEqualTo(rawToken);
 		assertThat(token.getUsedAt()).isNull();
-		assertThat(Duration.between(token.getCreatedAt(), token.getExpiresAt())).isEqualTo(Duration.ofMinutes(30));
+		assertThat(Duration.between(token.getCreatedAt(), token.getExpiresAt())).isEqualTo(Duration.ofMinutes(5));
 		// The delivery is logged with kind and user id only (the log line is written right after SMTP accepted it).
 		Thread.sleep(200);
 		assertThat(output.getAll()).contains("Email password-reset sent for user id " + user.getId())

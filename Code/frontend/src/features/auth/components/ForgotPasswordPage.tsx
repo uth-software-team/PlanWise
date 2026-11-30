@@ -62,8 +62,7 @@ export function ForgotPasswordPage() {
         {sent && (
           <p className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground">
             Nếu email này đã được đăng ký, chúng tôi đã gửi liên kết đặt lại mật khẩu tới hộp thư
-            của bạn (hãy xem cả thư mục Spam). Liên kết chỉ dùng được một lần và hết hạn sau 30
-            phút.
+            của bạn (hãy xem cả thư mục Spam). Liên kết chỉ dùng được một lần và hết hạn sau 5 phút.
           </p>
         )}
       </div>
