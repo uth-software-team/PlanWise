@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02) + forgot/reset password (FE-AU-04) + email verification (FE-AU-05).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02) + forgot/reset password (FE-AU-04) + email verification (FE-AU-05) + group BUSY/FREE grid (FE-GA).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T21, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T22, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status, T22 group BUSY/FREE grid); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -81,6 +81,10 @@ Don't add other UI/state libraries without approval.
 - Multi-day availability rule creation commits already-created rules in `finally` even if a subsequent day fails, keeping the dialog open with only remaining days selected so retries never duplicate rules.
 - `ONCE` fixed events convert wall-clock inputs using the account's IANA `timezone` via `src/lib/zoned-time.ts` (fallback `Asia/Ho_Chi_Minh`) and display the active timezone next to the inputs.
 - Modals use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and `SESSION_AFFECTED` warnings use semantic `warning` tokens.
+
+## Group BUSY/FREE (FE-GA, flow 6)
+- `GroupAvailabilityPanel` on `/groups/:groupId`, shown to every member (backend `requireMember`). `GET /groups/{id}/availability?start&end` returns only `userId` + `startAt`/`endAt`; never show anything else about a member's calendar.
+- Week = [Monday 00:00, next Monday 00:00) in the account `timezone` (TV1 2026-11-30, Q-GA2: like `/ai` and fixed events, never the browser zone): `useCurrentUser().timezone` → `resolveTimeZone` (fallback `Asia/Ho_Chi_Minh`) → `openAvailability(groupId, now, zone)`. Days are civil dates `YYYY-MM-DD` (`availability.ts`); day starts come from `fromZonedLocalInput`, so a DST day keeps its real length; the zone is shown next to the week label. `groupAvailabilityStore.ts` follows B2 (`{token, groupId, epoch}`, newest GET wins); changing the week clears the grid at once; 403/404 clear it, other errors keep the last data.
 
 ## AI assistant (FE-AI)
 - `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
