@@ -45,16 +45,16 @@ class DashboardServiceTests {
     @Test
     void aggregatesPersonalAndAcceptedGroupTasksDeduplicatedByTaskId() {
         TaskSummary personalTodoDueSoon = new TaskSummary(
-                1L, null, "Personal due soon", FIXED_NOW.plus(Duration.ofHours(6)), TaskPriority.HIGH, TaskStatus.TODO);
+                1L, null, "Personal due soon", FIXED_NOW.plus(Duration.ofHours(6)), TaskPriority.HIGH, TaskStatus.TODO, 0);
         TaskSummary personalInProgressOverdue = new TaskSummary(
-                2L, null, "Personal overdue", FIXED_NOW.minus(Duration.ofMinutes(1)), TaskPriority.URGENT, TaskStatus.IN_PROGRESS);
+                2L, null, "Personal overdue", FIXED_NOW.minus(Duration.ofMinutes(1)), TaskPriority.URGENT, TaskStatus.IN_PROGRESS, 0);
         TaskSummary personalCompletedPastDeadline = new TaskSummary(
-                3L, null, "Personal done", FIXED_NOW.minus(Duration.ofDays(2)), TaskPriority.MEDIUM, TaskStatus.COMPLETED);
+                3L, null, "Personal done", FIXED_NOW.minus(Duration.ofDays(2)), TaskPriority.MEDIUM, TaskStatus.COMPLETED, 0);
         TaskSummary personalCancelledPastDeadline = new TaskSummary(
-                4L, null, "Personal cancelled", FIXED_NOW.minus(Duration.ofDays(1)), TaskPriority.LOW, TaskStatus.CANCELLED);
+                4L, null, "Personal cancelled", FIXED_NOW.minus(Duration.ofDays(1)), TaskPriority.LOW, TaskStatus.CANCELLED, 0);
 
         TaskSummary groupInProgressFuture = new TaskSummary(
-                10L, 99L, "Group task", FIXED_NOW.plus(Duration.ofDays(3)), TaskPriority.HIGH, TaskStatus.IN_PROGRESS);
+                10L, 99L, "Group task", FIXED_NOW.plus(Duration.ofDays(3)), TaskPriority.HIGH, TaskStatus.IN_PROGRESS, 0);
 
         when(taskApi.personalTaskSummaries(7L)).thenReturn(List.of(
                 personalTodoDueSoon,
@@ -77,13 +77,13 @@ class DashboardServiceTests {
     @Test
     void dueSoonWindowIsInclusiveAtNowAndExclusiveAt24Hours() {
         TaskSummary atNow = new TaskSummary(
-                1L, null, "At now", FIXED_NOW, TaskPriority.MEDIUM, TaskStatus.TODO);
+                1L, null, "At now", FIXED_NOW, TaskPriority.MEDIUM, TaskStatus.TODO, 0);
         TaskSummary at24h = new TaskSummary(
-                2L, null, "At 24h", FIXED_NOW.plus(Duration.ofHours(24)), TaskPriority.MEDIUM, TaskStatus.TODO);
+                2L, null, "At 24h", FIXED_NOW.plus(Duration.ofHours(24)), TaskPriority.MEDIUM, TaskStatus.TODO, 0);
         TaskSummary at24hPlus1s = new TaskSummary(
-                3L, null, "After 24h", FIXED_NOW.plus(Duration.ofHours(24)).plusSeconds(1), TaskPriority.MEDIUM, TaskStatus.TODO);
+                3L, null, "After 24h", FIXED_NOW.plus(Duration.ofHours(24)).plusSeconds(1), TaskPriority.MEDIUM, TaskStatus.TODO, 0);
         TaskSummary noDeadline = new TaskSummary(
-                4L, null, "No deadline", null, TaskPriority.LOW, TaskStatus.TODO);
+                4L, null, "No deadline", null, TaskPriority.LOW, TaskStatus.TODO, 0);
 
         when(taskApi.personalTaskSummaries(5L)).thenReturn(List.of(atNow, at24h, at24hPlus1s, noDeadline));
         when(assignmentApi.acceptedTaskIds(5L)).thenReturn(Set.of());

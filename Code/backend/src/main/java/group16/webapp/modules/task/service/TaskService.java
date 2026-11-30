@@ -252,7 +252,7 @@ public class TaskService implements TaskApi {
                         t.getTitle(),
                         t.getDeadline(),
                         t.getPriority(),
-                        t.getStatus()))
+                        t.getStatus(), t.getVersion()))
                 .toList();
     }
 
