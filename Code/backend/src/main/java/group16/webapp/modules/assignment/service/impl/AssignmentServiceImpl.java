@@ -99,9 +99,13 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
         assignments.forEach(a -> taskIds.add(a.getTaskId()));
         Map<Long, TaskSummary> summaries = taskApi.summaries(taskIds).stream()
                 .collect(Collectors.toMap(TaskSummary::taskId, Function.identity()));
+        // The caller's inbox shows only groups the caller is still an ACTIVE member of (D18, Q8); the LEADER's
+        // group list (requireLeader above) is not filtered.
+        Set<Long> visibleGroups = groupId == null ? groupAccessApi.activeGroupIds(callerId) : Set.of(groupId);
         // Assignments of soft-deleted tasks are left out (summaries skips deleted tasks).
         return assignments.stream()
                 .filter(a -> summaries.containsKey(a.getTaskId()))
+                .filter(a -> visibleGroups.contains(summaries.get(a.getTaskId()).groupId()))
                 .map(a -> toResponse(a, summaries.get(a.getTaskId())))
                 .toList();
     }
@@ -148,7 +152,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
     @Transactional
     public AssignmentResponse accept(Long callerId, Long assignmentId) {
         requireActiveCaller(callerId);
-        requireAssignee(callerId, assignmentId);
+        lockForAssigneeInActiveGroup(callerId, assignmentId);
         if (repository.accept(assignmentId, callerId, now()) == 0) {
             throw new AppException(ErrorCode.DATA_CONFLICT);
         }
@@ -159,7 +163,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
     @Transactional
     public AssignmentResponse decline(Long callerId, Long assignmentId, String reason) {
         requireActiveCaller(callerId);
-        requireAssignee(callerId, assignmentId);
+        lockForAssigneeInActiveGroup(callerId, assignmentId);
         if (repository.decline(assignmentId, callerId, reason.strip(), now()) == 0) {
             throw new AppException(ErrorCode.DATA_CONFLICT);
         }
@@ -183,10 +187,12 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
 
     /**
      * AS-03 (D17). Lock order, always: task_assignments row (FOR UPDATE) → team_groups row (FOR SHARE) → tasks row
-     * (UPDATE). Membership mutations only take team_groups → group_members, and revoke/accept/decline only the
-     * assignment row, so no lock cycle exists. A revoke that commits first makes this call 409; a revoke that comes
-     * second waits for this transaction and then still revokes. A removal from the group that commits first makes
-     * this call 403; one that comes second waits on the group lock.
+     * (UPDATE). Membership mutations only take team_groups → group_members, revoke only the assignment row, and
+     * accept/decline the assignment row then team_groups (same order, D18), so no lock cycle exists. A revoke that
+     * commits first makes this call 409; a revoke that comes second waits for this transaction and then still
+     * revokes. A removal from the group that commits first makes this call 403; one that comes second waits on the
+     * group lock. Membership is checked before the assignment status, so a former member gets 403 even for an
+     * assignment that is no longer ACCEPTED.
      */
     @Override
     @Transactional
@@ -198,17 +204,10 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
                     Map.of("status", "must be one of TODO, IN_PROGRESS, COMPLETED"));
         }
         requireActiveCaller(callerId);
-        TaskAssignment assignment = repository.findByIdForUpdate(assignmentId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (!assignment.getAssigneeUserId().equals(callerId)) {
-            throw new AppException(ErrorCode.FORBIDDEN);
-        }
+        TaskAssignment assignment = lockForAssigneeInActiveGroup(callerId, assignmentId);
         if (assignment.getStatus() != AssignmentStatus.ACCEPTED) {
             throw new AppException(ErrorCode.DATA_CONFLICT);
         }
-        Long groupId = taskApi.findActiveGroupTaskGroupId(assignment.getTaskId())
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        groupAccessApi.requireMemberLocked(groupId, callerId);
 
         TaskSummary task = taskApi.changeGroupTaskStatus(assignment.getTaskId(), request.status(), request.version());
         return toResponse(assignment, task);
@@ -220,7 +219,17 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
         if (userId == null) {
             return Set.of();
         }
-        return Set.copyOf(repository.findAcceptedTaskIds(userId));
+        List<Long> accepted = repository.findAcceptedTaskIds(userId);
+        if (accepted.isEmpty()) {
+            return Set.of();
+        }
+        // D18 (Q7): read-time filter. Tasks of groups the user left are ignored; if the user is added back, the
+        // stored ACCEPTED assignments count again. No assignment row is changed.
+        Set<Long> activeGroups = groupAccessApi.activeGroupIds(userId);
+        return taskApi.summaries(accepted).stream()
+                .filter(task -> task.groupId() != null && activeGroups.contains(task.groupId()))
+                .map(TaskSummary::taskId)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private void requireActiveCaller(Long callerId) {
@@ -237,10 +246,21 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
         }
     }
 
-    private void requireAssignee(Long callerId, Long assignmentId) {
-        if (!find(assignmentId).getAssigneeUserId().equals(callerId)) {
+    /**
+     * The single assignee guard of accept, decline and AS-03, in the D17 lock order: the assignment row FOR UPDATE,
+     * then the group FOR SHARE with the membership read after it (D18). 404 missing assignment or deleted task; 403
+     * not the assignee or no longer an ACTIVE member. The caller then checks the assignment status (409).
+     */
+    private TaskAssignment lockForAssigneeInActiveGroup(Long callerId, Long assignmentId) {
+        TaskAssignment assignment = repository.findByIdForUpdate(assignmentId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (!assignment.getAssigneeUserId().equals(callerId)) {
             throw new AppException(ErrorCode.FORBIDDEN);
         }
+        Long groupId = taskApi.findActiveGroupTaskGroupId(assignment.getTaskId())
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        groupAccessApi.requireMemberLocked(groupId, callerId);
+        return assignment;
     }
 
     private TaskAssignment find(Long assignmentId) {

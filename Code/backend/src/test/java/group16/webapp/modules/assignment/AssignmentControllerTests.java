@@ -484,6 +484,82 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		assertTaskUnchanged(id);
 	}
 
+	// ---------- BE-A1 (D18): group work only while an ACTIVE member ----------
+
+	@Test
+	void formerMembersGroupWorkIsIgnoredAndCountsAgainWhenAddedBack() throws Exception {
+		long accepted = acceptedAssignment(memberC);
+		long pending = createAssignment(memberC);
+		long acceptedTask = taskIdOf(accepted);
+		callAuthenticated(HttpMethod.DELETE, "/v1/groups/" + group.getId() + "/members/" + memberC.getId(), null)
+				.andExpect(status().is2xxSuccessful());
+
+		// Schedule generate and HC-08 at confirm read the accepted ids through AssignmentApi.
+		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).isEmpty();
+		assertThat(taskApi.schedulableTasks(memberC.getId(), assignmentApi.acceptedTaskIds(memberC.getId())))
+				.extracting(SchedulableTask::taskId)
+				.doesNotContain(acceptedTask);
+		// Q8: the inbox hides the left group's assignments; the LEADER's group list is unchanged.
+		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data", hasSize(0)));
+		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data", hasSize(2)));
+		// A former member can no longer answer.
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", null)
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/decline", "{\"reason\":\"No\"}")
+				.andExpect(status().isForbidden());
+		// Shared guard (D18): membership is checked before the assignment status, so 403 even though PENDING.
+		callAs(memberC, HttpMethod.PATCH, "/v1/assignments/" + pending + "/task-status",
+				"{\"status\":\"IN_PROGRESS\",\"version\":0}")
+				.andExpect(status().isForbidden());
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
+				.isEqualTo("PENDING");
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, accepted))
+				.as("read-time filter: no row is changed")
+				.isEqualTo("ACCEPTED");
+
+		// Q7: added back → the stored assignments count again.
+		callAuthenticated(HttpMethod.POST, "/v1/groups/" + group.getId() + "/members",
+				"{\"email\":\"" + memberC.getEmail() + "\"}")
+				.andExpect(status().is2xxSuccessful());
+		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).containsExactly(acceptedTask);
+		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data", hasSize(2)));
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", null)
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void onlyTheLeftGroupIsIgnored() throws Exception {
+		TeamGroup other = groupRepository.save(new TeamGroup(leader.getId(), "Team B", ""));
+		addMember(other, leader, GroupRole.LEADER);
+		addMember(other, memberC, GroupRole.MEMBER);
+		long inFirst = acceptedAssignment(memberC);
+		String body = callAuthenticated(HttpMethod.POST, "/v1/assignments", newTaskBody(other.getId(), memberC.getId()))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		long inOther = ((Number) JsonPath.read(body, "$.data.id")).longValue();
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + inOther + "/accept", null).andExpect(status().isOk());
+
+		callAuthenticated(HttpMethod.DELETE, "/v1/groups/" + group.getId() + "/members/" + memberC.getId(), null)
+				.andExpect(status().is2xxSuccessful());
+
+		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).containsExactly(taskIdOf(inOther));
+		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[*].id").value(contains((int) inOther)));
+		// Read-time filter: the left group's row is untouched and its LEADER still sees it.
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, inFirst))
+				.isEqualTo("ACCEPTED");
+		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data[*].id").value(contains((int) inFirst)));
+	}
+
 	// ---------- AssignmentApi (HC-08, used by schedule generate/confirm) ----------
 
 	@Test

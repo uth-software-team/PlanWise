@@ -39,8 +39,9 @@ public class AssignmentController {
     }
 
     /**
-     * Without groupId: the caller's inbox (assignments where the caller is the assignee). With groupId: the
-     * caller must be an ACTIVE LEADER of that group and gets its assignments. status is an optional filter.
+     * Without groupId: the caller's inbox (assignments where the caller is the assignee), only for groups where the
+     * caller is still an ACTIVE member (D18). With groupId: the caller must be an ACTIVE LEADER of that group and
+     * gets its assignments. status is an optional filter.
      */
     @GetMapping
     public ApiResponse<List<AssignmentResponse>> listAssignments(
@@ -59,13 +60,13 @@ public class AssignmentController {
         return ApiResponse.ok(assignmentService.create(SecurityUtils.requireCurrentUserId(), request));
     }
 
-    /** Assignee only; PENDING -> ACCEPTED, sets respondedAt. */
+    /** Assignee only, still an ACTIVE member of the group (else 403, D18); PENDING -> ACCEPTED, sets respondedAt. */
     @PostMapping("/{id}/accept")
     public ApiResponse<AssignmentResponse> acceptAssignment(@PathVariable Long id) {
         return ApiResponse.ok(assignmentService.accept(SecurityUtils.requireCurrentUserId(), id));
     }
 
-    /** Assignee only; PENDING -> DECLINED with a reason, sets respondedAt. */
+    /** Assignee only, still an ACTIVE member of the group (else 403, D18); PENDING -> DECLINED with a reason. */
     @PostMapping("/{id}/decline")
     public ApiResponse<AssignmentResponse> declineAssignment(@PathVariable Long id,
                                                             @Valid @RequestBody DeclineRequest request) {

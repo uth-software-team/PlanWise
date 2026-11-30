@@ -81,8 +81,9 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 
 	@AfterEach
 	void cleanUp() {
-		jdbc.update("DELETE FROM task_assignments WHERE task_id = ?", taskId);
-		jdbc.update("DELETE FROM tasks WHERE id = ?", taskId);
+		jdbc.update("DELETE FROM task_assignments WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)",
+				groupId);
+		jdbc.update("DELETE FROM tasks WHERE group_id = ?", groupId);
 		jdbc.update("DELETE FROM group_members WHERE group_id = ?", groupId);
 		jdbc.update("DELETE FROM team_groups WHERE id = ?", groupId);
 		userIds.forEach(id -> jdbc.update("DELETE FROM users WHERE id = ?", id));
@@ -170,6 +171,33 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 		assertThat(memberRole(otherMember)).isEqualTo("LEADER");
 	}
 
+	/** C8 (BE-A1, D18): a removal holding the group lock makes a waiting accept see it: 403, still PENDING. */
+	@Test
+	void removalInProgressBeforeAcceptRejectsTheAccept() throws Exception {
+		long pending = pendingAssignment();
+		List<String> results = race(
+				() -> groupService.removeMember(leader, groupId, assignee, null),
+				() -> assignmentService.accept(assignee, pending));
+
+		assertThat(results).containsExactly("OK", ErrorCode.FORBIDDEN.name());
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
+				.isEqualTo("PENDING");
+	}
+
+	/** C9 (BE-A1, D18): an accept holding the group share lock makes the removal wait; both apply, no deadlock. */
+	@Test
+	void acceptBeforeRemovalSucceedsAndTheRemovalStillApplies() throws Exception {
+		long pending = pendingAssignment();
+		List<String> results = race(
+				() -> assignmentService.accept(assignee, pending),
+				() -> groupService.removeMember(leader, groupId, assignee, null));
+
+		assertThat(results).containsExactly("OK", "OK");
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
+				.isEqualTo("ACCEPTED");
+		assertThat(memberStatus(assignee)).isEqualTo("INACTIVE");
+	}
+
 	/** C7: a failed change rolls back fully and releases its locks: a revoke right after neither waits nor fails. */
 	@Test
 	void failedChangeRollsBackAndReleasesItsLocks() throws Exception {
@@ -187,6 +215,17 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 	}
 
 	// ---------- helpers ----------
+
+	/** A second group task with a PENDING assignment for the assignee. */
+	private long pendingAssignment() {
+		Long task = jdbc.queryForObject("INSERT INTO tasks (owner_user_id, group_id, title, description, priority, "
+				+ "category, estimated_duration_minutes) VALUES (?, ?, 'Pending', '', 'HIGH', 'PROJECT', 30) "
+				+ "RETURNING id", Long.class, leader, groupId);
+		Long id = jdbc.queryForObject("INSERT INTO task_assignments (task_id, assignee_user_id, assigned_by_user_id) "
+				+ "VALUES (?, ?, ?) RETURNING id", Long.class, task, assignee, leader);
+		assertThat(id).isNotNull();
+		return id;
+	}
 
 	private void changeStatus(TaskStatus status, int version) {
 		assignmentService.changeTaskStatus(assignee, assignmentId, new AssignmentTaskStatusRequest(status, version));
