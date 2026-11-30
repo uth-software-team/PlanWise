@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T22, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status, T22 group BUSY/FREE grid); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T23, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status, T22 group BUSY/FREE grid, T23 tasks zone + token subscription); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -81,6 +81,8 @@ Don't add other UI/state libraries without approval.
 - DTO types derive from `components['schemas']` in `@/api/schema`; status/priority/overdue badges use semantic theme tokens (never raw palette classes).
 - Optimistic locking: `PUT /tasks/{id}` and `PATCH /tasks/{id}/status` send `version`; 409 `STALE_VERSION` surfaces a reload banner so the user fetches the latest version before retrying.
 - Modals (`TaskFormDialog`, `TaskDetailDialog`, `DeleteTaskDialog`) use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and write/read results are guarded against token/tab context changes.
+- Deadlines (form input, list, detail, filter bounds) are read and shown in the account `timezone` via `features/tasks/taskTime.ts` (`zoned-time.ts`, fallback `Asia/Ho_Chi_Minh`), never the browser zone; the form shows the zone under the deadline input; a wall-clock time skipped by DST is rejected. Filter `deadlineTo` is half-open on the backend (`deadline < deadlineTo`).
+- Account switch: the page resets only through `subscribeToken` (token key only) and only when the token really differs from the bound one, so a theme change in another tab never closes an open form; the reset also clears `isDeleting`/`deleteError` (fix after review #87, T23).
 
 ## Availability & Fixed Events (FE-AV-01/02)
 - `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).

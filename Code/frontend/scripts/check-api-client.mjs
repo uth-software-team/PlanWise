@@ -23,6 +23,8 @@
 //         400 keeps the item, only TODO/IN_PROGRESS/COMPLETED, account switch / section exit drop late results.
 //     T22 group BUSY/FREE grid (flow 6): weeks/days in the account zone (browser in UTC, DST), exact GET window,
 //         stale weeks/tokens, 403/400.
+//     T23 tasks page fixes (review #87): deadlines read/shown in the account zone whatever the browser zone (DST gap
+//         rejected), and the token subscription ignores other storage keys (e.g. a theme change in another tab).
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -91,6 +93,7 @@ async function load(server) {
   )
   const inbox = await server.ssrLoadModule('/src/features/assignments/pendingInboxStore.ts')
   const accepted = await server.ssrLoadModule('/src/features/assignments/acceptedTasksStore.ts')
+  const taskTime = await server.ssrLoadModule('/src/features/tasks/taskTime.ts')
   const availability = await server.ssrLoadModule('/src/features/groups/availability.ts')
   const availabilityStore = await server.ssrLoadModule(
     '/src/features/groups/groupAvailabilityStore.ts',
@@ -113,6 +116,7 @@ async function load(server) {
     assignmentsApi,
     inbox,
     accepted,
+    taskTime,
     availability,
     availabilityStore,
     authApi,
@@ -3111,6 +3115,108 @@ async function unitChecks() {
           availabilityStore.closeAvailability()
           if (previousTz === undefined) delete process.env.TZ
           else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    // ---------- T23: tasks page fixes after review #87 ----------
+
+    await check(
+      'T23a',
+      'tasks: deadlines are read and shown in the account zone, whatever the browser zone',
+      async () => {
+        const previousTz = process.env.TZ
+        process.env.TZ = 'UTC'
+        try {
+          reset()
+          const { taskTime } = await load(server)
+          const zone = 'Asia/Ho_Chi_Minh'
+          expectEqual(
+            taskTime.deadlineToInput('2026-12-03T11:00:00Z', zone),
+            '2026-12-03T18:00',
+            'ISO → input in +07 (browser in UTC)',
+          )
+          expectEqual(
+            taskTime.deadlineFromInput(' 2026-12-03T18:00 ', zone),
+            '2026-12-03T11:00:00.000Z',
+            'input in +07 → ISO',
+          )
+          const shown = taskTime.formatTaskDateTime('2026-12-03T17:30:00Z', zone)
+          expectEqual(
+            shown.includes('04/12/2026') && shown.includes('00:30'),
+            true,
+            `shown ${shown}`,
+          )
+          expectEqual(taskTime.deadlineToInput(null, zone), '', 'no deadline → empty input')
+          expectEqual(taskTime.deadlineFromInput('   ', zone), null, 'empty input → null')
+          expectEqual(
+            taskTime.deadlineFromInput('03/12/2026 18:00', zone),
+            null,
+            'malformed → null',
+          )
+          expectEqual(taskTime.formatTaskDateTime(null, zone), 'Không có hạn chót', 'empty text')
+          expectEqual(taskTime.formatTaskDateTime('x', zone), 'x', 'unreadable kept as is')
+          expectEqual(taskTime.resolveTaskTimeZone('Not/AZone'), zone, 'invalid zone → default')
+          expectEqual(
+            taskTime.deadlineFromInput('2026-12-03T18:00', 'Not/AZone'),
+            '2026-12-03T11:00:00.000Z',
+            'invalid zone uses the default',
+          )
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    await check(
+      'T23b',
+      'tasks: a wall-clock time skipped by DST in the account zone is rejected',
+      async () => {
+        reset()
+        const { taskTime } = await load(server)
+        expectEqual(
+          taskTime.deadlineFromInput('2026-03-29T02:30', 'Europe/Berlin'),
+          null,
+          '02:30 does not exist on 29/03/2026 in Berlin',
+        )
+        expectEqual(
+          taskTime.deadlineFromInput('2026-03-29T03:30', 'Europe/Berlin'),
+          '2026-03-29T01:30:00.000Z',
+          '03:30 CEST',
+        )
+      },
+    )
+
+    await check(
+      'T23c',
+      'tasks: the token subscription ignores other storage keys (theme) and reacts to the token key',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const previousAdd = globalThis.addEventListener
+        const handlers = []
+        globalThis.addEventListener = (type, handler) => {
+          if (type === 'storage') handlers.push(handler)
+        }
+        try {
+          const { auth } = await load(server)
+          let calls = 0
+          const unsubscribe = auth.subscribeToken(() => {
+            calls += 1
+          })
+          try {
+            expectEqual(handlers.length, 1, 'one storage handler registered')
+            handlers[0]({ key: 'planwise.theme' })
+            expectEqual(calls, 0, 'theme change in another tab: no reset')
+            handlers[0]({ key: KEY })
+            expectEqual(calls, 1, 'token change in another tab: reset')
+            handlers[0]({ key: null })
+            expectEqual(calls, 2, 'storage cleared: reset')
+          } finally {
+            unsubscribe()
+          }
+        } finally {
+          globalThis.addEventListener = previousAdd
         }
       },
     )

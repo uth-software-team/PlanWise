@@ -5,11 +5,14 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { STATUS_LABELS, TASK_STATUSES, type TaskResponse, type TaskStatus } from '../types'
+import { formatTaskDateTime } from '../taskTime'
 import { CategoryBadge, OverdueBadge, PriorityBadge, StatusBadge } from './TaskBadges'
 
 interface TaskDetailDialogProps {
   task: TaskResponse | null
   isBusy: boolean
+  /** Account IANA zone used to show the dates. */
+  timeZone: string
   focusFallback?: () => HTMLElement | null
   onClose: () => void
   onEdit: (task: TaskResponse) => void
@@ -17,22 +20,10 @@ interface TaskDetailDialogProps {
   onStatusChange: (task: TaskResponse, nextStatus: TaskStatus) => Promise<void>
 }
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return 'Không đặt hạn chót'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 export function TaskDetailDialog({
   task,
   isBusy,
+  timeZone,
   focusFallback,
   onClose,
   onEdit,
@@ -74,7 +65,9 @@ export function TaskDetailDialog({
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <div className="text-sm">
                 <p className="text-xs text-muted-foreground">Hạn chót</p>
-                <p className="font-medium text-foreground">{formatDateTime(task.deadline)}</p>
+                <p className="font-medium text-foreground">
+                  {formatTaskDateTime(task.deadline, timeZone, 'Không đặt hạn chót')}
+                </p>
               </div>
             </div>
 
@@ -119,8 +112,8 @@ export function TaskDetailDialog({
           <Separator />
 
           <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-            <span>Tạo lúc: {formatDateTime(task.createdAt)}</span>
-            <span>Cập nhật: {formatDateTime(task.updatedAt)}</span>
+            <span>Tạo lúc: {formatTaskDateTime(task.createdAt, timeZone, '—')}</span>
+            <span>Cập nhật: {formatTaskDateTime(task.updatedAt, timeZone, '—')}</span>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">

@@ -17,7 +17,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { getToken } from '@/lib/auth-token'
+import { useCurrentUser } from '@/features/auth/session'
+import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 import {
   changeTaskStatus,
@@ -40,6 +41,7 @@ import {
   type TaskStatus,
   type TaskUpdateRequest,
 } from '../types'
+import { deadlineFromInput, formatTaskDateTime, resolveTaskTimeZone } from '../taskTime'
 import { DeleteTaskDialog } from './DeleteTaskDialog'
 import { CategoryBadge, OverdueBadge, PriorityBadge, StatusBadge } from './TaskBadges'
 import { TaskDetailDialog } from './TaskDetailDialog'
@@ -47,27 +49,12 @@ import { TaskFormDialog } from './TaskFormDialog'
 
 const PAGE_SIZE = 10
 
-function formatDeadline(iso: string | null): string {
-  if (!iso) return 'Không có hạn chót'
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function toIsoBoundary(localInput: string): string | undefined {
-  const trimmed = localInput.trim()
-  if (!trimmed) return undefined
-  const parsed = new Date(trimmed)
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
-}
-
 export function TasksPage() {
+  const current = useCurrentUser()
+  // Account zone (fallback Asia/Ho_Chi_Minh) for deadlines and filters; the browser zone is never used.
+  const timeZone = resolveTaskTimeZone(
+    current.status === 'ready' ? current.user.timezone : undefined,
+  )
   const [statusFilter, setStatusFilter] = useState<TaskStatus | ''>('')
   const [priorityFilter, setPriorityFilter] = useState<TaskPriority | ''>('')
   const [deadlineFromLocal, setDeadlineFromLocal] = useState<string>('')
@@ -98,11 +85,6 @@ export function TasksPage() {
     return contextEpochRef.current === startEpoch && getToken() === startToken
   }, [])
 
-  const hasInvalidDateRange =
-    deadlineFromLocal.trim() !== '' &&
-    deadlineToLocal.trim() !== '' &&
-    new Date(deadlineFromLocal) > new Date(deadlineToLocal)
-
   const hasActiveFilters =
     statusFilter !== '' ||
     priorityFilter !== '' ||
@@ -110,7 +92,10 @@ export function TasksPage() {
     deadlineToLocal.trim() !== ''
 
   const fetchTasks = useCallback(async () => {
-    if (hasInvalidDateRange) {
+    // Filter bounds are wall-clock inputs read in the account zone.
+    const from = deadlineFromInput(deadlineFromLocal, timeZone)
+    const to = deadlineFromInput(deadlineToLocal, timeZone)
+    if (from !== null && to !== null && Date.parse(from) > Date.parse(to)) {
       setIsLoading(false)
       setLoadError('Mốc hạn chót bắt đầu phải trước hoặc bằng mốc kết thúc.')
       return
@@ -126,8 +111,8 @@ export function TasksPage() {
       const response = await listTasks({
         status: statusFilter || undefined,
         priority: priorityFilter || undefined,
-        deadlineFrom: toIsoBoundary(deadlineFromLocal),
-        deadlineTo: toIsoBoundary(deadlineToLocal),
+        deadlineFrom: from ?? undefined,
+        deadlineTo: to ?? undefined,
         page,
         size: PAGE_SIZE,
       })
@@ -145,11 +130,11 @@ export function TasksPage() {
       }
     }
   }, [
-    hasInvalidDateRange,
     statusFilter,
     priorityFilter,
     deadlineFromLocal,
     deadlineToLocal,
+    timeZone,
     page,
     isCurrentContext,
   ])
@@ -160,8 +145,14 @@ export function TasksPage() {
     })
   }, [fetchTasks])
 
+  // Reset only when the signed-in account really changes. subscribeToken reacts to the token key alone (never to
+  // e.g. a theme change in another tab), so an open form keeps the user's input (review #87, item 3).
+  const boundTokenRef = useRef<string | null>(getToken())
   useEffect(() => {
-    function onStorage() {
+    return subscribeToken(() => {
+      const next = getToken()
+      if (next === boundTokenRef.current) return
+      boundTokenRef.current = next
       contextEpochRef.current += 1
       requestSeqRef.current += 1
       setPageData(null)
@@ -170,10 +161,11 @@ export function TasksPage() {
       setFormModal({ open: false })
       setDetailTask(null)
       setDeleteTarget(null)
+      // A DELETE of the old context never clears these itself (its `finally` sees a stale context): item 4.
+      setIsDeleting(false)
+      setDeleteError(null)
       void fetchTasks()
-    }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    })
   }, [fetchTasks])
 
   function openCreateModal() {
@@ -547,7 +539,7 @@ export function TasksPage() {
                         )}
                       >
                         <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                        Hạn chót: {formatDeadline(task.deadline)}
+                        Hạn chót: {formatTaskDateTime(task.deadline, timeZone)}
                       </span>
 
                       <span className="inline-flex items-center gap-1.5">
@@ -661,6 +653,7 @@ export function TasksPage() {
           open={formModal.open}
           mode={formModal.mode}
           task={formModal.task}
+          timeZone={timeZone}
           focusFallback={() => headingRef.current}
           onClose={() => setFormModal({ open: false })}
           onCreate={handleCreateTask}
@@ -672,6 +665,7 @@ export function TasksPage() {
       <TaskDetailDialog
         task={detailTask}
         isBusy={detailTask !== null && busyTaskIds.has(detailTask.id)}
+        timeZone={timeZone}
         focusFallback={() => headingRef.current}
         onClose={() => setDetailTask(null)}
         onEdit={openEditModal}
