@@ -12,9 +12,9 @@ Kiểm trên `develop` = `61061c2` ngày 2026-11-29 (đọc code + `gh`, chưa c
 | 1 Auth + profile | Có (`/auth/*`, `/users/me`) | Có: `/login`, `/register`, `/settings` (#52) | — | Có |
 | 2 Tasks | Có (TK-01, #55) | Chưa: `/tasks` còn là placeholder | #60 `feature/fe-tasks` (TV3), CHANGES_REQUESTED @ `d7fe6b7`, chưa có commit sửa (hạn 11-30 12:00) | Không |
 | 3 Lịch | Có: schedule, availability-rules, fixed-events, calendar (#56) | Một phần: `/schedule` (generate, sửa session, confirm); chưa có UI availability rules / fixed events | #62 `feature/fe-availability` (TV3), CHANGES_REQUESTED @ `6f4d3d3`, chưa có commit sửa; bước tạo task cần #60 | Không (thiếu #60, #62) |
-| 4 Nhóm + giao việc | Có: groups, members, assignments (#65); assignee đổi status task nhóm: `PATCH /v1/assignments/{id}/task-status` (AS-03, #91, D17) | Có: `/groups`, `/groups/:id`, LEADER giao/thu hồi (#77), inbox "Chờ phản hồi" (#86); mục "Đã nhận" + đổi status (4.9, 4.12) ở `feature/fe-assigned-tasks` (FE-3) | FE-3 (chưa merge, cập nhật 2026-11-30) | Sau khi FE-3 merge: có (chưa chạy qua UI) |
+| 4 Nhóm + giao việc | Có: groups, members, assignments (#65); assignee đổi status task nhóm: `PATCH /v1/assignments/{id}/task-status` (AS-03, #91, D17) | Có: `/groups`, `/groups/:id`, LEADER giao/thu hồi (#77), inbox "Chờ phản hồi" (#86); mục "Đã nhận" + đổi status (4.9, 4.12) ở `feature/fe-assigned-tasks` (FE-3) | FE-3 đã merge (#94, 8b3c097); BE-A1 (#95) | Có (chưa chạy qua UI) |
 | 5 AI | Có (AI-02, #72) | Có: `/ai` (#76) | — | Một phần: 5.1, 5.4, 5.5, 5.7 được; 5.2, 5.3, 5.6 xem "danh sách task" cần #60. 5.1/5.7 cần key Gemini (TV1) |
-| 6 BUSY/FREE | Có: `GET /v1/groups/{id}/availability` (`CalendarApi`; chỉ trả `userId` + khoảng bận) | Lưới "Lịch bận/rảnh" trên `/groups/:groupId` ở `feature/fe-group-busy-free` (FE-GA), tuần và ngày theo múi giờ tài khoản | FE-GA (chưa merge, cập nhật 2026-11-30) | Sau khi FE-GA merge: có (chưa chạy qua UI) |
+| 6 BUSY/FREE | Có: `GET /v1/groups/{id}/availability` (`CalendarApi`; chỉ trả `userId` + khoảng bận) | Lưới "Lịch bận/rảnh" trên `/groups/:groupId` ở `feature/fe-group-busy-free` (FE-GA), tuần và ngày theo múi giờ tài khoản | FE-GA đã merge (#97, a713e0d) | Có (chưa chạy qua UI) |
 
 Gate 11-30 yêu cầu chạy **qua UI**. Kiểm bằng API (Swagger, curl) chỉ để tìm lỗi backend sớm, không tính là PASS cho gate.
 
