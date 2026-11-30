@@ -66,7 +66,7 @@ export const router = createBrowserRouter([
             path: item.path,
             element: FEATURE_PAGES[item.path] ?? (
               <PlaceholderPage
-                eyebrow="Kh├┤ng gian c├í nh├ón"
+                eyebrow="Không gian cá nhân"
                 title={item.label}
                 description={item.description}
               />

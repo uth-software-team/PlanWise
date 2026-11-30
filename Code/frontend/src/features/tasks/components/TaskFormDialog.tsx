@@ -17,11 +17,14 @@ import {
   type TaskResponse,
   type TaskUpdateRequest,
 } from '../types'
+import { deadlineFromInput, deadlineToInput } from '../taskTime'
 
 interface TaskFormDialogProps {
   open: boolean
   mode: 'create' | 'edit'
   task: TaskResponse | null
+  /** Account IANA zone: the deadline is read and shown in it (never the browser zone). */
+  timeZone: string
   focusFallback?: () => HTMLElement | null
   onClose: () => void
   onCreate: (payload: TaskCreateRequest) => Promise<void>
@@ -29,26 +32,11 @@ interface TaskFormDialogProps {
   onReloadLatest: (taskId: number) => Promise<void>
 }
 
-function toLocalDateTimeInput(iso: string | null): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function fromLocalDateTimeInput(localValue: string): string | null {
-  const trimmed = localValue.trim()
-  if (!trimmed) return null
-  const parsed = new Date(trimmed)
-  if (Number.isNaN(parsed.getTime())) return null
-  return parsed.toISOString()
-}
-
 export function TaskFormDialog({
   open,
   mode,
   task,
+  timeZone,
   focusFallback,
   onClose,
   onCreate,
@@ -68,7 +56,7 @@ export function TaskFormDialog({
     isEdit && task.actualDurationMinutes !== null ? String(task.actualDurationMinutes) : '',
   )
   const [deadlineLocal, setDeadlineLocal] = useState<string>(() =>
-    isEdit ? toLocalDateTimeInput(task.deadline) : '',
+    isEdit ? deadlineToInput(task.deadline, timeZone) : '',
   )
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -99,8 +87,8 @@ export function TaskFormDialog({
       }
     }
 
-    if (deadlineLocal.trim() !== '' && fromLocalDateTimeInput(deadlineLocal) === null) {
-      nextErrors.deadline = 'Hạn chót không đúng định dạng ngày giờ.'
+    if (deadlineLocal.trim() !== '' && deadlineFromInput(deadlineLocal, timeZone) === null) {
+      nextErrors.deadline = `Hạn chót không hợp lệ hoặc không tồn tại ở múi giờ ${timeZone}.`
     }
 
     setFieldErrors(nextErrors)
@@ -114,7 +102,7 @@ export function TaskFormDialog({
     if (!validateForm()) return
 
     const estimatedDurationMinutes = Number(estimatedMinutes)
-    const deadline = deadlineLocal.trim() ? fromLocalDateTimeInput(deadlineLocal) : null
+    const deadline = deadlineLocal.trim() ? deadlineFromInput(deadlineLocal, timeZone) : null
 
     setIsSubmitting(true)
     try {
@@ -335,8 +323,12 @@ export function TaskFormDialog({
               type="datetime-local"
               value={deadlineLocal}
               aria-invalid={fieldErrors.deadline ? true : undefined}
+              aria-describedby="task-form-deadline-zone"
               onChange={(e) => setDeadlineLocal(e.target.value)}
             />
+            <p id="task-form-deadline-zone" className="text-xs text-muted-foreground">
+              Theo múi giờ tài khoản: {timeZone}
+            </p>
             {fieldErrors.deadline && (
               <p className="text-sm text-destructive">{fieldErrors.deadline}</p>
             )}
