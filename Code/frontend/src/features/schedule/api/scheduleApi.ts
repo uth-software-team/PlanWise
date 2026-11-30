@@ -1,5 +1,8 @@
 import { ApiError, apiRequest, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
+import { checkServerZone } from '../calendarTime'
 import type {
+  CalendarData,
+  CalendarFixedEvent,
   CalendarResponse,
   CommittedSession,
   ConfirmRequest,
@@ -13,6 +16,25 @@ const COMMITTED_STATUSES: ReadonlySet<string> = new Set<CommittedSession['status
   'CONFIRMED',
   'COMPLETED',
 ])
+
+function readFixedEvent(raw: unknown): CalendarFixedEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const e = raw as Record<string, unknown>
+  if (typeof e.fixedEventId !== 'number' || !Number.isFinite(e.fixedEventId)) return null
+  if (typeof e.title !== 'string') return null
+  if (e.recurrenceType !== 'ONCE' && e.recurrenceType !== 'WEEKLY') return null
+  if (typeof e.startAt !== 'string' || typeof e.endAt !== 'string') return null
+  const start = Date.parse(e.startAt)
+  const end = Date.parse(e.endAt)
+  if (Number.isNaN(start) || Number.isNaN(end) || start >= end) return null
+  return {
+    fixedEventId: e.fixedEventId,
+    title: e.title,
+    recurrenceType: e.recurrenceType,
+    startAt: e.startAt,
+    endAt: e.endAt,
+  }
+}
 
 export const scheduleApi = {
   generateProposal(request: GenerateScheduleRequest): Promise<ProposalBatchResponse> {
@@ -56,17 +78,25 @@ export const scheduleApi = {
   },
 
   /**
-   * CONFIRMED and COMPLETED sessions in [start, end) from GET /v1/calendar. PROPOSED sessions come from the
-   * active proposal instead, so any other status is dropped here.
+   * GET /v1/calendar for [start, end): the fixed-event occurrences (ONCE and WEEKLY, already expanded by the
+   * backend), the CONFIRMED and COMPLETED sessions, and the zone the server used. PROPOSED sessions come from the
+   * active proposal instead, so any other status is dropped. A fixed event without an ID, a title, a known
+   * recurrence or a readable non-empty range is dropped too.
    */
-  async listCommittedSessions(startIso: string, endIso: string): Promise<CommittedSession[]> {
+  async getCalendar(startIso: string, endIso: string): Promise<CalendarData> {
     const params = new URLSearchParams({ start: startIso, end: endIso })
     const calendar = await apiRequest<CalendarResponse>(`/calendar?${params.toString()}`)
-    return (calendar?.sessions ?? []).flatMap((s) =>
+    const sessions = (calendar?.sessions ?? []).flatMap((s) =>
       COMMITTED_STATUSES.has(s.status)
         ? [{ ...s, status: s.status as CommittedSession['status'] }]
         : [],
     )
+    const fixedEvents = (calendar?.fixedEvents ?? []).flatMap((raw) => {
+      const event = readFixedEvent(raw)
+      return event ? [event] : []
+    })
+    const timezone = typeof calendar?.timezone === 'string' ? calendar.timezone : null
+    return { sessions, fixedEvents, timezone }
   },
 }
 
@@ -100,8 +130,12 @@ export const activeProposalStore = {
 
 export type CalendarState =
   | { status: 'loading' }
-  | { status: 'ready'; sessions: CommittedSession[] }
+  | { status: 'ready'; sessions: CommittedSession[]; fixedEvents: CalendarFixedEvent[] }
   | { status: 'error'; message: string }
+  /** The server expanded the calendar in another zone than the range was computed for: nothing is shown. */
+  | { status: 'zone-mismatch'; requested: string; server: string }
+  /** The response carried no valid zone, so it cannot be checked: nothing is shown. */
+  | { status: 'zone-unverifiable'; requested: string }
 
 /** Everything the schedule page shows that comes from the server or from a schedule action. */
 export interface ScheduleState {
@@ -153,7 +187,8 @@ export function createScheduleController(
   let knownToken = getAuthToken()
   let calendarTicket = 0
   let proposalTicket = 0
-  let range: { startIso: string; endIso: string } | null = null
+  // The range and the zone it was computed for. Null means "no valid range": Calendar is never requested then.
+  let range: { startIso: string; endIso: string; zone: string } | null = null
 
   function set(patch: Partial<ScheduleState>): void {
     state = { ...state, ...patch }
@@ -166,6 +201,8 @@ export function createScheduleController(
     account++
     calendarTicket++
     proposalTicket++
+    // The new account's zone is not known yet: the page sets a new range once its profile is ready.
+    range = null
     activeProposalStore.write(null)
     state = INITIAL_SCHEDULE_STATE
     publish(state)
@@ -202,18 +239,28 @@ export function createScheduleController(
 
   function load(): Promise<void> {
     if (range === null) return Promise.resolve()
-    accountChangedInStorage() // then load for whichever account is stored now
+    // Another account: its range is dropped (its zone is unknown) and nothing is requested until the page sets one.
+    if (accountChangedInStorage() || range === null) return Promise.resolve()
     const owner = account
-    const { startIso, endIso } = range
+    const { startIso, endIso, zone } = range
     const calendarRun = ++calendarTicket
     const proposalRun = ++proposalTicket
     const savedId = activeProposalStore.read()
     set({ calendar: { status: 'loading' }, pageError: null, proposalRestoring: savedId !== null })
 
-    const calendar = scheduleApi.listCommittedSessions(startIso, endIso).then(
-      (sessions) => {
+    const calendar = scheduleApi.getCalendar(startIso, endIso).then(
+      (data) => {
         if (calendarRun !== calendarTicket || !isCurrent(owner)) return
-        set({ calendar: { status: 'ready', sessions } })
+        const verdict = checkServerZone(zone, data.timezone)
+        if (verdict === 'ok') {
+          set({
+            calendar: { status: 'ready', sessions: data.sessions, fixedEvents: data.fixedEvents },
+          })
+        } else if (verdict === 'mismatch' && data.timezone !== null) {
+          set({ calendar: { status: 'zone-mismatch', requested: zone, server: data.timezone } })
+        } else {
+          set({ calendar: { status: 'zone-unverifiable', requested: zone } })
+        }
       },
       (err: unknown) => {
         if (calendarRun !== calendarTicket || !isCurrent(owner)) return
@@ -291,9 +338,21 @@ export function createScheduleController(
   return {
     getState: (): ScheduleState => state,
 
-    setRange(startIso: string, endIso: string): Promise<void> {
-      range = { startIso, endIso }
+    /** Sets the range and the zone it was computed for, then loads it (one Calendar request). */
+    setRange(startIso: string, endIso: string, zone: string): Promise<void> {
+      range = { startIso, endIso, zone }
       return load()
+    },
+
+    /**
+     * No valid range any more (profile not ready, profile failed, Retry started): drops the stored range and zone
+     * and makes every Calendar request still in flight stale. Refresh and account synchronisation then send no
+     * Calendar request until `setRange` is called again.
+     */
+    clearRange(): void {
+      range = null
+      calendarTicket++
+      set({ calendar: { status: 'loading' } })
     },
 
     refresh: (): Promise<void> => load(),
@@ -385,6 +444,7 @@ export function createScheduleController(
 
 export interface ScheduleView {
   sessions: ScheduleGridSession[]
+  fixedEvents: CalendarFixedEvent[]
   /** Full-area spinner: calendar still loading and nothing else to show yet. */
   showSpinner: boolean
   /** Small note next to a grid that is still waiting for the calendar or a saved proposal. */
@@ -397,7 +457,9 @@ export interface ScheduleView {
 }
 
 export function deriveScheduleView(state: ScheduleState): ScheduleView {
-  const committed = state.calendar.status === 'ready' ? state.calendar.sessions : []
+  const ready = state.calendar.status === 'ready' ? state.calendar : null
+  const committed = ready ? ready.sessions : []
+  const fixedEvents = ready ? ready.fixedEvents : []
   const sessions: ScheduleGridSession[] = [...committed, ...(state.proposal?.sessions ?? [])]
   const loading = state.calendar.status === 'loading'
   const showSpinner = loading && sessions.length === 0
@@ -406,11 +468,13 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   else if (!showSpinner && state.proposalRestoring) pendingNote = 'Restoring your open proposal...'
   return {
     sessions,
+    fixedEvents,
     showSpinner,
     pendingNote,
     showEmptyState:
       state.calendar.status === 'ready' &&
       sessions.length === 0 &&
+      fixedEvents.length === 0 &&
       !state.proposalRestoring &&
       state.proposalError === null,
   }

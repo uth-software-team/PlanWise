@@ -61,6 +61,27 @@ function offsetAt(epochMs: number, timeZone: string): number {
 }
 
 /**
+ * Every instant (ISO, ascending) whose wall-clock time in the zone is `local`: none when the time does not exist
+ * (skipped by a DST change), one normally, two when a DST change repeats it. Malformed values and unknown zones
+ * give none. `fromZonedLocalInput` is unchanged and keeps taking the first of these.
+ */
+export function zonedLocalInstants(local: string, timeZone: string): string[] {
+  const match = LOCAL_INPUT.exec(local)
+  if (!match || !isValidTimeZone(timeZone)) return []
+  const [, y, mo, d, h, mi] = match
+  const asUtc = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi))
+  if (Number.isNaN(asUtc)) return []
+  return [
+    asUtc - offsetAt(asUtc - 86_400_000, timeZone),
+    asUtc - offsetAt(asUtc + 86_400_000, timeZone),
+  ]
+    .filter((value, index, all) => all.indexOf(value) === index)
+    .sort((a, b) => a - b)
+    .filter((epochMs) => wallClock(epochMs, timeZone) === local)
+    .map((epochMs) => new Date(epochMs).toISOString())
+}
+
+/**
  * A `datetime-local` value read in the zone, as an ISO instant (UTC). Returns null when the value is malformed,
  * the zone is unknown, or the wall-clock time does not exist in the zone (skipped by a DST change).
  * An ambiguous time (repeated by a DST change) resolves to its first occurrence.

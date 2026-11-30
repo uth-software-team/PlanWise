@@ -3,7 +3,8 @@ import { Lock, Trash2, Save, AlertCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { formatTimeRange, fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/utils'
+import { toZonedLocalInput } from '@/lib/zoned-time'
+import { formatRangeInZone, resolveFormInput, type FormInput } from '../calendarTime'
 import type { ProposedSession } from '../types'
 
 interface EditSessionModalProps {
@@ -11,6 +12,8 @@ interface EditSessionModalProps {
   batchVersion: number | null
   isBusy: boolean
   errorMessage: string | null
+  /** The account's IANA zone: the form reads and shows times in it, never in the browser zone. */
+  timeZone: string
   onClose: () => void
   onSave: (
     sessionId: number,
@@ -21,24 +24,45 @@ interface EditSessionModalProps {
   onDelete: (sessionId: number, batchVersion: number) => Promise<void>
 }
 
+function fieldProblem(input: FormInput, label: string): string | null {
+  if (input.kind === 'missing') {
+    return `${label}: giờ này không tồn tại ở múi giờ tài khoản do đổi giờ (DST). Hãy chọn giờ khác.`
+  }
+  if (input.kind === 'invalid') return `${label}: giờ nhập không hợp lệ.`
+  return null
+}
+
+function RepeatedNote({ input }: { input: FormInput }) {
+  if (input.kind !== 'repeated') return null
+  return (
+    <p className="mt-1 text-xs text-warning-soft-foreground">
+      Giờ này xuất hiện hai lần do đổi giờ; đang dùng lần đầu ({input.offsets[0]}).
+    </p>
+  )
+}
+
 export function EditSessionModal({
   session,
   batchVersion,
   isBusy,
   errorMessage,
+  timeZone,
   onClose,
   onSave,
   onDelete,
 }: EditSessionModalProps) {
   const [startLocal, setStartLocal] = useState(() =>
-    session ? toLocalDateTimeInput(session.startAt) : '',
+    session ? toZonedLocalInput(session.startAt, timeZone) : '',
   )
   const [endLocal, setEndLocal] = useState(() =>
-    session ? toLocalDateTimeInput(session.endAt) : '',
+    session ? toZonedLocalInput(session.endAt, timeZone) : '',
   )
   const [localError, setLocalError] = useState<string | null>(null)
 
   if (!session) return null
+
+  const startInput = resolveFormInput(startLocal, session.startAt, timeZone)
+  const endInput = resolveFormInput(endLocal, session.endAt, timeZone)
 
   const isProposed = session.status === 'PROPOSED'
 
@@ -47,14 +71,20 @@ export function EditSessionModal({
     if (!session || batchVersion === null) return
     setLocalError(null)
 
-    const startIso = fromLocalDateTimeInput(startLocal)
-    const endIso = fromLocalDateTimeInput(endLocal)
-    if (new Date(startIso) >= new Date(endIso)) {
+    // A field that still shows its original value keeps its original instant; a changed one must exist.
+    const start = resolveFormInput(startLocal, session.startAt, timeZone)
+    const end = resolveFormInput(endLocal, session.endAt, timeZone)
+    const problem = fieldProblem(start, 'Start Time') ?? fieldProblem(end, 'End Time')
+    if (problem || !('iso' in start) || !('iso' in end)) {
+      setLocalError(problem ?? 'Giờ nhập không hợp lệ.')
+      return
+    }
+    if (Date.parse(start.iso) >= Date.parse(end.iso)) {
       setLocalError('End time must be after start time.')
       return
     }
 
-    await onSave(session.sessionId, startIso, endIso, batchVersion)
+    await onSave(session.sessionId, start.iso, end.iso, batchVersion)
   }
 
   async function handleDelete() {
@@ -100,6 +130,7 @@ export function EditSessionModal({
                   onChange={(e) => setStartLocal(e.target.value)}
                   className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
                 />
+                <RepeatedNote input={startInput} />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -112,8 +143,10 @@ export function EditSessionModal({
                   onChange={(e) => setEndLocal(e.target.value)}
                   className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
                 />
+                <RepeatedNote input={endInput} />
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">Múi giờ tài khoản: {timeZone}</p>
 
             <div className="flex items-center justify-between gap-2 pt-2">
               <Button
@@ -143,8 +176,8 @@ export function EditSessionModal({
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-success" />
               <div>
                 Confirmed sessions are protected on your calendar (
-                {formatTimeRange(session.startAt, session.endAt)}). Generate a new proposal if you
-                want to replan remaining tasks.
+                {formatRangeInZone(session.startAt, session.endAt, timeZone)}). Generate a new
+                proposal if you want to replan remaining tasks.
               </div>
             </div>
             <div className="flex justify-end">
