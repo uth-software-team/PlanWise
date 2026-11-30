@@ -16,6 +16,7 @@ import { VerifyEmailPage } from '@/features/auth/components/VerifyEmailPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
 import { GroupsPage } from '@/features/groups/components/GroupsPage'
 import { SchedulePage } from '@/features/schedule/components/SchedulePage'
+import { TasksPage } from '@/features/tasks/components/TasksPage'
 import { NotFoundPage } from '@/routes/NotFoundPage'
 import { PlaceholderPage } from '@/routes/PlaceholderPage'
 import { ProtectedRoute } from '@/routes/ProtectedRoute'
@@ -27,6 +28,7 @@ const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
   '/groups': <GroupsPage />,
   '/schedule': <SchedulePage />,
   '/settings': <SettingsPage />,
+  '/tasks': <TasksPage />,
 }
 
 export const router = createBrowserRouter([
@@ -62,7 +64,7 @@ export const router = createBrowserRouter([
             path: item.path,
             element: FEATURE_PAGES[item.path] ?? (
               <PlaceholderPage
-                eyebrow="Không gian cá nhân"
+                eyebrow="Kh├┤ng gian c├í nh├ón"
                 title={item.label}
                 description={item.description}
               />

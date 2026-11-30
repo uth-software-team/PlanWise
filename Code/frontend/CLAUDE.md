@@ -76,6 +76,12 @@ Don't add other UI/state libraries without approval.
 - Same request rules as the pending inbox (`{token, epoch}`, newest GET wins, a PATCH is sent once). Confirmed PATCH → the item is replaced by the response (new version). 400/other 4xx → item unchanged (the select shows the stored status, so it snaps back). 403/404/409 (incl. `STALE_VERSION`)/5xx/network/unreadable 2xx → item locked, list reloaded by GET; locked until a successful reload.
 - Accepting in "Chờ phản hồi" and the page's "Tải lại" also reload "Đã nhận" (GET only).
 
+## Tasks (FE-TK-01)
+- `/tasks` → `features/tasks/components/TasksPage.tsx`: personal task list with server-side filters (`status`, `priority`, `deadlineFrom`, `deadlineTo`) and pagination.
+- DTO types derive from `components['schemas']` in `@/api/schema`; status/priority/overdue badges use semantic theme tokens (never raw palette classes).
+- Optimistic locking: `PUT /tasks/{id}` and `PATCH /tasks/{id}/status` send `version`; 409 `STALE_VERSION` surfaces a reload banner so the user fetches the latest version before retrying.
+- Modals (`TaskFormDialog`, `TaskDetailDialog`, `DeleteTaskDialog`) use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and write/read results are guarded against token/tab context changes.
+
 ## Availability & Fixed Events (FE-AV-01/02)
 - `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).
 - Multi-day availability rule creation commits already-created rules in `finally` even if a subsequent day fails, keeping the dialog open with only remaining days selected so retries never duplicate rules.
