@@ -25,6 +25,10 @@ public enum ErrorCode {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Authentication required"),
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Invalid email or password"),
     FORBIDDEN(HttpStatus.FORBIDDEN, "You do not have permission to perform this action"),
+    /** Right password, but the address was never confirmed (TV1 2026-11-30, not in the design doc). */
+    EMAIL_NOT_VERIFIED(HttpStatus.FORBIDDEN, "Please confirm your email address before signing in"),
+    /** Public auth endpoints over their per-IP or per-email limit (SA-01, TV1 2026-11-30, not in the design doc). */
+    TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "Too many requests. Please try again later"),
 
     // ---- User ----
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "Email already in use"),

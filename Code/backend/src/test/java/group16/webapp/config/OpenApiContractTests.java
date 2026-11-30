@@ -23,10 +23,14 @@ import java.util.TreeSet;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
-	/** The 44 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer and AU-04). */
+	/**
+	 * The 47 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary).
+	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
 			"POST /v1/auth/password/forgot", "POST /v1/auth/password/reset",
+			"POST /v1/auth/email/verify", "POST /v1/auth/email/verification/resend",
 			"GET /v1/users/me", "PUT /v1/users/me",
 			"GET /v1/tasks", "POST /v1/tasks", "GET /v1/tasks/{id}", "PUT /v1/tasks/{id}",
 			"DELETE /v1/tasks/{id}", "PATCH /v1/tasks/{id}/status",
@@ -41,11 +45,11 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"GET /v1/groups/{id}/availability",
 			"GET /v1/assignments", "POST /v1/assignments", "POST /v1/assignments/{id}/accept",
 			"POST /v1/assignments/{id}/decline", "POST /v1/assignments/{id}/revoke",
+			"PATCH /v1/assignments/{id}/task-status",
 			"POST /v1/schedules/generate", "GET /v1/schedules/proposals/{proposalId}",
 			"DELETE /v1/schedules/proposals/{proposalId}", "PUT /v1/schedules/sessions/{id}",
 			"DELETE /v1/schedules/sessions/{id}", "POST /v1/schedules/{proposalId}/confirm",
-			"POST /v1/ai/tasks/parse",
-			"GET /v1/dashboard/summary");
+			"POST /v1/ai/tasks/parse", "GET /v1/dashboard/summary");
 
 	private static final Set<String> HTTP_METHODS =
 			Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
@@ -62,7 +66,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(44);
+		assertThat(EXPECTED_OPERATIONS).hasSize(47);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 
@@ -79,15 +83,21 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 		assertThat(operation("/v1/auth/password/forgot", "post")).containsEntry("security", List.of());
 		assertThat(operation("/v1/auth/password/reset", "post")).containsEntry("security", List.of());
 		assertThat(responses("/v1/auth/password/forgot", "post")).containsKey("202").doesNotContainKey("200");
+		assertThat(operation("/v1/auth/email/verify", "post")).containsEntry("security", List.of());
+		assertThat(operation("/v1/auth/email/verification/resend", "post")).containsEntry("security", List.of());
+		assertThat(responses("/v1/auth/email/verification/resend", "post")).containsKey("202").doesNotContainKey("200");
+		Map<String, Object> verify = responses("/v1/auth/email/verify", "post");
+		assertThat(verify).containsKey("204").doesNotContainKey("200");
+		assertThat(asMap(verify.get("204"))).doesNotContainKey("content");
 		Map<String, Object> reset = responses("/v1/auth/password/reset", "post");
 		assertThat(reset).containsKey("204").doesNotContainKey("200");
 		assertThat(asMap(reset.get("204"))).doesNotContainKey("content");
 	}
 
 	@Test
-	void registerDocuments201AndLogoutDocuments204WithoutContent() {
+	void registerDocuments202AndLogoutDocuments204WithoutContent() {
 		Map<String, Object> register = responses("/v1/auth/register", "post");
-		assertThat(register).containsKey("201").doesNotContainKey("200");
+		assertThat(register).containsKey("202").doesNotContainKey("200").doesNotContainKey("201");
 
 		Map<String, Object> logout = responses("/v1/auth/logout", "post");
 		assertThat(logout).containsKey("204").doesNotContainKey("200");

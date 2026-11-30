@@ -1,6 +1,7 @@
 package group16.webapp.modules.group.api;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * Public contract of the group module for other modules (assignment, GR-04 group availability).
@@ -15,6 +16,17 @@ public interface GroupAccessApi {
      *                                                      FORBIDDEN if the user is not an ACTIVE member
      */
     void requireMember(Long groupId, Long userId);
+
+    /**
+     * Like {@link #requireMember}, but first takes a shared lock on the group (SELECT ... FOR SHARE) that membership
+     * mutations (remove, leave, transfer, add) must wait for, and reads the membership only after it. The result
+     * therefore stays true until the caller's transaction ends: use it right before a write that must not happen
+     * after the user left the group (AS-03). Must run inside the caller's transaction.
+     *
+     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND if the group does not exist,
+     *                                                      FORBIDDEN if the user is not an ACTIVE member
+     */
+    void requireMemberLocked(Long groupId, Long userId);
 
     /**
      * Requires {@code userId} to be an ACTIVE LEADER of {@code groupId}. Check it on every request; never infer the
@@ -34,4 +46,10 @@ public interface GroupAccessApi {
 
     /** User ids of the ACTIVE members, leaders included; empty for a missing group. */
     List<Long> memberIds(Long groupId);
+
+    /**
+     * Ids of the groups where {@code userId} is an ACTIVE member (BE-A1, D18): group work of any other group is
+     * ignored for this user. Not locked; use {@link #requireMemberLocked} before a write.
+     */
+    Set<Long> activeGroupIds(Long userId);
 }

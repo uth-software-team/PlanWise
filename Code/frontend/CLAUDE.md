@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02) + forgot/reset password (FE-AU-04) + email verification (FE-AU-05) + group BUSY/FREE grid (FE-GA).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T16, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T22, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status, T22 group BUSY/FREE grid); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -43,8 +43,10 @@ Don't add other UI/state libraries without approval.
 
 ## Routes & auth guard (FE-01)
 - Router: `src/app/router.tsx` (`createBrowserRouter`). Menu config: `src/app/nav.ts`. Layouts: `src/app/layouts/`. Guards and generic pages: `src/routes/`.
-- Public only: `/login`, `/register` (`features/auth`). `PublicOnlyRoute` is the only place that decides where a signed-in user goes: `resolveRedirect(?redirect=)` from `src/lib/safe-redirect.ts` (single leading `/`, same origin after URL normalisation, not `/login`/`/register`; else `/tasks`), with `replace`. Forms only call `setToken`; never navigate to `?redirect=` anywhere else (SA-13).
-- Register: POST /auth/register returns the user without a token (201), so the page logs in right after; if that fails, it goes to `/login` with the same query and state `{ registered, email }`. Password: ≥ 8 characters and ≤ 72 bytes UTF-8 (backend limits).
+- Public only: `/login`, `/register`, `/register/check-email`, `/verify-email`, `/forgot-password`, `/reset-password` (`features/auth`). `PublicOnlyRoute` is the only place that decides where a signed-in user goes: `resolveRedirect(?redirect=)` from `src/lib/safe-redirect.ts` (single leading `/`, same origin after URL normalisation, not one of the public-only pages; else `/tasks`), with `replace`. Forms only call `setToken`; never navigate to `?redirect=` anywhere else (SA-13).
+- Register (AU-05, TV1 2026-11-30): POST /auth/register answers 202 with one body for a new or a taken email and the account cannot sign in before confirming its email, so the page never logs in: it goes to `/register/check-email` (same query, state `{ email, justSent }`). Password: ≥ 8 characters and ≤ 72 bytes UTF-8 (backend limits).
+- Email verification: the emailed link is `/verify-email#token=` (fragment, never sent to a server). The page posts the token only when the user clicks "Xác nhận email" (link scanners must not confirm); 204 → `/login` with state `{ emailVerified: true }`; invalid/missing token (`isInvalidTokenLink`) → view linking to `/register/check-email`. `ResendVerification` (check-email page, and login after 403 `EMAIL_NOT_VERIFIED` for the typed address) has a 60 s cooldown like the backend and a neutral message; 429 `TOO_MANY_REQUESTS` has its own text.
+- Forgot/reset password (FE-AU-04, UC-05/BR-14): `/forgot-password` always shows the same neutral message after the 202 (never reveal whether an email exists). `/reset-password?token=` sends the token only in the POST body (never stored or logged) and keeps it in the URL so a reload works (TV1 2026-11-30); 204 → `/login` with state `{ passwordReset: true }` and no query. 400 `INVALID_INPUT` with a `token` field error (`isInvalidTokenLink`) or a missing token → "invalid link" view linking to `/forgot-password`. A signed-in user opening either page is sent on by `PublicOnlyRoute` like `/login` (TV1 2026-11-30). The backend emails the link (AU-05).
 - Protected (no token → `/login?redirect=<path>`): `/` → `/tasks` (default), `/overview`, `/tasks`, `/schedule`, `/groups`, `/ai`, `/notifications`, `/settings`.
 - `/overview` and `/notifications` are P1 placeholders: their routes exist but they are hidden from MVP navigation (`inNav: false` in `nav.ts`), and the header has no notification bell. Routes come from `APP_PAGES`; the sidebar uses `MAIN_NAV`/`SECONDARY_NAV` (only `inNav: true`). Never build routes from the nav lists.
 - `*` → 404 page.
@@ -62,11 +64,27 @@ Don't add other UI/state libraries without approval.
 - D16 UI: the LEADER sees "Chuyển quyền" / "Xóa" on other members; everyone sees "Rời nhóm". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
 - `GroupDialog` returns focus to the opener, or to `focusFallback` (the "Thành viên" heading) when the opener is gone. The `destructive` button variant's focus ring is below 3:1: add `focus-visible:ring-ring` when using it.
 
+## Pending inbox (FE-AS-02, inbox only)
+- `/groups/inbox` ("Việc được giao", link on the Nhóm page; Nhóm stays active via `findNavItem`) → `features/assignments/components/PendingAssignmentsPage.tsx`. The BUSY/FREE grid is NOT part of this task (FE-GA, separate branch).
+- `pendingInboxStore.ts`: `GET /assignments?status=PENDING` (no `groupId`; the backend returns only the caller's own assignments), `POST /assignments/{id}/accept|decline` with `assignment.id` (never `taskId`). Decline sends `{ reason }` trimmed; a blank reason sends nothing. Requests carry `{token, epoch}` (epoch changes on open, token change and close; stale results are dropped); GETs: newest wins, and an older GET never restores an item removed by a confirmed POST.
+- A POST is sent once and never repeated. An item is removed only after a confirmed success and is `busy` (both actions disabled) during its POST. 409/404/5xx/network failure/unreadable 2xx: the item is locked and the list is reloaded with a GET; it is actionable again only if a successful reload shows it still PENDING, it shows "no longer pending" if absent, and stays locked with a GET retry if the reload fails.
+- The page is remounted per token (`key`), so dialog and messages never carry over to another account. The decline dialog (`GroupDialog`) closes by itself when its item leaves the list and returns focus to the heading (`focusFallback`).
+
+## Accepted assignments (FE-3, AS-03 / D17)
+- Section "Đã nhận" under "Chờ phản hồi" on `/groups/inbox` → `components/AcceptedTasksSection.tsx` + `acceptedTasksStore.ts` (TV1 2026-11-30: on the inbox page, not `/tasks`; stacked sections, no tabs; a status choice saves at once).
+- `GET /assignments?status=ACCEPTED`; `PATCH /assignments/{id}/task-status` with `{ status, version: task.taskVersion }` and `assignment.id`. Only TODO/IN_PROGRESS/COMPLETED are offered (`ASSIGNEE_TASK_STATUSES`); an item without a valid `taskVersion` or whose task is CANCELLED shows the status as text, no select.
+- Same request rules as the pending inbox (`{token, epoch}`, newest GET wins, a PATCH is sent once). Confirmed PATCH → the item is replaced by the response (new version). 400/other 4xx → item unchanged (the select shows the stored status, so it snaps back). 403/404/409 (incl. `STALE_VERSION`)/5xx/network/unreadable 2xx → item locked, list reloaded by GET; locked until a successful reload.
+- Accepting in "Chờ phản hồi" and the page's "Tải lại" also reload "Đã nhận" (GET only).
+
 ## Availability & Fixed Events (FE-AV-01/02)
 - `/settings#availability` → `features/availability/components/AvailabilitySettingsPanel.tsx` (keyed by signed-in user ID so account switches get fresh state).
 - Multi-day availability rule creation commits already-created rules in `finally` even if a subsequent day fails, keeping the dialog open with only remaining days selected so retries never duplicate rules.
 - `ONCE` fixed events convert wall-clock inputs using the account's IANA `timezone` via `src/lib/zoned-time.ts` (fallback `Asia/Ho_Chi_Minh`) and display the active timezone next to the inputs.
 - Modals use `GroupDialog` (Radix Dialog focus trap, Esc, focus return), and `SESSION_AFFECTED` warnings use semantic `warning` tokens.
+
+## Group BUSY/FREE (FE-GA, flow 6)
+- `GroupAvailabilityPanel` on `/groups/:groupId`, shown to every member (backend `requireMember`). `GET /groups/{id}/availability?start&end` returns only `userId` + `startAt`/`endAt`; never show anything else about a member's calendar.
+- Week = [Monday 00:00, next Monday 00:00) in the account `timezone` (TV1 2026-11-30, Q-GA2: like `/ai` and fixed events, never the browser zone): `useCurrentUser().timezone` → `resolveTimeZone` (fallback `Asia/Ho_Chi_Minh`) → `openAvailability(groupId, now, zone)`. Days are civil dates `YYYY-MM-DD` (`availability.ts`); day starts come from `fromZonedLocalInput`, so a DST day keeps its real length; the zone is shown next to the week label. `groupAvailabilityStore.ts` follows B2 (`{token, groupId, epoch}`, newest GET wins); changing the week clears the grid at once; 403/404 clear it, other errors keep the last data.
 
 ## AI assistant (FE-AI)
 - `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
