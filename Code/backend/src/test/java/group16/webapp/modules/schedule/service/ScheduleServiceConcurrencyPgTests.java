@@ -101,6 +101,10 @@ class ScheduleServiceConcurrencyPgTests extends PostgresContainerTest {
         @Primary
         TaskApi taskApi() {
             return new TaskApi() {
+            @Override
+            public java.util.List<group16.webapp.modules.task.api.TaskSummary> personalTaskSummaries(Long userId) {
+                return java.util.List.of();
+            }
                 public List<SchedulableTask> schedulableTasks(Long userId, Collection<Long> acceptedGroupTaskIds) {
                     return List.copyOf(TASKS);
                 }

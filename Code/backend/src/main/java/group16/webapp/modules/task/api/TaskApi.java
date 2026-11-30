@@ -37,4 +37,7 @@ public interface TaskApi {
      *                                                      STALE_VERSION if {@code expectedVersion} is not current
      */
     TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion);
+
+    /** Summaries of the user's non-deleted personal tasks ({@code groupId == null}) for dashboard aggregation (BR-15). */
+    List<TaskSummary> personalTaskSummaries(Long userId);
 }

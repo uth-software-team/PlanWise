@@ -63,6 +63,10 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
         @Primary
         TaskApi testTaskApi() {
             return new TaskApi() {
+            @Override
+            public java.util.List<group16.webapp.modules.task.api.TaskSummary> personalTaskSummaries(Long userId) {
+                return java.util.List.of();
+            }
                 @Override
                 public List<group16.webapp.modules.task.api.SchedulableTask> schedulableTasks(Long userId, Collection<Long> ids) {
                     return List.of();
