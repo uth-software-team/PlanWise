@@ -21,6 +21,8 @@
 //     T21 accepted assignments (FE-3, AS-03): GET ?status=ACCEPTED, PATCH task-status by assignment id with
 //         taskVersion, busy item never sent twice, new version after success, 409/403/404/5xx reload by GET only,
 //         400 keeps the item, only TODO/IN_PROGRESS/COMPLETED, account switch / section exit drop late results.
+//     T22 group BUSY/FREE grid (flow 6): weeks/days in the account zone (browser in UTC, DST), exact GET window,
+//         stale weeks/tokens, 403/400.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -89,6 +91,10 @@ async function load(server) {
   )
   const inbox = await server.ssrLoadModule('/src/features/assignments/pendingInboxStore.ts')
   const accepted = await server.ssrLoadModule('/src/features/assignments/acceptedTasksStore.ts')
+  const availability = await server.ssrLoadModule('/src/features/groups/availability.ts')
+  const availabilityStore = await server.ssrLoadModule(
+    '/src/features/groups/groupAvailabilityStore.ts',
+  )
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
@@ -107,6 +113,8 @@ async function load(server) {
     assignmentsApi,
     inbox,
     accepted,
+    availability,
+    availabilityStore,
     authApi,
     authErrors,
     verifyLink,
@@ -2784,6 +2792,325 @@ async function unitChecks() {
           expectEqual(patchCount(), 1, 'PATCHes')
         } finally {
           m2.accepted.closeAccepted()
+        }
+      },
+    )
+
+    // ---------- T22: group BUSY/FREE grid (flow 6) ----------
+
+    const availabilityBody = (members) => json(200, { success: true, data: { members } })
+    const isAvailabilityGet = (req) =>
+      req.method === 'GET' && req.url.startsWith('/api/v1/groups/7/availability?')
+    const windowOf = (req) => {
+      const params = new URL(req.url, 'http://x').searchParams
+      return { start: params.get('start'), end: params.get('end') }
+    }
+    const busyOf = (snapshot) =>
+      JSON.stringify(snapshot.members.map((m) => `${m.userId}:${(m.busy ?? []).length}`))
+
+    await check(
+      'T22a',
+      'availability: week, labels and day segments in the account zone, whatever the browser zone',
+      async () => {
+        const previousTz = process.env.TZ
+        // The browser is in UTC; the account zone (Asia/Ho_Chi_Minh, +07) must decide days and times.
+        process.env.TZ = 'UTC'
+        try {
+          reset()
+          const { availability } = await load(server)
+          const zone = 'Asia/Ho_Chi_Minh'
+          // Sunday 06/12 15:30 in +07 (08:30Z).
+          const sunday = Date.parse('2026-12-06T08:30:00Z')
+          const monday = availability.startOfWeek(sunday, zone)
+          expectEqual(monday, '2026-11-30', 'Sunday → Monday of the week')
+          // Monday 30/11 00:30 in +07 is still Sunday 29/11 in UTC: the account zone wins.
+          expectEqual(
+            availability.startOfWeek(Date.parse('2026-11-29T17:30:00Z'), zone),
+            '2026-11-30',
+            'Monday 00:30 +07 (browser still on Sunday)',
+          )
+          expectEqual(availability.weekLabel(monday), '30/11 – 06/12/2026', 'week label')
+          expectEqual(availability.dayLabel(monday), 'T2 30/11', 'day label')
+          expectEqual(availability.dayName('2026-12-06'), 'Chủ nhật 06/12/2026', 'day name')
+          const win = availability.weekWindow(monday, zone)
+          expectEqual(win.start, '2026-11-29T17:00:00.000Z', 'window start = Monday 00:00 +07')
+          expectEqual(win.end, '2026-12-06T17:00:00.000Z', 'window end = next Monday 00:00 +07')
+          expectEqual(availability.resolveTimeZone('Not/AZone'), zone, 'invalid zone → default')
+
+          const d1 = availability.dayStartMs('2026-12-01', zone)
+          const d2 = availability.dayStartMs('2026-12-02', zone)
+          const d3 = availability.dayStartMs('2026-12-03', zone)
+          const busy = [
+            // 01/12 22:00 → 02/12 01:30 (+07)
+            { startAt: '2026-12-01T15:00:00Z', endAt: '2026-12-01T18:30:00Z' },
+            { startAt: 'not a date', endAt: '2026-12-01T02:00:00Z' },
+            { startAt: '2026-12-01T02:00:00Z', endAt: '2026-12-01T02:00:00Z' },
+            // 01/12 06:00 → 12:00 (+07)
+            { startAt: '2026-11-30T23:00:00Z', endAt: '2026-12-01T05:00:00Z' },
+          ]
+          const day1 = availability.daySegments(busy, d1, d2)
+          expectEqual(day1.length, 2, 'day 1 segments (invalid and empty skipped)')
+          expectEqual(day1[0].left, 25, 'sorted: 06:00 starts at 25%')
+          expectEqual(day1[0].width, 25, '06:00–12:00 width')
+          expectEqual(
+            availability.describeDay(day1, d2, zone),
+            'Bận 06:00–12:00, 22:00–24:00',
+            'day 1 text in +07',
+          )
+          const day2 = availability.daySegments(busy, d2, d3)
+          expectEqual(availability.describeDay(day2, d3, zone), 'Bận 00:00–01:30', 'day 2 text')
+          expectEqual(
+            availability.describeDay(availability.daySegments([], d2, d3), d3, zone),
+            'Rảnh',
+            'free day',
+          )
+          expectEqual(availability.daySegments(undefined, d2, d3).length, 0, 'no busy list')
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    await check(
+      'T22b',
+      'availability: a DST week of the account zone keeps its real length (Europe/Berlin)',
+      async () => {
+        reset()
+        const { availability } = await load(server)
+        const zone = 'Europe/Berlin'
+        // Sunday 25/10/2026 12:00 in Berlin: DST ends that night (25 h day).
+        const monday = availability.startOfWeek(Date.parse('2026-10-25T11:00:00Z'), zone)
+        expectEqual(monday, '2026-10-19', 'Monday of the DST week')
+        const win = availability.weekWindow(monday, zone)
+        expectEqual(
+          (Date.parse(win.end) - Date.parse(win.start)) / 3_600_000,
+          169,
+          'hours in the week (25 h Sunday)',
+        )
+        const bounds = availability.weekBoundaries(monday, zone)
+        expectEqual((bounds[7] - bounds[6]) / 3_600_000, 25, 'Sunday length')
+        expectEqual(availability.timeOf(bounds[7], zone), '00:00', 'next Monday starts at 00:00')
+        expectEqual(availability.timeOf(bounds[6], zone), '00:00', 'Sunday starts at 00:00')
+      },
+    )
+
+    await check(
+      'T22c',
+      'availability: opening sends one exact GET for the week and shows only ids and intervals',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore, availability } = await load(server)
+        useFakeFetch((req) =>
+          isAvailabilityGet(req)
+            ? availabilityBody([
+                {
+                  userId: 1,
+                  busy: [{ startAt: '2026-12-01T08:00:00Z', endAt: '2026-12-01T09:00:00Z' }],
+                },
+                { userId: 2, busy: [] },
+              ])
+            : json(500, { success: false }),
+        )
+        try {
+          const now = new Date(2026, 11, 3, 10)
+          availabilityStore.openAvailability(7, now)
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().status,
+            'loading',
+            'status at open',
+          )
+          await settle()
+          expectEqual(calls.length, 1, 'GET count')
+          expectEqual(calls[0].auth, 'Bearer fake-a', 'Authorization')
+          const expected = availability.weekWindow(availability.startOfWeek(now))
+          const sent = windowOf(calls[0])
+          expectEqual(sent.start, expected.start, 'start')
+          expectEqual(sent.end, expected.end, 'end')
+          const snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.status, 'ready', 'status')
+          expectEqual(busyOf(snap), JSON.stringify(['1:1', '2:0']), 'members')
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22d',
+      'availability: changing the week clears the grid at once; a late GET of the old week is dropped',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore, availability } = await load(server)
+        const second = deferred()
+        let count = 0
+        useFakeFetch(() => {
+          count += 1
+          if (count === 1) return availabilityBody([{ userId: 1, busy: [] }])
+          if (count === 2) return second.promise
+          return availabilityBody([{ userId: 2, busy: [] }])
+        })
+        try {
+          const now = new Date(2026, 11, 3, 10)
+          availabilityStore.openAvailability(7, now)
+          await settle()
+          expectEqual(
+            busyOf(availabilityStore.getAvailabilitySnapshot()),
+            JSON.stringify(['1:0']),
+            'week 1',
+          )
+          availabilityStore.moveWeek(1)
+          const moved = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(moved.status, 'loading', 'status after move')
+          expectEqual(moved.members.length, 0, 'grid cleared at once')
+          const week = (n) => availability.addDays(availability.startOfWeek(now), 7 * n)
+          expectEqual(moved.weekStart, week(1), 'week moved')
+          availabilityStore.moveWeek(1)
+          await settle()
+          expectEqual(
+            windowOf(calls[1]).start,
+            availability.weekWindow(week(1)).start,
+            'second GET start',
+          )
+          expectEqual(
+            windowOf(calls[2]).start,
+            availability.weekWindow(week(2)).start,
+            'third GET start',
+          )
+          second.release(availabilityBody([{ userId: 9, busy: [] }]))
+          await settle()
+          const snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(busyOf(snap), JSON.stringify(['2:0']), 'rows of the newest week')
+          expectEqual(snap.weekStart, week(2), 'week kept')
+          availabilityStore.showWeekOf(now)
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().weekStart,
+            availability.startOfWeek(now),
+            '"Tuần này"',
+          )
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22e',
+      'availability: a token change or closing the panel drops results of the old context',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore, auth } = await load(server)
+        const getA = deferred()
+        useFakeFetch((req) =>
+          req.auth === 'Bearer fake-a' ? getA.promise : availabilityBody([{ userId: 8, busy: [] }]),
+        )
+        try {
+          availabilityStore.openAvailability(7, new Date(2026, 11, 3))
+          auth.setToken('fake-b')
+          expectEqual(availabilityStore.getAvailabilitySnapshot().members.length, 0, 'cleared')
+          await settle()
+          getA.release(availabilityBody([{ userId: 1, busy: [] }]))
+          await settle()
+          expectEqual(
+            busyOf(availabilityStore.getAvailabilitySnapshot()),
+            JSON.stringify(['8:0']),
+            'rows of B',
+          )
+
+          const late = deferred()
+          useFakeFetch(() => late.promise)
+          availabilityStore.reloadAvailability()
+          availabilityStore.closeAvailability()
+          late.release(availabilityBody([{ userId: 9, busy: [] }]))
+          await settle()
+          const closed = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(closed.status, 'idle', 'closed status')
+          expectEqual(closed.members.length, 0, 'closed members')
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22f',
+      'availability: 403 clears the grid; 400 INVALID_TIME_RANGE and other errors are reported',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore } = await load(server)
+        let answer = () => availabilityBody([{ userId: 1, busy: [] }])
+        useFakeFetch(() => answer())
+        try {
+          availabilityStore.openAvailability(7, new Date(2026, 11, 3))
+          await settle()
+          answer = () => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+          availabilityStore.reloadAvailability()
+          await settle()
+          let snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.errorCode, 'OTHER', '500 code')
+          expectEqual(snap.members.length, 1, '500 keeps the last data')
+          answer = () =>
+            json(400, { success: false, code: 'INVALID_TIME_RANGE', message: 'x', data: null })
+          availabilityStore.reloadAvailability()
+          await settle()
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().errorCode,
+            'INVALID_TIME_RANGE',
+            '400',
+          )
+          answer = () => json(200, { success: true, data: { members: [{ userId: 1, busy: [] }] } })
+          availabilityStore.reloadAvailability()
+          await settle()
+          answer = forbidden
+          availabilityStore.reloadAvailability()
+          await settle()
+          snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.status, 'error', '403 status')
+          expectEqual(snap.errorCode, 'FORBIDDEN', '403 code')
+          expectEqual(snap.members.length, 0, '403 clears the grid')
+          answer = () => json(200, { success: true, data: { unexpected: true } })
+          availabilityStore.reloadAvailability()
+          await settle()
+          expectEqual(availabilityStore.getAvailabilitySnapshot().status, 'error', 'unreadable 200')
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22g',
+      'availability: the GET window follows the account zone passed on open, not the browser zone',
+      async () => {
+        const previousTz = process.env.TZ
+        process.env.TZ = 'UTC'
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore } = await load(server)
+        useFakeFetch((req) =>
+          isAvailabilityGet(req) ? availabilityBody([]) : json(500, { success: false }),
+        )
+        try {
+          // Thursday 03/12/2026 10:00Z; account in Asia/Tokyo (+09): week of Monday 30/11 00:00 +09.
+          availabilityStore.openAvailability(7, new Date('2026-12-03T10:00:00Z'), 'Asia/Tokyo')
+          await settle()
+          const sent = windowOf(calls[0])
+          expectEqual(sent.start, '2026-11-29T15:00:00.000Z', 'start = Monday 00:00 +09')
+          expectEqual(sent.end, '2026-12-06T15:00:00.000Z', 'end = next Monday 00:00 +09')
+          const snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.timeZone, 'Asia/Tokyo', 'zone kept in the state')
+          expectEqual(snap.weekStart, '2026-11-30', 'week start')
+          availabilityStore.closeAvailability()
+          availabilityStore.openAvailability(7, new Date('2026-12-03T10:00:00Z'), 'Not/AZone')
+          await settle()
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().timeZone,
+            'Asia/Ho_Chi_Minh',
+            'invalid zone → default',
+          )
+        } finally {
+          availabilityStore.closeAvailability()
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
         }
       },
     )
