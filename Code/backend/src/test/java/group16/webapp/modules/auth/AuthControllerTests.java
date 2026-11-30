@@ -84,7 +84,7 @@ class AuthControllerTests extends MailIntegrationTest {
 		assertThat(verificationTokens.findAll()).singleElement().satisfies(t -> {
 			assertThat(t.getUserId()).isEqualTo(user.getId());
 			assertThat(t.getTokenHash()).hasSize(64).isNotEqualTo(token);
-			assertThat(Duration.between(t.getCreatedAt(), t.getExpiresAt())).isEqualTo(Duration.ofHours(24));
+			assertThat(Duration.between(t.getCreatedAt(), t.getExpiresAt())).isEqualTo(Duration.ofMinutes(5));
 		});
 	}
 

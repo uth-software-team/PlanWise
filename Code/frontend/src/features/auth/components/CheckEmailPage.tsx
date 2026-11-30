@@ -51,7 +51,7 @@ export function CheckEmailPage() {
         </p>
       )}
       <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Liên kết có hiệu lực trong 24 giờ và chỉ dùng được một lần.</li>
+        <li>Liên kết có hiệu lực trong 5 phút và chỉ dùng được một lần.</li>
         <li>Không thấy email? Hãy xem thư mục Spam hoặc Quảng cáo.</li>
       </ul>
 
