@@ -85,6 +85,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseDashboardSummaryResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/DashboardSummaryResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseFixedEventResponse" : {
         "properties" : {
           "code" : {
@@ -453,6 +474,21 @@
         },
         "type" : "object"
       },
+      "AssignmentTaskStatusRequest" : {
+        "properties" : {
+          "status" : {
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED" ],
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "status", "version" ],
+        "type" : "object"
+      },
       "AssignmentTaskSummary" : {
         "properties" : {
           "deadline" : {
@@ -470,6 +506,10 @@
           "taskStatus" : {
             "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
             "type" : "string"
+          },
+          "taskVersion" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "title" : {
             "type" : "string"
@@ -648,6 +688,31 @@
           }
         },
         "required" : [ "version" ],
+        "type" : "object"
+      },
+      "DashboardSummaryResponse" : {
+        "properties" : {
+          "completed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dueSoon" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "inProgress" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "overdue" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "DeclineRequest" : {
@@ -1164,6 +1229,18 @@
         "required" : [ "email", "fullName", "password" ],
         "type" : "object"
       },
+      "ResendVerificationRequest" : {
+        "properties" : {
+          "email" : {
+            "format" : "email",
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "email" ],
+        "type" : "object"
+      },
       "ResetPasswordRequest" : {
         "properties" : {
           "newPassword" : {
@@ -1441,6 +1518,17 @@
           }
         },
         "type" : "object"
+      },
+      "VerifyEmailRequest" : {
+        "properties" : {
+          "token" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "token" ],
+        "type" : "object"
       }
     },
     "securitySchemes" : {
@@ -1638,6 +1726,94 @@
         "tags" : [ "assignment-controller" ]
       }
     },
+    "/v1/assignments/{id}/task-status" : {
+      "patch" : {
+        "operationId" : "changeTaskStatus",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignmentTaskStatusRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssignmentResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assignment-controller" ]
+      }
+    },
+    "/v1/auth/email/verification/resend" : {
+      "post" : {
+        "operationId" : "resendVerification",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResendVerificationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "security" : [ ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/v1/auth/email/verify" : {
+      "post" : {
+        "operationId" : "verifyEmail",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "security" : [ ],
+        "tags" : [ "auth-controller" ]
+      }
+    },
     "/v1/auth/login" : {
       "post" : {
         "operationId" : "login",
@@ -1743,15 +1919,15 @@
           "required" : true
         },
         "responses" : {
-          "201" : {
+          "202" : {
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseUserResponse"
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
                 }
               }
             },
-            "description" : "Created"
+            "description" : "Accepted"
           }
         },
         "security" : [ ],
@@ -1890,6 +2066,24 @@
           }
         },
         "tags" : [ "calendar-controller" ]
+      }
+    },
+    "/v1/dashboard/summary" : {
+      "get" : {
+        "operationId" : "getSummary",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDashboardSummaryResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dashboard-controller" ]
       }
     },
     "/v1/fixed-events" : {

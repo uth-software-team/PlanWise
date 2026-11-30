@@ -20,6 +20,7 @@ import {
   type WriteResult,
 } from '../groupDetailStore'
 import { AddMemberForm } from './AddMemberForm'
+import { GroupAvailabilityPanel } from './GroupAvailabilityPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupInfoCard } from './GroupInfoCard'
 import { LeaveGroupDialog } from './LeaveGroupDialog'
@@ -275,6 +276,11 @@ function GroupDetailView() {
           )}
         </div>
       </div>
+
+      {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
+      {group.id !== undefined && (
+        <GroupAvailabilityPanel groupId={group.id} members={members} myUserId={myId} />
+      )}
 
       {action && (
         <ConfirmDialog

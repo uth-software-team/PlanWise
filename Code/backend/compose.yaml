@@ -1,4 +1,8 @@
-# Local development PostgreSQL for PlanWise (dev only, not for production).
+# Local development PostgreSQL and Mailpit for PlanWise (dev only, not for production).
+#
+# Mailpit is a local SMTP server with a web inbox (TV1 2026-11-30): the backend's default MAIL_* settings send
+# verification and password reset emails there. Nothing leaves the machine.
+#   docker compose up -d mailpit                 # SMTP on 127.0.0.1:1025, inbox at http://localhost:8025
 #
 #   cd Code/backend && docker compose up -d      # start (waits for nothing; see healthcheck)
 #   docker compose ps                            # STATUS should become "healthy"
@@ -33,6 +37,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    container_name: planwise-mailpit
+    restart: unless-stopped
+    ports:
+      # Bound to localhost only, like PostgreSQL.
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres_data:

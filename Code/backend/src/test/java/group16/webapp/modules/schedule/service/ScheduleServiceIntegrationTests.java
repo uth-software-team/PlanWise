@@ -112,6 +112,10 @@ class ScheduleServiceIntegrationTests {
         @Primary
         TaskApi taskApi() {
             return new TaskApi() {
+            @Override
+            public java.util.List<group16.webapp.modules.task.api.TaskSummary> personalTaskSummaries(Long userId) {
+                return java.util.List.of();
+            }
                 public List<SchedulableTask> schedulableTasks(Long userId, Collection<Long> acceptedGroupTaskIds) {
                     return List.copyOf(TASKS);
                 }
@@ -122,11 +126,14 @@ class ScheduleServiceIntegrationTests {
                     return TASKS.stream()
                             .filter(t -> taskIds.contains(t.taskId()))
                             .map(t -> new TaskSummary(t.taskId(), null, "Task " + t.taskId(), t.deadline(),
-                                    t.priority(), TaskStatus.TODO))
+                                    t.priority(), TaskStatus.TODO, 0))
                             .toList();
                 }
                 public Optional<Long> findActiveGroupTaskGroupId(Long taskId) { return Optional.empty(); }
                 public List<Long> groupTaskIds(Long groupId) { return List.of(); }
+                public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
+                    throw new UnsupportedOperationException();
+                }
             };
         }
     }

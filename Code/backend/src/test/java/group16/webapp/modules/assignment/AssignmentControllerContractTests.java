@@ -2,6 +2,7 @@ package group16.webapp.modules.assignment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -97,7 +98,13 @@ class AssignmentControllerContractTests extends AuthenticatedMvcTest {
 						.value("#/components/schemas/ApiResponseAssignmentResponse"))
 				.andExpect(jsonPath(
 						"$.paths['/v1/assignments/{id}/revoke'].post.responses['200'].content['*/*'].schema['$ref']")
-						.value("#/components/schemas/ApiResponseAssignmentResponse"));
+						.value("#/components/schemas/ApiResponseAssignmentResponse"))
+				.andExpect(jsonPath(
+						"$.paths['/v1/assignments/{id}/task-status'].patch.responses['200'].content['*/*'].schema['$ref']")
+						.value("#/components/schemas/ApiResponseAssignmentResponse"))
+				.andExpect(jsonPath("$.paths['/v1/assignments/{id}/task-status'].patch.requestBody.content"
+						+ "['application/json'].schema['$ref']")
+						.value("#/components/schemas/AssignmentTaskStatusRequest"));
 	}
 
 	@Test
@@ -120,7 +127,14 @@ class AssignmentControllerContractTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.components.schemas.AssignmentCreateRequest.properties.exactlyOneTaskSource")
 						.doesNotExist())
 				.andExpect(jsonPath("$.components.schemas.AssignmentTaskSummary.properties.*")
-						.value(hasSize(5)))
+						.value(hasSize(6)))
+				.andExpect(jsonPath("$.components.schemas.AssignmentTaskSummary.properties.taskVersion.type")
+						.value("integer"))
+				// AS-03 (D17): the assignee may not send CANCELLED.
+				.andExpect(jsonPath("$.components.schemas.AssignmentTaskStatusRequest.properties.status.enum")
+						.value(contains("TODO", "IN_PROGRESS", "COMPLETED")))
+				.andExpect(jsonPath("$.components.schemas.AssignmentTaskStatusRequest.required")
+						.value(containsInAnyOrder("status", "version")))
 				.andExpect(jsonPath("$.components.schemas.AssignmentResponse.properties.status").doesNotExist());
 	}
 

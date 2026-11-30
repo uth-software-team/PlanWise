@@ -11,10 +11,18 @@
 //         parse/create requests, newest-request guard bound to the token.
 //     T17 LEADER assignment list / create / revoke: exact requests, stale results, 403 / 404 / 409, and an
 //         unconfirmed create (network failure, 5xx, unreadable or invalid 2xx) never resent by a refresh (FE-AS-01).
+//     T18 forgot / reset password (FE-AU-04): exact requests without a token, invalid-link detection, field errors.
 //     T19 pending assignment inbox (FE-AS-02): GET ?status=PENDING, accept/decline by assignment id, blank reason,
 //         409 recovery by GET only (never a second POST), account switch / route exit with GET or POST in flight,
 //         an older GET never brings back a removed item,
 //         decline 409 / 404 / 5xx / network / unreadable 2xx lock the item (no second POST). Store assertions only; UI behaviour is a manual check.
+//     T20 email verification (AU-05): register 202 → void, verify / resend requests, 403 EMAIL_NOT_VERIFIED and 429
+//         messages, token read from the URL fragment, new public-only pages refused as redirect targets.
+//     T21 accepted assignments (FE-3, AS-03): GET ?status=ACCEPTED, PATCH task-status by assignment id with
+//         taskVersion, busy item never sent twice, new version after success, 409/403/404/5xx reload by GET only,
+//         400 keeps the item, only TODO/IN_PROGRESS/COMPLETED, account switch / section exit drop late results.
+//     T22 group BUSY/FREE grid (flow 6): weeks/days in the account zone (browser in UTC, DST), exact GET window,
+//         stale weeks/tokens, 403/400.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -82,6 +90,14 @@ async function load(server) {
     '/src/features/assignments/api/assignmentsApi.ts',
   )
   const inbox = await server.ssrLoadModule('/src/features/assignments/pendingInboxStore.ts')
+  const accepted = await server.ssrLoadModule('/src/features/assignments/acceptedTasksStore.ts')
+  const availability = await server.ssrLoadModule('/src/features/groups/availability.ts')
+  const availabilityStore = await server.ssrLoadModule(
+    '/src/features/groups/groupAvailabilityStore.ts',
+  )
+  const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
+  const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
+  const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
   return {
     api,
     auth,
@@ -96,6 +112,12 @@ async function load(server) {
     assignments,
     assignmentsApi,
     inbox,
+    accepted,
+    availability,
+    availabilityStore,
+    authApi,
+    authErrors,
+    verifyLink,
   }
 }
 
@@ -429,6 +451,10 @@ async function unitChecks() {
           ['javascript:alert(1)', '/tasks'],
           ['/login', '/tasks'],
           ['/register?redirect=/x', '/tasks'],
+          ['/forgot-password', '/tasks'],
+          ['/reset-password?token=abc', '/tasks'],
+          ['/register/check-email', '/tasks'],
+          ['/verify-email#token=abc', '/tasks'],
         ]
         for (const [input, expected] of cases) {
           expectEqual(
@@ -2211,6 +2237,880 @@ async function unitChecks() {
           } finally {
             m.inbox.closeInbox()
           }
+        }
+      },
+    )
+
+    await check(
+      'T18a',
+      'forgotPassword: POST /auth/password/forgot {email}, no token, 202 → void',
+      async () => {
+        reset()
+        const { authApi } = await load(server)
+        useFakeFetch(() =>
+          json(202, { success: true, message: 'If the email exists…', data: null }),
+        )
+        const result = await authApi.forgotPassword({ email: 'a@x.test' })
+        expectEqual(calls.length, 1, 'requests')
+        expectEqual(calls[0].url, '/api/v1/auth/password/forgot', 'URL')
+        expectEqual(calls[0].method, 'POST', 'method')
+        expectEqual(calls[0].auth, null, 'Authorization')
+        expectEqual(calls[0].body, JSON.stringify({ email: 'a@x.test' }), 'body')
+        expectEqual(result ?? null, null, 'result')
+      },
+    )
+
+    await check(
+      'T18b',
+      'resetPassword: POST /auth/password/reset {token, newPassword}, 204',
+      async () => {
+        reset()
+        const { authApi } = await load(server)
+        useFakeFetch(() => noContent())
+        await authApi.resetPassword({ token: 'reset-abc', newPassword: 'newpass123' })
+        expectEqual(calls.length, 1, 'requests')
+        expectEqual(calls[0].url, '/api/v1/auth/password/reset', 'URL')
+        expectEqual(calls[0].method, 'POST', 'method')
+        expectEqual(calls[0].auth, null, 'Authorization')
+        expectEqual(
+          calls[0].body,
+          JSON.stringify({ token: 'reset-abc', newPassword: 'newpass123' }),
+          'body',
+        )
+      },
+    )
+
+    await check(
+      'T18c',
+      'reset 400 INVALID_INPUT {token} is an invalid link; other 400s are not',
+      async () => {
+        reset()
+        const { authApi, authErrors } = await load(server)
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Invalid or expired reset token',
+            data: { token: 'Invalid or expired reset token' },
+          }),
+        )
+        const invalid = await caught(
+          authApi.resetPassword({ token: 't', newPassword: 'newpass123' }),
+        )
+        expectEqual(authErrors.isInvalidTokenLink(invalid), true, 'token error')
+
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Validation failed',
+            data: { newPassword: 'size must be between 8 and 72' },
+          }),
+        )
+        const weak = await caught(authApi.resetPassword({ token: 't', newPassword: 'x' }))
+        expectEqual(authErrors.isInvalidTokenLink(weak), false, 'password error')
+        expectEqual(
+          authErrors.fieldErrorsOf(weak).newPassword,
+          'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+          'translated newPassword error',
+        )
+
+        useFakeFetch(() => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' }))
+        const server500 = await caught(
+          authApi.resetPassword({ token: 't', newPassword: 'newpass123' }),
+        )
+        expectEqual(authErrors.isInvalidTokenLink(server500), false, '500')
+        expectEqual(
+          authErrors.isInvalidTokenLink(new TypeError('Failed to fetch')),
+          false,
+          'network',
+        )
+      },
+    )
+
+    await check('T20a', 'register: POST /auth/register, no token, 202 → void', async () => {
+      reset()
+      const { authApi } = await load(server)
+      useFakeFetch(() =>
+        json(202, { success: true, message: 'If the email can be used…', data: null }),
+      )
+      const body = {
+        email: 'a@x.test',
+        password: 'secret123',
+        fullName: 'A',
+        timezone: 'Asia/Ho_Chi_Minh',
+      }
+      const result = await authApi.register(body)
+      expectEqual(calls.length, 1, 'requests')
+      expectEqual(calls[0].url, '/api/v1/auth/register', 'URL')
+      expectEqual(calls[0].method, 'POST', 'method')
+      expectEqual(calls[0].auth, null, 'Authorization')
+      expectEqual(calls[0].body, JSON.stringify(body), 'body')
+      expectEqual(result ?? null, null, 'result')
+    })
+
+    await check(
+      'T20b',
+      'verifyEmail and resendVerification send exact requests without a token',
+      async () => {
+        reset()
+        const { authApi } = await load(server)
+        useFakeFetch(() => noContent())
+        await authApi.verifyEmail({ token: 'verify-abc' })
+        expectEqual(calls[0].url, '/api/v1/auth/email/verify', 'verify URL')
+        expectEqual(calls[0].method, 'POST', 'verify method')
+        expectEqual(calls[0].auth, null, 'verify Authorization')
+        expectEqual(calls[0].body, JSON.stringify({ token: 'verify-abc' }), 'verify body')
+
+        useFakeFetch(() => json(202, { success: true, message: 'If…', data: null }))
+        const result = await authApi.resendVerification({ email: 'a@x.test' })
+        expectEqual(calls[0].url, '/api/v1/auth/email/verification/resend', 'resend URL')
+        expectEqual(calls[0].method, 'POST', 'resend method')
+        expectEqual(calls[0].auth, null, 'resend Authorization')
+        expectEqual(calls[0].body, JSON.stringify({ email: 'a@x.test' }), 'resend body')
+        expectEqual(result ?? null, null, 'resend result')
+      },
+    )
+
+    await check(
+      'T20c',
+      'verify 400 {token} is an invalid link; 403 / 429 get their own messages',
+      async () => {
+        reset()
+        const { authApi, authErrors } = await load(server)
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Verification link is invalid or expired. Please request a new one',
+            data: { token: 'invalid or expired' },
+          }),
+        )
+        const invalid = await caught(authApi.verifyEmail({ token: 't' }))
+        expectEqual(authErrors.isInvalidTokenLink(invalid), true, 'token error')
+        expectEqual(authErrors.isEmailNotVerified(invalid), false, '400 is not unverified')
+
+        useFakeFetch(() =>
+          json(403, {
+            success: false,
+            code: 'EMAIL_NOT_VERIFIED',
+            message: 'Please confirm…',
+            data: null,
+          }),
+        )
+        const unverified = await caught(authApi.login({ email: 'a@x.test', password: 'secret123' }))
+        expectEqual(authErrors.isEmailNotVerified(unverified), true, '403 EMAIL_NOT_VERIFIED')
+        expectEqual(
+          authErrors.formErrorOf(unverified),
+          'Email của bạn chưa được xác nhận. Hãy mở liên kết trong email xác nhận, hoặc gửi lại email.',
+          '403 message',
+        )
+
+        useFakeFetch(() =>
+          json(403, { success: false, code: 'FORBIDDEN', message: 'x', data: null }),
+        )
+        const forbidden = await caught(authApi.login({ email: 'a@x.test', password: 'secret123' }))
+        expectEqual(authErrors.isEmailNotVerified(forbidden), false, 'other 403')
+
+        useFakeFetch(() =>
+          json(429, { success: false, code: 'TOO_MANY_REQUESTS', message: 'Too many', data: null }),
+        )
+        const limited = await caught(authApi.resendVerification({ email: 'a@x.test' }))
+        expectEqual(
+          authErrors.formErrorOf(limited),
+          'Bạn đã thử quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.',
+          '429 message',
+        )
+        expectEqual(
+          authErrors.isEmailNotVerified(new TypeError('Failed to fetch')),
+          false,
+          'network',
+        )
+      },
+    )
+
+    await check('T20d', 'tokenFromHash reads only #token= from the fragment', async () => {
+      reset()
+      const { verifyLink } = await load(server)
+      const cases = [
+        ['#token=abc_DEF-123', 'abc_DEF-123'],
+        ['token=abc', 'abc'],
+        ['#token=%20abc%20', 'abc'],
+        ['#other=1&token=xyz', 'xyz'],
+        ['#token=', ''],
+        ['#tok=abc', ''],
+        ['', ''],
+      ]
+      for (const [input, expected] of cases) {
+        expectEqual(
+          verifyLink.tokenFromHash(input),
+          expected,
+          `tokenFromHash(${JSON.stringify(input)})`,
+        )
+      }
+    })
+
+    // ---------- T21: accepted assignments, assignee task status (FE-3, AS-03) ----------
+
+    const isAcceptedList = (req) =>
+      req.method === 'GET' && req.url === '/api/v1/assignments?status=ACCEPTED'
+    const isTaskStatus = (req, id) =>
+      req.method === 'PATCH' && req.url === `/api/v1/assignments/${id}/task-status`
+    const acceptedItem = (id, taskStatus = 'TODO', taskVersion = 0) => ({
+      id,
+      assigneeUserId: 1,
+      assignmentStatus: 'ACCEPTED',
+      task: { taskId: id + 100, title: `A${id}`, priority: 'HIGH', taskStatus, taskVersion },
+    })
+    const changed = (id, taskStatus, taskVersion) =>
+      json(200, { success: true, data: acceptedItem(id, taskStatus, taskVersion) })
+    const acceptedServerError = () =>
+      json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+    const patchCount = () => calls.filter((c) => c.method === 'PATCH').length
+    const acceptedGets = () => calls.filter(isAcceptedList).length
+    const acceptedSnap = (m) => m.accepted.getAcceptedSnapshot()
+    const acceptedIds = (m) =>
+      acceptedSnap(m)
+        .items.map((i) => i.id)
+        .join()
+    const taskOf = (m, id) => acceptedSnap(m).items.find((i) => i.id === id)?.task
+    /** Opens "Đã nhận" as fake-a; `custom` may answer before the default list [5 TODO v0, 6 IN_PROGRESS v3]. */
+    async function openAcceptedAs(custom = () => undefined) {
+      reset({ [KEY]: 'fake-a' })
+      const modules = await load(server)
+      useFakeFetch(
+        (req) =>
+          custom(req) ??
+          (isAcceptedList(req)
+            ? listBody(acceptedItem(5), acceptedItem(6, 'IN_PROGRESS', 3))
+            : acceptedServerError()),
+      )
+      modules.accepted.openAccepted()
+      await settleMany()
+      return modules
+    }
+
+    await check(
+      'T21a',
+      'accepted: exact GET; PATCH by assignment id with taskVersion',
+      async () => {
+        const m = await openAcceptedAs((req) =>
+          isTaskStatus(req, 6) ? changed(6, 'COMPLETED', 4) : undefined,
+        )
+        try {
+          expectEqual(calls[0].url, '/api/v1/assignments?status=ACCEPTED', 'GET URL (no groupId)')
+          expectEqual(calls[0].auth, 'Bearer fake-a', 'GET Authorization')
+          expectEqual(acceptedIds(m), '5,6', 'items')
+          const result = await m.accepted.changeTaskStatus(6, 'COMPLETED')
+          expectEqual(result.status, 'ok', 'result')
+          const patch = calls.find((c) => c.method === 'PATCH')
+          expectEqual(patch.url, '/api/v1/assignments/6/task-status', 'URL (id 6, not taskId 106)')
+          expectEqual(patch.body, JSON.stringify({ status: 'COMPLETED', version: 3 }), 'body')
+          expectEqual(patch.auth, 'Bearer fake-a', 'PATCH Authorization')
+          expectEqual(taskOf(m, 6).taskStatus, 'COMPLETED', 'new status shown')
+          expectEqual(taskOf(m, 6).taskVersion, 4, 'new version kept')
+          expectEqual(acceptedGets(), 1, 'no reload after a confirmed change')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21b',
+      'accepted: an item is busy during its PATCH and never sent twice',
+      async () => {
+        const gate = deferred()
+        const m = await openAcceptedAs((req) => (isTaskStatus(req, 5) ? gate.promise : undefined))
+        try {
+          const pending = m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(acceptedSnap(m).busyIds.join(), '5', 'busyIds during the PATCH')
+          // Not awaited before the count: a second PATCH would wait on the same gate and hang the check.
+          const second = m.accepted.changeTaskStatus(5, 'COMPLETED')
+          await settleMany()
+          expectEqual(patchCount(), 1, 'PATCHes while busy')
+          gate.release(changed(5, 'IN_PROGRESS', 1))
+          expectEqual((await second).status, 'ignored', 'second change while busy')
+          expectEqual((await pending).status, 'ok', 'result')
+          expectEqual(acceptedSnap(m).busyIds.length, 0, 'busyIds after')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21c',
+      'accepted: the next PATCH sends the version of the last response',
+      async () => {
+        let patches = 0
+        const m = await openAcceptedAs((req) => {
+          if (!isTaskStatus(req, 5)) return undefined
+          patches += 1
+          return patches === 1 ? changed(5, 'IN_PROGRESS', 1) : changed(5, 'COMPLETED', 2)
+        })
+        try {
+          expectEqual((await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')).status, 'ok', 'first')
+          expectEqual((await m.accepted.changeTaskStatus(5, 'COMPLETED')).status, 'ok', 'second')
+          const bodies = calls.filter((c) => c.method === 'PATCH').map((c) => c.body)
+          expectEqual(
+            bodies[0],
+            JSON.stringify({ status: 'IN_PROGRESS', version: 0 }),
+            'first body',
+          )
+          expectEqual(bodies[1], JSON.stringify({ status: 'COMPLETED', version: 1 }), 'second body')
+          expectEqual(
+            (await m.accepted.changeTaskStatus(5, 'COMPLETED')).status,
+            'ignored',
+            'same status again',
+          )
+          expectEqual(patchCount(), 2, 'PATCHes')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21d',
+      'accepted: 409 STALE_VERSION reloads by GET and shows the fresh version',
+      async () => {
+        let gets = 0
+        const m = await openAcceptedAs((req) => {
+          if (isTaskStatus(req, 5)) return conflict('STALE_VERSION')
+          if (isAcceptedList(req)) {
+            gets += 1
+            return gets === 1
+              ? listBody(acceptedItem(5), acceptedItem(6, 'IN_PROGRESS', 3))
+              : listBody(acceptedItem(5, 'IN_PROGRESS', 1), acceptedItem(6, 'IN_PROGRESS', 3))
+          }
+        })
+        try {
+          const result = await m.accepted.changeTaskStatus(5, 'COMPLETED')
+          expectEqual(result.status, 'recovered', 'status')
+          expectEqual(result.outcome, 'present', 'outcome')
+          expectEqual(result.error?.code, 'STALE_VERSION', 'error code kept for the message')
+          expectEqual(taskOf(m, 5).taskStatus, 'IN_PROGRESS', 'fresh status')
+          expectEqual(taskOf(m, 5).taskVersion, 1, 'fresh version')
+          expectEqual(acceptedSnap(m).lockedIds.length, 0, 'unlocked after the reload')
+          expectEqual(patchCount(), 1, 'PATCHes (never replayed)')
+          expectEqual(acceptedGets(), 2, 'GETs')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21e',
+      'accepted: 409 DATA_CONFLICT / 403 / 404 / 5xx / network reload by GET only',
+      async () => {
+        const failures = [
+          ['409', () => conflict('DATA_CONFLICT')],
+          ['403', () => forbidden()],
+          ['404', () => json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })],
+          ['500', () => acceptedServerError()],
+          ['network', () => Promise.reject(new TypeError('Failed to fetch'))],
+        ]
+        for (const [name, failure] of failures) {
+          let gets = 0
+          const m = await openAcceptedAs((req) => {
+            if (isTaskStatus(req, 5)) return failure()
+            if (isAcceptedList(req)) {
+              gets += 1
+              return gets === 1
+                ? listBody(acceptedItem(5), acceptedItem(6, 'IN_PROGRESS', 3))
+                : listBody(acceptedItem(6, 'IN_PROGRESS', 3))
+            }
+          })
+          try {
+            const result = await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+            expectEqual(result.status, 'recovered', `${name}: status`)
+            expectEqual(result.outcome, 'gone', `${name}: outcome`)
+            expectEqual(acceptedIds(m), '6', `${name}: items after the reload`)
+            expectEqual(patchCount(), 1, `${name}: PATCHes (never replayed)`)
+            expectEqual(acceptedGets(), 2, `${name}: GETs`)
+          } finally {
+            m.accepted.closeAccepted()
+          }
+        }
+        // A failed reload keeps the item locked until a GET succeeds.
+        let mode = 'ok'
+        const m = await openAcceptedAs((req) => {
+          if (isTaskStatus(req, 5)) return conflict('DATA_CONFLICT')
+          if (isAcceptedList(req) && mode === 'fail') return acceptedServerError()
+        })
+        try {
+          mode = 'fail'
+          const result = await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(result.outcome, 'unknown', 'outcome when the reload fails')
+          expectEqual(acceptedSnap(m).lockedIds.join(), '5', 'locked')
+          expectEqual(
+            (await m.accepted.changeTaskStatus(5, 'COMPLETED')).status,
+            'ignored',
+            'change while locked',
+          )
+          mode = 'ok'
+          expectEqual(await m.accepted.refreshAccepted(), 'ok', 'retry GET')
+          expectEqual(acceptedSnap(m).lockedIds.length, 0, 'unlocked')
+          expectEqual(patchCount(), 1, 'PATCHes')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21f',
+      'accepted: a GET or PATCH sent before an account switch is dropped',
+      async () => {
+        const slowGet = deferred()
+        let first = true
+        const m = await openAcceptedAs((req) => {
+          if (isAcceptedList(req) && req.auth === 'Bearer fake-a' && first) {
+            first = false
+            return slowGet.promise
+          }
+          if (isAcceptedList(req) && req.auth === 'Bearer fake-b') return listBody(acceptedItem(7))
+        })
+        try {
+          m.auth.setToken('fake-b')
+          await settleMany()
+          expectEqual(acceptedIds(m), '7', "account b's list")
+          slowGet.release(listBody(acceptedItem(99)))
+          await settleMany()
+          expectEqual(acceptedIds(m), '7', 'late list of account a ignored')
+
+          const slowPatch = deferred()
+          useFakeFetch((req) => {
+            if (isTaskStatus(req, 7)) return slowPatch.promise
+            if (isAcceptedList(req) && req.auth === 'Bearer fake-c')
+              return listBody(acceptedItem(8))
+            return listBody(acceptedItem(7))
+          })
+          const pending = m.accepted.changeTaskStatus(7, 'IN_PROGRESS')
+          m.auth.setToken('fake-c')
+          await settleMany()
+          slowPatch.release(changed(7, 'IN_PROGRESS', 1))
+          expectEqual((await pending).status, 'stale', 'PATCH result after the switch')
+          expectEqual(acceptedIds(m), '8', "account c's list")
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check('T21g', 'accepted: leaving the section drops GET and PATCH results', async () => {
+      const slowPatch = deferred()
+      const m = await openAcceptedAs((req) =>
+        isTaskStatus(req, 5) ? slowPatch.promise : undefined,
+      )
+      const pending = m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+      m.accepted.closeAccepted()
+      slowPatch.release(changed(5, 'IN_PROGRESS', 1))
+      expectEqual((await pending).status, 'stale', 'PATCH result after close')
+      expectEqual(acceptedSnap(m).status, 'idle', 'state cleared')
+      expectEqual(acceptedSnap(m).items.length, 0, 'no items')
+      expectEqual(await m.accepted.refreshAccepted(), 'stale', 'refresh while closed')
+    })
+
+    await check(
+      'T21h',
+      'accepted: only TODO/IN_PROGRESS/COMPLETED; nothing sent without a version or for a CANCELLED task',
+      async () => {
+        const m = await openAcceptedAs((req) => {
+          if (isAcceptedList(req)) {
+            const noVersion = acceptedItem(9)
+            delete noVersion.task.taskVersion
+            return listBody(acceptedItem(5), acceptedItem(8, 'CANCELLED', 2), noVersion)
+          }
+        })
+        try {
+          expectEqual(
+            m.assignmentsApi.ASSIGNEE_TASK_STATUSES.join(),
+            'TODO,IN_PROGRESS,COMPLETED',
+            'offered statuses',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(5, 'CANCELLED')).status,
+            'invalid',
+            'CANCELLED',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(8, 'TODO')).status,
+            'invalid',
+            'task CANCELLED',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(9, 'IN_PROGRESS')).status,
+            'invalid',
+            'no taskVersion',
+          )
+          expectEqual(
+            (await m.accepted.changeTaskStatus(42, 'IN_PROGRESS')).status,
+            'ignored',
+            'unknown item',
+          )
+          const items = acceptedSnap(m).items
+          expectEqual(m.accepted.canChangeTaskStatus(items[0]), true, 'item 5 changeable')
+          expectEqual(m.accepted.canChangeTaskStatus(items[1]), false, 'item 8 not changeable')
+          expectEqual(m.accepted.canChangeTaskStatus(items[2]), false, 'item 9 not changeable')
+          expectEqual(patchCount(), 0, 'PATCHes')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T21i',
+      'accepted: 400 or an unreadable 2xx never changes the item silently',
+      async () => {
+        const m = await openAcceptedAs((req) =>
+          isTaskStatus(req, 5)
+            ? json(400, { success: false, code: 'INVALID_INPUT', message: 'x' })
+            : undefined,
+        )
+        try {
+          const result = await m.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(result.status, 'error', 'status')
+          expectEqual(taskOf(m, 5).taskStatus, 'TODO', 'item unchanged (the select snaps back)')
+          expectEqual(acceptedSnap(m).busyIds.length, 0, 'not busy')
+          expectEqual(acceptedSnap(m).lockedIds.length, 0, 'not locked')
+          expectEqual(acceptedGets(), 1, 'no reload for a definite rejection')
+        } finally {
+          m.accepted.closeAccepted()
+        }
+        // A 2xx that is not the expected ACCEPTED assignment is an unknown outcome: reload, never success.
+        const m2 = await openAcceptedAs((req) =>
+          isTaskStatus(req, 5) ? json(200, { success: true, data: { id: 5 } }) : undefined,
+        )
+        try {
+          const result = await m2.accepted.changeTaskStatus(5, 'IN_PROGRESS')
+          expectEqual(result.status, 'recovered', 'unreadable 2xx')
+          expectEqual(acceptedGets(), 2, 'reloaded by GET')
+          expectEqual(patchCount(), 1, 'PATCHes')
+        } finally {
+          m2.accepted.closeAccepted()
+        }
+      },
+    )
+
+    // ---------- T22: group BUSY/FREE grid (flow 6) ----------
+
+    const availabilityBody = (members) => json(200, { success: true, data: { members } })
+    const isAvailabilityGet = (req) =>
+      req.method === 'GET' && req.url.startsWith('/api/v1/groups/7/availability?')
+    const windowOf = (req) => {
+      const params = new URL(req.url, 'http://x').searchParams
+      return { start: params.get('start'), end: params.get('end') }
+    }
+    const busyOf = (snapshot) =>
+      JSON.stringify(snapshot.members.map((m) => `${m.userId}:${(m.busy ?? []).length}`))
+
+    await check(
+      'T22a',
+      'availability: week, labels and day segments in the account zone, whatever the browser zone',
+      async () => {
+        const previousTz = process.env.TZ
+        // The browser is in UTC; the account zone (Asia/Ho_Chi_Minh, +07) must decide days and times.
+        process.env.TZ = 'UTC'
+        try {
+          reset()
+          const { availability } = await load(server)
+          const zone = 'Asia/Ho_Chi_Minh'
+          // Sunday 06/12 15:30 in +07 (08:30Z).
+          const sunday = Date.parse('2026-12-06T08:30:00Z')
+          const monday = availability.startOfWeek(sunday, zone)
+          expectEqual(monday, '2026-11-30', 'Sunday → Monday of the week')
+          // Monday 30/11 00:30 in +07 is still Sunday 29/11 in UTC: the account zone wins.
+          expectEqual(
+            availability.startOfWeek(Date.parse('2026-11-29T17:30:00Z'), zone),
+            '2026-11-30',
+            'Monday 00:30 +07 (browser still on Sunday)',
+          )
+          expectEqual(availability.weekLabel(monday), '30/11 – 06/12/2026', 'week label')
+          expectEqual(availability.dayLabel(monday), 'T2 30/11', 'day label')
+          expectEqual(availability.dayName('2026-12-06'), 'Chủ nhật 06/12/2026', 'day name')
+          const win = availability.weekWindow(monday, zone)
+          expectEqual(win.start, '2026-11-29T17:00:00.000Z', 'window start = Monday 00:00 +07')
+          expectEqual(win.end, '2026-12-06T17:00:00.000Z', 'window end = next Monday 00:00 +07')
+          expectEqual(availability.resolveTimeZone('Not/AZone'), zone, 'invalid zone → default')
+
+          const d1 = availability.dayStartMs('2026-12-01', zone)
+          const d2 = availability.dayStartMs('2026-12-02', zone)
+          const d3 = availability.dayStartMs('2026-12-03', zone)
+          const busy = [
+            // 01/12 22:00 → 02/12 01:30 (+07)
+            { startAt: '2026-12-01T15:00:00Z', endAt: '2026-12-01T18:30:00Z' },
+            { startAt: 'not a date', endAt: '2026-12-01T02:00:00Z' },
+            { startAt: '2026-12-01T02:00:00Z', endAt: '2026-12-01T02:00:00Z' },
+            // 01/12 06:00 → 12:00 (+07)
+            { startAt: '2026-11-30T23:00:00Z', endAt: '2026-12-01T05:00:00Z' },
+          ]
+          const day1 = availability.daySegments(busy, d1, d2)
+          expectEqual(day1.length, 2, 'day 1 segments (invalid and empty skipped)')
+          expectEqual(day1[0].left, 25, 'sorted: 06:00 starts at 25%')
+          expectEqual(day1[0].width, 25, '06:00–12:00 width')
+          expectEqual(
+            availability.describeDay(day1, d2, zone),
+            'Bận 06:00–12:00, 22:00–24:00',
+            'day 1 text in +07',
+          )
+          const day2 = availability.daySegments(busy, d2, d3)
+          expectEqual(availability.describeDay(day2, d3, zone), 'Bận 00:00–01:30', 'day 2 text')
+          expectEqual(
+            availability.describeDay(availability.daySegments([], d2, d3), d3, zone),
+            'Rảnh',
+            'free day',
+          )
+          expectEqual(availability.daySegments(undefined, d2, d3).length, 0, 'no busy list')
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    await check(
+      'T22b',
+      'availability: a DST week of the account zone keeps its real length (Europe/Berlin)',
+      async () => {
+        reset()
+        const { availability } = await load(server)
+        const zone = 'Europe/Berlin'
+        // Sunday 25/10/2026 12:00 in Berlin: DST ends that night (25 h day).
+        const monday = availability.startOfWeek(Date.parse('2026-10-25T11:00:00Z'), zone)
+        expectEqual(monday, '2026-10-19', 'Monday of the DST week')
+        const win = availability.weekWindow(monday, zone)
+        expectEqual(
+          (Date.parse(win.end) - Date.parse(win.start)) / 3_600_000,
+          169,
+          'hours in the week (25 h Sunday)',
+        )
+        const bounds = availability.weekBoundaries(monday, zone)
+        expectEqual((bounds[7] - bounds[6]) / 3_600_000, 25, 'Sunday length')
+        expectEqual(availability.timeOf(bounds[7], zone), '00:00', 'next Monday starts at 00:00')
+        expectEqual(availability.timeOf(bounds[6], zone), '00:00', 'Sunday starts at 00:00')
+      },
+    )
+
+    await check(
+      'T22c',
+      'availability: opening sends one exact GET for the week and shows only ids and intervals',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore, availability } = await load(server)
+        useFakeFetch((req) =>
+          isAvailabilityGet(req)
+            ? availabilityBody([
+                {
+                  userId: 1,
+                  busy: [{ startAt: '2026-12-01T08:00:00Z', endAt: '2026-12-01T09:00:00Z' }],
+                },
+                { userId: 2, busy: [] },
+              ])
+            : json(500, { success: false }),
+        )
+        try {
+          const now = new Date(2026, 11, 3, 10)
+          availabilityStore.openAvailability(7, now)
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().status,
+            'loading',
+            'status at open',
+          )
+          await settle()
+          expectEqual(calls.length, 1, 'GET count')
+          expectEqual(calls[0].auth, 'Bearer fake-a', 'Authorization')
+          const expected = availability.weekWindow(availability.startOfWeek(now))
+          const sent = windowOf(calls[0])
+          expectEqual(sent.start, expected.start, 'start')
+          expectEqual(sent.end, expected.end, 'end')
+          const snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.status, 'ready', 'status')
+          expectEqual(busyOf(snap), JSON.stringify(['1:1', '2:0']), 'members')
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22d',
+      'availability: changing the week clears the grid at once; a late GET of the old week is dropped',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore, availability } = await load(server)
+        const second = deferred()
+        let count = 0
+        useFakeFetch(() => {
+          count += 1
+          if (count === 1) return availabilityBody([{ userId: 1, busy: [] }])
+          if (count === 2) return second.promise
+          return availabilityBody([{ userId: 2, busy: [] }])
+        })
+        try {
+          const now = new Date(2026, 11, 3, 10)
+          availabilityStore.openAvailability(7, now)
+          await settle()
+          expectEqual(
+            busyOf(availabilityStore.getAvailabilitySnapshot()),
+            JSON.stringify(['1:0']),
+            'week 1',
+          )
+          availabilityStore.moveWeek(1)
+          const moved = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(moved.status, 'loading', 'status after move')
+          expectEqual(moved.members.length, 0, 'grid cleared at once')
+          const week = (n) => availability.addDays(availability.startOfWeek(now), 7 * n)
+          expectEqual(moved.weekStart, week(1), 'week moved')
+          availabilityStore.moveWeek(1)
+          await settle()
+          expectEqual(
+            windowOf(calls[1]).start,
+            availability.weekWindow(week(1)).start,
+            'second GET start',
+          )
+          expectEqual(
+            windowOf(calls[2]).start,
+            availability.weekWindow(week(2)).start,
+            'third GET start',
+          )
+          second.release(availabilityBody([{ userId: 9, busy: [] }]))
+          await settle()
+          const snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(busyOf(snap), JSON.stringify(['2:0']), 'rows of the newest week')
+          expectEqual(snap.weekStart, week(2), 'week kept')
+          availabilityStore.showWeekOf(now)
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().weekStart,
+            availability.startOfWeek(now),
+            '"Tuần này"',
+          )
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22e',
+      'availability: a token change or closing the panel drops results of the old context',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore, auth } = await load(server)
+        const getA = deferred()
+        useFakeFetch((req) =>
+          req.auth === 'Bearer fake-a' ? getA.promise : availabilityBody([{ userId: 8, busy: [] }]),
+        )
+        try {
+          availabilityStore.openAvailability(7, new Date(2026, 11, 3))
+          auth.setToken('fake-b')
+          expectEqual(availabilityStore.getAvailabilitySnapshot().members.length, 0, 'cleared')
+          await settle()
+          getA.release(availabilityBody([{ userId: 1, busy: [] }]))
+          await settle()
+          expectEqual(
+            busyOf(availabilityStore.getAvailabilitySnapshot()),
+            JSON.stringify(['8:0']),
+            'rows of B',
+          )
+
+          const late = deferred()
+          useFakeFetch(() => late.promise)
+          availabilityStore.reloadAvailability()
+          availabilityStore.closeAvailability()
+          late.release(availabilityBody([{ userId: 9, busy: [] }]))
+          await settle()
+          const closed = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(closed.status, 'idle', 'closed status')
+          expectEqual(closed.members.length, 0, 'closed members')
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22f',
+      'availability: 403 clears the grid; 400 INVALID_TIME_RANGE and other errors are reported',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore } = await load(server)
+        let answer = () => availabilityBody([{ userId: 1, busy: [] }])
+        useFakeFetch(() => answer())
+        try {
+          availabilityStore.openAvailability(7, new Date(2026, 11, 3))
+          await settle()
+          answer = () => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+          availabilityStore.reloadAvailability()
+          await settle()
+          let snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.errorCode, 'OTHER', '500 code')
+          expectEqual(snap.members.length, 1, '500 keeps the last data')
+          answer = () =>
+            json(400, { success: false, code: 'INVALID_TIME_RANGE', message: 'x', data: null })
+          availabilityStore.reloadAvailability()
+          await settle()
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().errorCode,
+            'INVALID_TIME_RANGE',
+            '400',
+          )
+          answer = () => json(200, { success: true, data: { members: [{ userId: 1, busy: [] }] } })
+          availabilityStore.reloadAvailability()
+          await settle()
+          answer = forbidden
+          availabilityStore.reloadAvailability()
+          await settle()
+          snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.status, 'error', '403 status')
+          expectEqual(snap.errorCode, 'FORBIDDEN', '403 code')
+          expectEqual(snap.members.length, 0, '403 clears the grid')
+          answer = () => json(200, { success: true, data: { unexpected: true } })
+          availabilityStore.reloadAvailability()
+          await settle()
+          expectEqual(availabilityStore.getAvailabilitySnapshot().status, 'error', 'unreadable 200')
+        } finally {
+          availabilityStore.closeAvailability()
+        }
+      },
+    )
+
+    await check(
+      'T22g',
+      'availability: the GET window follows the account zone passed on open, not the browser zone',
+      async () => {
+        const previousTz = process.env.TZ
+        process.env.TZ = 'UTC'
+        reset({ [KEY]: 'fake-a' })
+        const { availabilityStore } = await load(server)
+        useFakeFetch((req) =>
+          isAvailabilityGet(req) ? availabilityBody([]) : json(500, { success: false }),
+        )
+        try {
+          // Thursday 03/12/2026 10:00Z; account in Asia/Tokyo (+09): week of Monday 30/11 00:00 +09.
+          availabilityStore.openAvailability(7, new Date('2026-12-03T10:00:00Z'), 'Asia/Tokyo')
+          await settle()
+          const sent = windowOf(calls[0])
+          expectEqual(sent.start, '2026-11-29T15:00:00.000Z', 'start = Monday 00:00 +09')
+          expectEqual(sent.end, '2026-12-06T15:00:00.000Z', 'end = next Monday 00:00 +09')
+          const snap = availabilityStore.getAvailabilitySnapshot()
+          expectEqual(snap.timeZone, 'Asia/Tokyo', 'zone kept in the state')
+          expectEqual(snap.weekStart, '2026-11-30', 'week start')
+          availabilityStore.closeAvailability()
+          availabilityStore.openAvailability(7, new Date('2026-12-03T10:00:00Z'), 'Not/AZone')
+          await settle()
+          expectEqual(
+            availabilityStore.getAvailabilitySnapshot().timeZone,
+            'Asia/Ho_Chi_Minh',
+            'invalid zone → default',
+          )
+        } finally {
+          availabilityStore.closeAvailability()
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
         }
       },
     )
