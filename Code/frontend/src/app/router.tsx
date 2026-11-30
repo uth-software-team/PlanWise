@@ -5,6 +5,7 @@ import { AppLayout } from '@/app/layouts/AppLayout'
 import { AuthLayout } from '@/app/layouts/AuthLayout'
 import { APP_PAGES, DEFAULT_APP_PATH } from '@/app/nav'
 import { AiAssistantPage } from '@/features/ai/components/AiAssistantPage'
+import { DashboardPage } from '@/features/dashboard/components/DashboardPage'
 import { PendingAssignmentsPage } from '@/features/assignments/components/PendingAssignmentsPage'
 import { CheckEmailPage } from '@/features/auth/components/CheckEmailPage'
 import { ForgotPasswordPage } from '@/features/auth/components/ForgotPasswordPage'
@@ -24,6 +25,7 @@ import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 
 /** Feature pages that replace a placeholder; paths stay those of APP_PAGES (FE-01 rule). */
 const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
+  '/overview': <DashboardPage />,
   '/ai': <AiAssistantPage />,
   '/groups': <GroupsPage />,
   '/schedule': <SchedulePage />,

@@ -133,3 +133,6 @@ Don't add other UI/state libraries without approval.
 ## Security
 - No secrets or API keys in frontend code or `VITE_*` vars. Never call AI providers directly from the browser.
 - Store/handle auth tokens per the approved backend auth design.
+
+## Dashboard (FE-DB, P1)
+- `/overview` → `features/dashboard/components/DashboardPage.tsx`: displays 5 summary metrics (`total`, `completed`, `inProgress`, `overdue`, `dueSoon`) from `GET /v1/dashboard/summary` with Loading, Empty, Error, and Success states, semantic theme tokens, and token-change guards. Route remains hidden from MVP sidebar (`inNav: false` in `nav.ts`) until P1 gate activation.
