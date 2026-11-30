@@ -5,7 +5,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { forgotPassword } from '@/features/auth/api/authApi'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
-import { fieldErrorsOf, formErrorOf } from '@/features/auth/errors'
+import { emailProblem, fieldErrorsOf, formErrorOf } from '@/features/auth/errors'
 
 const LINK_CLASS =
   'rounded-sm font-semibold text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring'
@@ -27,8 +27,8 @@ export function ForgotPasswordPage() {
     event.preventDefault()
     const mail = email.trim()
     const errors: Record<string, string> = {}
-    if (!mail) errors.email = 'Vui lòng nhập email.'
-    else if (mail.length > 255 || !mail.includes('@')) errors.email = 'Email không hợp lệ.'
+    const emailError = emailProblem(mail)
+    if (emailError) errors.email = emailError
     setFieldErrors(errors)
     setFormError(null)
     setSent(false)

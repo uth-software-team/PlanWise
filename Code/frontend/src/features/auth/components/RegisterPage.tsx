@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { register } from '@/features/auth/api/authApi'
 import type { CheckEmailLocationState } from '@/features/auth/components/CheckEmailPage'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
-import { fieldErrorsOf, formErrorOf, passwordProblem } from '@/features/auth/errors'
+import { emailProblem, fieldErrorsOf, formErrorOf, passwordProblem } from '@/features/auth/errors'
 
 /** The browser's IANA time zone, sent with the sign-up; omitted when the browser does not report one. */
 function browserTimezone(): string | undefined {
@@ -39,8 +39,8 @@ export function RegisterPage() {
     if (!name) errors.fullName = 'Vui lòng nhập họ và tên.'
     else if (name.length > 100) errors.fullName = 'Họ và tên tối đa 100 ký tự.'
     const mail = email.trim()
-    if (!mail) errors.email = 'Vui lòng nhập email.'
-    else if (mail.length > 255 || !mail.includes('@')) errors.email = 'Email không hợp lệ.'
+    const emailError = emailProblem(mail)
+    if (emailError) errors.email = emailError
     const problem = passwordProblem(password)
     if (problem) errors.password = problem
     return errors

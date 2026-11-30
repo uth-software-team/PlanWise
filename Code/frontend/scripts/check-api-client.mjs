@@ -25,6 +25,7 @@
 //         stale weeks/tokens, 403/400.
 //     T23 tasks page fixes (review #87): deadlines read/shown in the account zone whatever the browser zone (DST gap
 //         rejected), and the token subscription ignores other storage keys (e.g. a theme change in another tab).
+//     T24 password rules (8–72 bytes, uppercase, digit, special character) and email shape, same as CredentialRules.java.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -2315,7 +2316,7 @@ async function unitChecks() {
         expectEqual(authErrors.isInvalidTokenLink(weak), false, 'password error')
         expectEqual(
           authErrors.fieldErrorsOf(weak).newPassword,
-          'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+          'Mật khẩu cần 8 ký tự trở lên (tối đa 72 byte), có ít nhất 1 chữ in hoa, 1 chữ số và 1 ký tự đặc biệt.',
           'translated newPassword error',
         )
 
@@ -3220,6 +3221,56 @@ async function unitChecks() {
         }
       },
     )
+
+    // ---------- T24: password and email rules (same as CredentialRules.java) ----------
+    await check(
+      'T24a',
+      'passwordProblem: length, uppercase, digit and special character',
+      async () => {
+        const { authErrors } = await load(server)
+        const p = authErrors.passwordProblem
+        expectEqual(p('Abc@123'), 'Mật khẩu cần ít nhất 8 ký tự.', '7 chars')
+        expectEqual(p('Abcd@123'), null, 'valid 8 chars')
+        expectEqual(p('Đăngnhập@1'), null, 'Vietnamese uppercase counts')
+        expectEqual(p('abcd@1234'), 'Mật khẩu cần ít nhất 1 chữ in hoa.', 'no uppercase')
+        expectEqual(p('Abcd@efgh'), 'Mật khẩu cần ít nhất 1 chữ số.', 'no digit')
+        expectEqual(
+          p('Abcd12345'),
+          'Mật khẩu cần ít nhất 1 ký tự đặc biệt (ví dụ @ # ! $ %).',
+          'no special character',
+        )
+        expectEqual(
+          p('Abcd 1234'),
+          'Mật khẩu cần ít nhất 1 ký tự đặc biệt (ví dụ @ # ! $ %).',
+          'a space is not special',
+        )
+        expectEqual(
+          p('A1@' + 'ă'.repeat(35)),
+          'Mật khẩu quá dài (tối đa 72 byte; chữ có dấu chiếm nhiều byte hơn).',
+          '73 bytes',
+        )
+      },
+    )
+
+    await check('T24b', 'emailProblem: shape and length', async () => {
+      const { authErrors } = await load(server)
+      const e = authErrors.emailProblem
+      expectEqual(e(''), 'Vui lòng nhập email.', 'empty')
+      expectEqual(e('ten@email.com'), null, 'valid')
+      expectEqual(e('a.b+c@sub.example.vn'), null, 'subdomain and plus')
+      for (const bad of [
+        'ten',
+        'ten@',
+        '@email.com',
+        'ten@email',
+        'ten@email.c',
+        'te n@email.com',
+        'a@b@c.com',
+      ]) {
+        expectEqual(e(bad), 'Email không hợp lệ.', bad)
+      }
+      expectEqual(e('a'.repeat(246) + '@email.com'), 'Email không hợp lệ.', '256 chars')
+    })
   } finally {
     await server.close()
   }

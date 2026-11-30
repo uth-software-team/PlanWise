@@ -6,6 +6,6 @@ import jakarta.validation.constraints.Size;
 
 /** UC-05 forgot password ("EmailRequest" in the design doc API overview). */
 public record ForgotPasswordRequest(
-        @NotBlank @Email @Size(max = 255) String email
+        @NotBlank @Email(regexp = CredentialRules.EMAIL_REGEX) @Size(max = 255) String email
 ) {
 }

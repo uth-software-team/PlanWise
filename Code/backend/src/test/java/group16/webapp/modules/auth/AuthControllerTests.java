@@ -101,7 +101,7 @@ class AuthControllerTests extends MailIntegrationTest {
 		User owner = verifiedUser("anna@example.com", PASSWORD);
 		String hashBefore = owner.getPasswordHash();
 
-		String taken = withoutTimestamp(register("ANNA@example.com", "OtherPass123", "Other", null)
+		String taken = withoutTimestamp(register("ANNA@example.com", "OtherPass123!", "Other", null)
 				.andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString());
 		String fresh = withoutTimestamp(register("new@example.com", PASSWORD, "New", null)
 				.andExpect(status().isAccepted()).andReturn().getResponse().getContentAsString());
@@ -125,14 +125,14 @@ class AuthControllerTests extends MailIntegrationTest {
 		register("anna@example.com", PASSWORD, "Anna", null).andExpect(status().isAccepted());
 		String first = tokenIn(awaitEmails(1).get(0));
 
-		register("anna@example.com", "AttackerPass1", "Mallory", null).andExpect(status().isAccepted());
+		register("anna@example.com", "AttackerPass1!", "Mallory", null).andExpect(status().isAccepted());
 		String second = tokenIn(awaitEmails(2).get(1));
 
 		assertThat(second).isNotEqualTo(first);
 		verify(first).andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.token").exists());
 		verify(second).andExpect(status().isNoContent());
 		accessToken("anna@example.com", PASSWORD);
-		login("anna@example.com", "AttackerPass1").andExpect(status().isUnauthorized());
+		login("anna@example.com", "AttackerPass1!").andExpect(status().isUnauthorized());
 		assertThat(userRepository.findByEmail("anna@example.com").orElseThrow().getFullName()).isEqualTo("Anna");
 	}
 
@@ -147,6 +147,10 @@ class AuthControllerTests extends MailIntegrationTest {
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.password").exists());
 		register("a@example.com", "x".repeat(73), "Anna", null)
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.password").exists());
+		register("a@localhost", PASSWORD, "Anna", null)
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.email").exists());
+		register("a@example.c", PASSWORD, "Anna", null)
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.email").exists());
 		register("a@example.com", PASSWORD, "   ", null)
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.data.fullName").exists());
 		register("a@example.com", PASSWORD, "x".repeat(101), null)
@@ -160,9 +164,26 @@ class AuthControllerTests extends MailIntegrationTest {
 	}
 
 	@Test
+	void registerRequiresUppercaseDigitAndSpecialCharacter() throws Exception {
+		String rule = "must contain at least one uppercase letter, one digit and one special character";
+		for (String weak : List.of("password123@", "Password@abc", "Password1234", "Pass word12")) {
+			register("a@example.com", weak, "Anna", null)
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+					.andExpect(jsonPath("$.data.password").value(rule));
+		}
+		assertThat(userRepository.count()).isZero();
+		// Exactly 8 characters, a Vietnamese uppercase letter counts.
+		register("a@example.com", "Ăbcd@123", "Anna", null).andExpect(status().isAccepted());
+		assertThat(userRepository.count()).isOne();
+		// Wait for the verification email so it is not delivered during the next test.
+		assertThat(awaitEmails(1)).hasSize(1);
+	}
+
+	@Test
 	void registerRejectsPasswordOver72Bytes() throws Exception {
-		// 30 characters but 90 UTF-8 bytes: passes @Size, rejected by the BCrypt byte limit.
-		register("a@example.com", "ệ".repeat(30), "Anna", null)
+		// 33 characters but 93 UTF-8 bytes: passes @Size and the character rule, rejected by the BCrypt byte limit.
+		register("a@example.com", "A1@" + "ệ".repeat(30), "Anna", null)
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.data.password").exists());
 	}
@@ -249,6 +270,10 @@ class AuthControllerTests extends MailIntegrationTest {
 	void resendRejectsInvalidEmail() throws Exception {
 		mockMvc.perform(post("/v1/auth/email/verification/resend").contentType(MediaType.APPLICATION_JSON)
 						.content("{\"email\":\"not-an-email\"}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.data.email").exists());
+		mockMvc.perform(post("/v1/auth/email/verification/resend").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"email\":\"a@localhost\"}"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.data.email").exists());
 	}

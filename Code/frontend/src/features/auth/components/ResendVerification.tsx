@@ -4,7 +4,7 @@ import { Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { resendVerification } from '@/features/auth/api/authApi'
 import { FormAlert } from '@/features/auth/components/FormField'
-import { formErrorOf } from '@/features/auth/errors'
+import { emailProblem, formErrorOf } from '@/features/auth/errors'
 
 /** Same as the backend per-email cooldown (`app.auth.rate-limit.email-cooldown`, 60 s). */
 const RESEND_COOLDOWN_SECONDS = 60
@@ -40,7 +40,7 @@ export function ResendVerification({ email, coolingDown = false, className }: Pr
   const [error, setError] = useState<string | null>(null)
 
   const mail = email.trim()
-  const plausible = mail.length > 0 && mail.length <= 255 && mail.includes('@')
+  const plausible = emailProblem(mail) === null
 
   async function handleClick() {
     if (!plausible || sending || cooldown > 0) return
