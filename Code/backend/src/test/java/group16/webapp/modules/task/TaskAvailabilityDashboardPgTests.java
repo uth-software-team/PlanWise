@@ -126,6 +126,12 @@ class TaskAvailabilityDashboardPgTests extends PostgresContainerTest {
         long leaderId = insertUser("pg-tv3-leader@example.com", "Asia/Ho_Chi_Minh");
         long memberId = insertUser("pg-tv3-member@example.com", "Asia/Ho_Chi_Minh");
         long groupId = insertGroup("PG Group", leaderId);
+        jdbc.update(
+                "INSERT INTO group_members (group_id, user_id, role, status, joined_at) VALUES (?, ?, 'LEADER', 'ACTIVE', CURRENT_TIMESTAMP)",
+                groupId, leaderId);
+        jdbc.update(
+                "INSERT INTO group_members (group_id, user_id, role, status, joined_at) VALUES (?, ?, 'MEMBER', 'ACTIVE', CURRENT_TIMESTAMP)",
+                groupId, memberId);
 
         taskService.createTask(memberId, new TaskCreateRequest(
                 "Member personal", "", Instant.now().plus(Duration.ofHours(5)),
