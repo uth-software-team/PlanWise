@@ -26,6 +26,10 @@
 //     T23 tasks page fixes (review #87): deadlines read/shown in the account zone whatever the browser zone (DST gap
 //         rejected), and the token subscription ignores other storage keys (e.g. a theme change in another tab).
 //     T24 password rules (8–72 bytes, uppercase, digit, special character) and email shape, same as CredentialRules.java.
+//     T25 personal schedule (FIX-04): fixed events (ONCE/WEEKLY) in the account zone whatever the browser zone, half-open day
+//         slices, chips outside 06:00–24:00, agenda rows, DST inside and outside the grid (Santiago, New York), repeated /
+//         missing local times and unchanged instants in Generate/Edit, zone guard, Retry, Refresh / account sync without a
+//         range, late responses. Pure functions and the controller only; page effects and rendering are manual checks.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -102,6 +106,8 @@ async function load(server) {
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
+  const calendarTime = await server.ssrLoadModule('/src/features/schedule/calendarTime.ts')
+  const scheduleApi = await server.ssrLoadModule('/src/features/schedule/api/scheduleApi.ts')
   return {
     api,
     auth,
@@ -123,6 +129,8 @@ async function load(server) {
     authApi,
     authErrors,
     verifyLink,
+    calendarTime,
+    scheduleApi,
   }
 }
 
@@ -3271,6 +3279,864 @@ async function unitChecks() {
       }
       expectEqual(e('a'.repeat(246) + '@email.com'), 'Email không hợp lệ.', '256 chars')
     })
+
+    // ---------- T25: personal schedule (FIX-04): fixed events, account zone, DST, form fields, zone guard ----------
+
+    const NY = 'America/New_York'
+    const SCL = 'America/Santiago'
+    const HCM = 'Asia/Ho_Chi_Minh'
+    const fixedEvent = (id, title, recurrenceType, startAt, endAt) => ({
+      fixedEventId: id,
+      title,
+      recurrenceType,
+      startAt,
+      endAt,
+    })
+    const committedSession = (id, title, startAt, endAt) => ({
+      sessionId: id,
+      taskId: id,
+      taskTitle: title,
+      startAt,
+      endAt,
+      status: 'CONFIRMED',
+    })
+    const proposedSession = (id, title, startAt, endAt) => ({
+      sessionId: id,
+      taskId: id,
+      taskTitle: title,
+      startAt,
+      endAt,
+      status: 'PROPOSED',
+      version: 3,
+    })
+    const layoutsOf = (ct, events, sessions, days, zone) =>
+      ct.buildDayLayouts(ct.buildItems(events, sessions), days, zone)
+    const layoutOf = (layouts, day) => layouts.find((layout) => layout.day === day)
+
+    await check(
+      'T25a',
+      'schedule: query window and days follow the account zone (browser zone UTC and Los Angeles), also on DST weeks',
+      async () => {
+        const previousTz = process.env.TZ
+        try {
+          for (const browserZone of ['UTC', 'America/Los_Angeles']) {
+            process.env.TZ = browserZone
+            reset()
+            const { calendarTime: ct } = await load(server)
+            // Thursday 03/12/2026; account in Asia/Tokyo (+09): week Monday 30/11 00:00 +09.
+            const week = ct.visibleDays('2026-12-03', 'week')
+            expectEqual(
+              week.join(','),
+              '2026-11-30,2026-12-01,2026-12-02,2026-12-03,2026-12-04,2026-12-05,2026-12-06',
+              'week days',
+            )
+            expectEqual(
+              ct.visibleDays('2026-12-06', 'week')[0],
+              '2026-11-30',
+              'Sunday belongs to the week before',
+            )
+            expectEqual(ct.visibleDays('2026-12-03', 'day').join(','), '2026-12-03', 'day view')
+            const tokyo = ct.visibleWindow(week, 'Asia/Tokyo')
+            expectEqual(tokyo.startIso, '2026-11-29T15:00:00.000Z', `Tokyo start (${browserZone})`)
+            expectEqual(tokyo.endIso, '2026-12-06T15:00:00.000Z', `Tokyo end (${browserZone})`)
+            // New York: the week with the 23-hour day and the week with the 25-hour day.
+            const spring = ct.visibleWindow(ct.visibleDays('2026-03-08', 'week'), NY)
+            expectEqual(spring.startIso, '2026-03-02T05:00:00.000Z', 'spring start (EST)')
+            expectEqual(spring.endIso, '2026-03-09T04:00:00.000Z', 'spring end (EDT)')
+            const autumn = ct.visibleWindow(ct.visibleDays('2026-11-01', 'week'), NY)
+            expectEqual(autumn.startIso, '2026-10-26T04:00:00.000Z', 'autumn start (EDT)')
+            expectEqual(autumn.endIso, '2026-11-02T05:00:00.000Z', 'autumn end (EST)')
+            expectEqual(ct.buildDayFrame('2026-03-08', NY).lengthMin, 1380, '23-hour day')
+            expectEqual(ct.buildDayFrame('2026-11-01', NY).lengthMin, 1500, '25-hour day')
+            expectEqual(ct.buildDayFrame('2026-12-03', NY).lengthMin, 1440, 'ordinary day')
+          }
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    await check(
+      'T25b',
+      'schedule grid: demo 3.3 / 3.4 (WEEKLY and ONCE) are placed by the account zone, whatever the browser zone',
+      async () => {
+        const previousTz = process.env.TZ
+        try {
+          for (const browserZone of ['UTC', 'America/Los_Angeles']) {
+            process.env.TZ = browserZone
+            reset()
+            const { calendarTime: ct } = await load(server)
+            const days = ct.visibleDays('2026-12-03', 'week')
+            // ONCE 13:00–14:00 on Wednesday 02/12 (Asia/Ho_Chi_Minh, +07 = 06:00Z–07:00Z).
+            const once = fixedEvent(
+              1,
+              'Khám răng',
+              'ONCE',
+              '2026-12-02T06:00:00Z',
+              '2026-12-02T07:00:00Z',
+            )
+            // WEEKLY Wednesday 09:00–11:00: the backend sends one occurrence per week with the same ID.
+            const weekly = [
+              fixedEvent(2, 'Họp nhóm', 'WEEKLY', '2026-12-02T02:00:00Z', '2026-12-02T04:00:00Z'),
+              fixedEvent(2, 'Họp nhóm', 'WEEKLY', '2026-12-09T02:00:00Z', '2026-12-09T04:00:00Z'),
+            ]
+            const layouts = layoutsOf(ct, [once, weekly[0]], [], days, HCM)
+            const counts = layouts.map((layout) => layout.slices.length)
+            expectEqual(counts.join(','), '0,0,2,0,0,0,0', `slices per day (${browserZone})`)
+            const wed = layoutOf(layouts, '2026-12-02').slices
+            expectEqual(wed[0].grid.topMin, 180, 'WEEKLY 09:00 → 180 min after 06:00')
+            expectEqual(wed[0].grid.heightMin, 120, 'WEEKLY 2 hours')
+            expectEqual(wed[1].grid.topMin, 420, 'ONCE 13:00 → 420 min after 06:00')
+            expectEqual(wed[1].gridText, '13:00–14:00', 'ONCE label')
+            expectEqual(wed[1].item.tag, 'Một lần', 'ONCE tag')
+            expectEqual(wed[0].item.tag, 'Hằng tuần', 'WEEKLY tag')
+            // Same ID on two weeks: the keys differ (ID + start instant).
+            const items = ct.buildItems(weekly, [])
+            expectEqual(new Set(items.map((i) => i.key)).size, 2, 'WEEKLY occurrence keys')
+            expectEqual(
+              layoutOf(
+                layoutsOf(ct, weekly, [], ct.visibleDays('2026-12-10', 'week'), HCM),
+                '2026-12-09',
+              ).slices.length,
+              1,
+              'second Wednesday',
+            )
+          }
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    await check(
+      'T25c',
+      'schedule grid: half-open day slices (ends at midnight, crosses midnight, starts before the range)',
+      async () => {
+        reset()
+        const { calendarTime: ct } = await load(server)
+        const days = ct.visibleDays('2026-12-02', 'day').concat(['2026-12-03'])
+        // 23:00–00:00 (16:00Z–17:00Z): only on 02/12, shown as 24:00; nothing on 03/12.
+        const ends = layoutsOf(
+          ct,
+          [fixedEvent(1, 'A', 'ONCE', '2026-12-02T16:00:00Z', '2026-12-02T17:00:00Z')],
+          [],
+          days,
+          HCM,
+        )
+        expectEqual(ends[0].slices.length, 1, 'ends at midnight: first day')
+        expectEqual(ends[1].slices.length, 0, 'ends at midnight: not on the next day')
+        expectEqual(ends[0].slices[0].gridText, '23:00–24:00', 'ends at midnight label')
+        // 23:00–01:00 (16:00Z–18:00Z): two slices, one per day.
+        const across = layoutsOf(
+          ct,
+          [fixedEvent(2, 'B', 'ONCE', '2026-12-02T16:00:00Z', '2026-12-02T18:00:00Z')],
+          [],
+          days,
+          HCM,
+        )
+        expectEqual(across[0].slices.length, 1, 'crossing: first day')
+        expectEqual(across[1].slices.length, 1, 'crossing: second day')
+        expectEqual(across[0].slices[0].continuesAfter, true, 'continues after')
+        expectEqual(across[1].slices[0].continuesBefore, true, 'continues before')
+        expectEqual(across[0].slices[0].gridText, '23:00–01:00 (+1)', 'crossing label')
+        expectEqual(across[1].slices[0].grid, null, 'the part after midnight is before 06:00')
+        expectEqual(across[1].slices[0].outside, true, 'the part after midnight is a chip')
+        // Starts before the first visible day: only the visible part is sliced.
+        const before = layoutsOf(
+          ct,
+          [fixedEvent(3, 'C', 'ONCE', '2026-12-01T10:00:00Z', '2026-12-02T10:00:00Z')],
+          [],
+          days,
+          HCM,
+        )
+        expectEqual(before[0].slices.length, 1, 'starts before the range')
+        expectEqual(before[0].slices[0].continuesBefore, true, 'continues before the range')
+        // Items with an unreadable or empty range are dropped.
+        expectEqual(
+          ct.buildItems(
+            [fixedEvent(4, 'D', 'ONCE', '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z')],
+            [],
+          ).length,
+          0,
+          'empty range',
+        )
+        expectEqual(
+          ct.buildItems([fixedEvent(5, 'E', 'ONCE', 'nope', '2026-12-02T10:00:00Z')], []).length,
+          0,
+          'unreadable',
+        )
+      },
+    )
+
+    await check(
+      'T25d',
+      'schedule chips: outside 06:00–24:00 (02:00–03:00 alone, and 05:00–07:00 partly) and a fixed-event-only day',
+      async () => {
+        reset()
+        const { calendarTime: ct, scheduleApi } = await load(server)
+        const days = ['2026-12-02']
+        // 02:00–03:00 Asia/Ho_Chi_Minh = 2026-12-01T19:00Z–20:00Z.
+        const early = layoutsOf(
+          ct,
+          [fixedEvent(1, 'Họp sớm', 'ONCE', '2026-12-01T19:00:00Z', '2026-12-01T20:00:00Z')],
+          [],
+          days,
+          HCM,
+        )
+        const chips = ct.outsideChips(early[0])
+        expectEqual(chips.length, 1, 'one chip')
+        expectEqual(chips[0].title, 'Họp sớm', 'chip title')
+        expectEqual(chips[0].text, '02:00–03:00', 'chip time')
+        expectEqual(chips[0].partial, false, 'nothing drawn in the grid')
+        expectEqual(early[0].slices[0].grid, null, 'no grid block')
+        // The page shows it instead of the empty state.
+        const state = {
+          ...scheduleApi.INITIAL_SCHEDULE_STATE,
+          calendar: {
+            status: 'ready',
+            sessions: [],
+            fixedEvents: [
+              fixedEvent(1, 'Họp sớm', 'ONCE', '2026-12-01T19:00:00Z', '2026-12-01T20:00:00Z'),
+            ],
+          },
+        }
+        expectEqual(
+          scheduleApi.deriveScheduleView(state).showEmptyState,
+          false,
+          'fixed-only: no empty state',
+        )
+        expectEqual(
+          scheduleApi.deriveScheduleView({
+            ...state,
+            calendar: { status: 'ready', sessions: [], fixedEvents: [] },
+          }).showEmptyState,
+          true,
+          'nothing at all: empty state',
+        )
+        // 05:00–07:00 (22:00Z–00:00Z): the part from 06:00 is drawn, the full range is in the chip.
+        const partly = layoutsOf(
+          ct,
+          [fixedEvent(2, 'Sớm', 'ONCE', '2026-12-01T22:00:00Z', '2026-12-02T00:00:00Z')],
+          [],
+          days,
+          HCM,
+        )
+        const slice = partly[0].slices[0]
+        expectEqual(slice.grid.topMin, 0, 'drawn from 06:00')
+        expectEqual(slice.grid.heightMin, 60, 'drawn 06:00–07:00')
+        const partChips = ct.outsideChips(partly[0])
+        expectEqual(partChips[0].text, '05:00–07:00', 'chip keeps the full range')
+        expectEqual(partChips[0].partial, true, 'also drawn in the grid')
+        expectEqual(slice.agendaText, '05:00–07:00', 'agenda keeps the full range')
+      },
+    )
+
+    await check(
+      'T25e',
+      'schedule agenda: overlapping items are separate rows, only PROPOSED can be opened',
+      async () => {
+        reset()
+        const { calendarTime: ct } = await load(server)
+        const days = ['2026-12-02']
+        const events = [
+          fixedEvent(1, 'Trùng 1', 'ONCE', '2026-12-02T03:00:00Z', '2026-12-02T04:00:00Z'),
+          fixedEvent(2, 'Trùng 2', 'ONCE', '2026-12-02T03:00:00Z', '2026-12-02T04:00:00Z'),
+        ]
+        const sessions = [
+          committedSession(10, 'Đã chốt', '2026-12-02T03:30:00Z', '2026-12-02T04:30:00Z'),
+          proposedSession(11, 'Đề xuất', '2026-12-02T03:30:00Z', '2026-12-02T04:30:00Z'),
+        ]
+        const layout = layoutsOf(ct, events, sessions, days, HCM)[0]
+        const rows = ct.agendaRows(layout)
+        expectEqual(rows.length, 4, 'four rows')
+        expectEqual(new Set(rows.map((r) => r.key)).size, 4, 'distinct keys')
+        expectEqual(rows.filter((r) => r.proposed !== null).length, 1, 'one editable row')
+        expectEqual(
+          rows.find((r) => r.proposed !== null).title,
+          'Đề xuất',
+          'the editable row is the PROPOSED session',
+        )
+        expectEqual(rows.find((r) => r.title === 'Đã chốt').label, 'Đã chốt', 'committed label')
+        expectEqual(rows.find((r) => r.title === 'Trùng 1').label, 'Sự kiện cố định', 'fixed label')
+        expectEqual(
+          rows.every((r) => r.text.length > 0),
+          true,
+          'every row has its time',
+        )
+        expectEqual(
+          Math.max(...layout.slices.map((s) => s.depth)) > 0,
+          true,
+          'blocks are staggered',
+        )
+        expectEqual(
+          layout.slices.every((s) => s.grid !== null && s.grid.heightMin > 0),
+          true,
+          'every block is drawn',
+        )
+      },
+    )
+
+    await check(
+      'T25f',
+      'schedule DST outside the grid (New York): chip and agenda keep the true times, offsets and duration',
+      async () => {
+        reset()
+        const { calendarTime: ct } = await load(server)
+        // Fall back: 05:50Z = 01:50 EDT, 06:10Z = 01:10 EST (20 real minutes, the label goes back).
+        const fall = layoutsOf(
+          ct,
+          [fixedEvent(1, 'Lặp', 'ONCE', '2026-11-01T05:50:00Z', '2026-11-01T06:10:00Z')],
+          [],
+          ['2026-11-01'],
+          NY,
+        )[0]
+        expectEqual(fall.slices[0].grid, null, 'not drawn in the grid')
+        const chips = ct.outsideChips(fall)
+        expectEqual(chips.length, 1, 'one chip')
+        expectEqual(chips[0].text, '01:50 GMT-4 → 01:10 GMT-5 (20 phút)', 'chip text')
+        expectEqual(
+          ct.agendaRows(fall)[0].text,
+          '01:50 GMT-4 → 01:10 GMT-5 (20 phút)',
+          'agenda text',
+        )
+        expectEqual(
+          fall.indicator !== null && fall.indicator.startsWith('Đổi giờ'),
+          true,
+          'day indicator',
+        )
+        expectEqual(fall.frame.lengthMin, 1500, 'day length')
+        // Spring forward: 06:30Z = 01:30 EST, 07:30Z = 03:30 EDT (60 real minutes).
+        const spring = layoutsOf(
+          ct,
+          [fixedEvent(2, 'Nhảy', 'ONCE', '2026-03-08T06:30:00Z', '2026-03-08T07:30:00Z')],
+          [],
+          ['2026-03-08'],
+          NY,
+        )[0]
+        expectEqual(
+          ct.outsideChips(spring)[0].text,
+          '01:30 GMT-5 → 03:30 GMT-4 (1 giờ)',
+          'spring chip text',
+        )
+        // Two items inside the repeated hour: instant order, not label order.
+        const two = layoutsOf(
+          ct,
+          [
+            fixedEvent(3, 'Sau', 'ONCE', '2026-11-01T06:20:00Z', '2026-11-01T06:40:00Z'),
+            fixedEvent(4, 'Trước', 'ONCE', '2026-11-01T05:20:00Z', '2026-11-01T05:40:00Z'),
+          ],
+          [],
+          ['2026-11-01'],
+          NY,
+        )[0]
+        expectEqual(
+          ct
+            .agendaRows(two)
+            .map((r) => r.title)
+            .join(','),
+          'Trước,Sau',
+          'instant order',
+        )
+        expectEqual(
+          ct.agendaRows(two)[0].text,
+          '01:20 GMT-4 → 01:40 GMT-4 (20 phút)',
+          'first pass offset',
+        )
+        expectEqual(
+          ct.agendaRows(two)[1].text,
+          '01:20 GMT-5 → 01:40 GMT-5 (20 phút)',
+          'second pass offset',
+        )
+      },
+    )
+
+    await check(
+      'T25g',
+      'schedule DST inside the grid (Santiago, 23:00–24:00 repeated): indicator, offsets, blocks never negative',
+      async () => {
+        reset()
+        const { calendarTime: ct } = await load(server)
+        const days = ['2026-04-03', '2026-04-04', '2026-04-05']
+        const frame = ct.buildDayFrame('2026-04-04', SCL)
+        expectEqual(frame.lengthMin, 1500, '25-hour day')
+        expectEqual(frame.changes.length, 1, 'one change')
+        expectEqual(frame.changes[0].fromOffset, -180, 'from GMT-3')
+        expectEqual(frame.changes[0].toOffset, -240, 'to GMT-4')
+        expectEqual(frame.changes[0].atMs, Date.parse('2026-04-05T03:00:00Z'), 'change instant')
+        const events = [
+          fixedEvent(1, 'Qua giờ', 'ONCE', '2026-04-05T01:30:00Z', '2026-04-05T03:30:00Z'),
+          fixedEvent(2, 'Lần một', 'ONCE', '2026-04-05T02:10:00Z', '2026-04-05T02:40:00Z'),
+          fixedEvent(3, 'Lần hai', 'ONCE', '2026-04-05T03:10:00Z', '2026-04-05T03:40:00Z'),
+          fixedEvent(4, 'Sáng', 'ONCE', '2026-04-04T13:00:00Z', '2026-04-04T14:00:00Z'),
+        ]
+        const layouts = layoutsOf(ct, events, [], days, SCL)
+        const day = layoutOf(layouts, '2026-04-04')
+        expectEqual(
+          day.indicator,
+          'Đổi giờ: 24:00 GMT-3 → 23:00 GMT-4 (ngày dài 25 giờ)',
+          'day indicator',
+        )
+        expectEqual(layoutOf(layouts, '2026-04-03').indicator, null, 'day before: no indicator')
+        expectEqual(layoutOf(layouts, '2026-04-05').indicator, null, 'day after: no indicator')
+        const byTitle = (title) => day.slices.find((s) => s.item.title === title)
+        // Straddles the change: 22:30 GMT-3 → 23:30 GMT-4 is 2 real hours but only 1 hour on the labels.
+        expectEqual(byTitle('Qua giờ').ambiguous, true, 'straddling item is ambiguous')
+        expectEqual(byTitle('Qua giờ').gridText, '22:30 GMT-3 → 23:30 GMT-4', 'straddling label')
+        expectEqual(
+          byTitle('Qua giờ').agendaText,
+          '22:30 GMT-3 → 23:30 GMT-4 (2 giờ)',
+          'straddling agenda',
+        )
+        // No timed block: its bottom edge would imply 23:30 on the hour labels while the real end is 2 hours later.
+        expectEqual(
+          byTitle('Qua giờ').crossesOffset,
+          true,
+          'straddling item crosses the offset change',
+        )
+        expectEqual(
+          byTitle('Qua giờ').grid,
+          null,
+          'no misleading timed block for the crossing item',
+        )
+        expectEqual(
+          byTitle('Qua giờ').outside,
+          false,
+          'it starts inside the grid hours: not a chip either',
+        )
+        expectEqual(ct.outsideChips(day).length, 0, 'no chip for it')
+        // It stays visible through the day indicator and the agenda row (both offsets, true elapsed time).
+        expectEqual(day.indicator !== null, true, 'indicator stays')
+        const crossingRow = ct.agendaRows(day).find((r) => r.title === 'Qua giờ')
+        expectEqual(
+          crossingRow.text,
+          '22:30 GMT-3 → 23:30 GMT-4 (2 giờ)',
+          'agenda row of the crossing item',
+        )
+        expectEqual(crossingRow.proposed, null, 'read-only')
+        // The same wall-clock time twice: both are labelled with their offset, in instant order.
+        expectEqual(byTitle('Lần một').gridText, '23:10 GMT-3 → 23:40 GMT-3', 'first pass label')
+        expectEqual(byTitle('Lần hai').gridText, '23:10 GMT-4 → 23:40 GMT-4', 'second pass label')
+        expectEqual(
+          byTitle('Lần một').grid.topMin,
+          byTitle('Lần hai').grid.topMin,
+          'same label, same place',
+        )
+        expectEqual(
+          ct
+            .agendaRows(day)
+            .map((r) => r.title)
+            .join(','),
+          'Sáng,Qua giờ,Lần một,Lần hai',
+          'agenda in instant order',
+        )
+        // An ordinary item of that day: plain block label, offsets in the agenda.
+        expectEqual(byTitle('Sáng').ambiguous, false, 'morning item is not ambiguous')
+        expectEqual(byTitle('Sáng').gridText, '10:00–11:00', 'morning block label')
+        expectEqual(
+          byTitle('Sáng').agendaText,
+          '10:00 GMT-3 → 11:00 GMT-3 (1 giờ)',
+          'morning agenda',
+        )
+        // Items that do not cross the change keep their normal blocks.
+        expectEqual(byTitle('Sáng').crossesOffset, false, 'morning does not cross')
+        expectEqual(byTitle('Lần một').crossesOffset, false, 'first pass does not cross')
+        expectEqual(byTitle('Lần hai').crossesOffset, false, 'second pass does not cross')
+        for (const slice of day.slices.filter((s) => !s.crossesOffset)) {
+          expectEqual(
+            slice.grid !== null && slice.grid.heightMin > 0,
+            true,
+            `${slice.item.title} height`,
+          )
+          expectEqual(
+            slice.grid.topMin + slice.grid.heightMin <= 1080,
+            true,
+            `${slice.item.title} stays in the grid`,
+          )
+        }
+        // Across the change of day: 22:30 GMT-3 → 00:30 GMT-4 is cut at the real midnight (04:00Z).
+        const split = layoutsOf(
+          ct,
+          [fixedEvent(5, 'Nửa đêm', 'ONCE', '2026-04-05T01:30:00Z', '2026-04-05T04:30:00Z')],
+          [],
+          days,
+          SCL,
+        )
+        const first = layoutOf(split, '2026-04-04').slices[0]
+        const second = layoutOf(split, '2026-04-05').slices[0]
+        expectEqual(
+          first.endMs,
+          Date.parse('2026-04-05T04:00:00Z'),
+          'first slice ends at the next midnight',
+        )
+        expectEqual(second.startMs, Date.parse('2026-04-05T04:00:00Z'), 'second slice starts at it')
+        expectEqual(second.ambiguous, false, 'the second day is ordinary')
+        // A midnight skipped by DST: Cairo 24/04/2026 starts at 01:00 and is 23 hours long.
+        const cairo = ct.buildDayFrame('2026-04-24', 'Africa/Cairo')
+        expectEqual(cairo.lengthMin, 1380, 'Cairo 23-hour day')
+        expectEqual(
+          ct.describeFrame(cairo),
+          'Đổi giờ vào nửa đêm (ngày dài 23 giờ)',
+          'Cairo indicator',
+        )
+      },
+    )
+
+    await check(
+      'T25h',
+      'schedule forms: repeated / missing local times, unchanged instants, Generate defaults in the account zone',
+      async () => {
+        const previousTz = process.env.TZ
+        process.env.TZ = 'UTC'
+        try {
+          reset()
+          const { calendarTime: ct, zoned } = await load(server)
+          expectEqual(
+            zoned.zonedLocalInstants('2026-11-01T01:30', NY).join(','),
+            '2026-11-01T05:30:00.000Z,2026-11-01T06:30:00.000Z',
+            'repeated: two instants',
+          )
+          expectEqual(zoned.zonedLocalInstants('2026-03-08T02:30', NY).length, 0, 'missing: none')
+          expectEqual(
+            zoned.zonedLocalInstants('2026-11-01T09:00', NY).join(','),
+            '2026-11-01T14:00:00.000Z',
+            'ordinary: one',
+          )
+          expectEqual(zoned.zonedLocalInstants('nope', NY).length, 0, 'malformed')
+          expectEqual(
+            zoned.zonedLocalInstants('2026-11-01T09:00', 'Not/AZone').length,
+            0,
+            'unknown zone',
+          )
+          // Existing helper unchanged.
+          expectEqual(
+            zoned.fromZonedLocalInput('2026-11-01T01:30', NY),
+            '2026-11-01T05:30:00.000Z',
+            'fromZonedLocalInput: first occurrence',
+          )
+          expectEqual(
+            zoned.fromZonedLocalInput('2026-03-08T02:30', NY),
+            null,
+            'fromZonedLocalInput: missing',
+          )
+          // Unchanged field: the original instant is kept, even the second one of a repeated hour or one with seconds.
+          const second = ct.resolveFormInput('2026-11-01T01:30', '2026-11-01T06:30:00.000Z', NY)
+          expectEqual(second.kind, 'unchanged', 'unchanged kind')
+          expectEqual(
+            second.iso,
+            '2026-11-01T06:30:00.000Z',
+            'unchanged keeps the second occurrence',
+          )
+          expectEqual(
+            ct.resolveFormInput('2026-12-03T17:00', '2026-12-03T10:00:30Z', HCM).iso,
+            '2026-12-03T10:00:30Z',
+            'unchanged keeps seconds',
+          )
+          // Changed to a repeated time: first occurrence, with both offsets for the note.
+          const repeated = ct.resolveFormInput('2026-11-01T01:30', '2026-11-01T14:00:00.000Z', NY)
+          expectEqual(repeated.kind, 'repeated', 'repeated kind')
+          expectEqual(repeated.iso, '2026-11-01T05:30:00.000Z', 'repeated: first occurrence')
+          expectEqual(repeated.offsets.join(','), 'GMT-4,GMT-5', 'repeated: offsets')
+          // Changed to a time that does not exist, or malformed.
+          expectEqual(ct.resolveFormInput('2026-03-08T02:30', null, NY).kind, 'missing', 'missing')
+          expectEqual(
+            ct.resolveFormInput('2026-03-08T02:30', '2026-03-08T12:00:00Z', NY).kind,
+            'missing',
+            'missing with an original',
+          )
+          for (const bad of [
+            '',
+            'abc',
+            '2026-02-31T10:00',
+            '2026-11-01T25:00',
+            '2026-11-01T10:60',
+          ]) {
+            expectEqual(
+              ct.resolveFormInput(bad, null, NY).kind,
+              'invalid',
+              `invalid ${JSON.stringify(bad)}`,
+            )
+          }
+          expectEqual(
+            ct.resolveFormInput('2026-12-03T10:00', null, HCM).iso,
+            '2026-12-03T03:00:00.000Z',
+            'ordinary',
+          )
+          // Generate defaults: next full local hour, then 7 civil days at the same wall-clock time.
+          const hcm = ct.defaultGenerateWindow(Date.parse('2026-12-03T10:20:00Z'), HCM)
+          expectEqual(hcm.startIso, '2026-12-03T11:00:00.000Z', 'default start (18:00 +07)')
+          expectEqual(
+            hcm.endIso,
+            '2026-12-10T11:00:00.000Z',
+            'default end (18:00 +07, 7 days later)',
+          )
+          const ny = ct.defaultGenerateWindow(Date.parse('2026-10-28T15:20:00Z'), NY)
+          expectEqual(ny.startIso, '2026-10-28T16:00:00.000Z', 'NY default start (12:00 EDT)')
+          expectEqual(
+            ny.endIso,
+            '2026-11-04T17:00:00.000Z',
+            'NY default end keeps 12:00 across the DST change',
+          )
+          const gap = ct.defaultGenerateWindow(Date.parse('2026-03-01T06:20:00Z'), NY)
+          expectEqual(gap.startIso, '2026-03-01T07:00:00.000Z', 'gap default start (02:00 EST)')
+          expectEqual(
+            gap.endIso,
+            '2026-03-08T07:00:00.000Z',
+            'a skipped end falls back to 7 × 24 hours',
+          )
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    // Controller: the zone guard, Retry, Refresh and account sync, late responses.
+    const calendarBody = (zone, fixedEvents = [], sessions = []) =>
+      json(200, {
+        success: true,
+        data: {
+          start: '2026-11-29T17:00:00Z',
+          end: '2026-12-06T17:00:00Z',
+          ...(zone === undefined ? {} : { timezone: zone }),
+          fixedEvents,
+          sessions,
+        },
+      })
+    const calendarCalls = () => calls.filter((c) => c.url.includes('/calendar'))
+    const startScheduleController = async (publishedTo) => {
+      reset({ [KEY]: 'fake-a' })
+      const { scheduleApi } = await load(server)
+      const gates = []
+      useFakeFetch((req) => {
+        if (!req.url.includes('/calendar')) return json(500, { success: false })
+        const gate = deferred()
+        gates.push(gate)
+        return gate.promise
+      })
+      const controller = scheduleApi.createScheduleController((state) => {
+        publishedTo.state = state
+      })
+      return { controller, gates, scheduleApi }
+    }
+    const WINDOW = ['2026-11-29T17:00:00.000Z', '2026-12-06T17:00:00.000Z']
+
+    await check(
+      'T25i',
+      'schedule fixed events from GET /calendar: invalid ones dropped, zone checked, nothing shown on a zone problem',
+      async () => {
+        const seen = { state: null }
+        const { controller, gates } = await startScheduleController(seen)
+        const valid = fixedEvent(1, 'Họp', 'WEEKLY', '2026-12-02T02:00:00Z', '2026-12-02T04:00:00Z')
+        const done = controller.setRange(...WINDOW, HCM)
+        expectEqual(calendarCalls().length, 1, 'one Calendar request')
+        gates[0].release(
+          calendarBody(HCM, [
+            valid,
+            { ...valid, fixedEventId: 'x' },
+            { ...valid, title: 5 },
+            { ...valid, recurrenceType: 'DAILY' },
+            { ...valid, fixedEventId: 3, endAt: valid.startAt },
+            null,
+            fixedEvent(2, 'Một lần', 'ONCE', '2026-12-03T06:00:00Z', '2026-12-03T07:00:00Z'),
+          ]),
+        )
+        await done
+        expectEqual(seen.state.calendar.status, 'ready', 'ready')
+        expectEqual(
+          seen.state.calendar.fixedEvents.map((e) => e.fixedEventId).join(','),
+          '1,2',
+          'only valid events kept',
+        )
+        // Zone problems: nothing is published as data.
+        const seenB = { state: null }
+        const second = await startScheduleController(seenB)
+        const p1 = second.controller.setRange(...WINDOW, HCM)
+        second.gates[0].release(calendarBody('Asia/Tokyo', [valid]))
+        await p1
+        expectEqual(seenB.state.calendar.status, 'zone-mismatch', 'mismatch')
+        expectEqual(seenB.state.calendar.requested, HCM, 'requested zone')
+        expectEqual(seenB.state.calendar.server, 'Asia/Tokyo', 'server zone')
+        expectEqual(calendarCalls().length, 1, 'no automatic second request')
+        expectEqual(
+          calls.some((c) => c.url.includes('/users/me')),
+          false,
+          'the controller never reloads the profile',
+        )
+        for (const zoneValue of [undefined, '', 'Not/AZone']) {
+          const seenC = { state: null }
+          const third = await startScheduleController(seenC)
+          const p = third.controller.setRange(...WINDOW, HCM)
+          third.gates[0].release(calendarBody(zoneValue, [valid]))
+          await p
+          expectEqual(
+            seenC.state.calendar.status,
+            'zone-unverifiable',
+            `unverifiable ${String(zoneValue)}`,
+          )
+        }
+      },
+    )
+
+    await check(
+      'T25j',
+      'schedule Retry: clearRange, Refresh and account sync send no Calendar request; one request after the new range; late responses ignored',
+      async () => {
+        const seen = { state: null }
+        const { controller, gates } = await startScheduleController(seen)
+        // Mismatch, then Retry starts: the range is cleared at once.
+        const first = controller.setRange(...WINDOW, HCM)
+        gates[0].release(calendarBody('Asia/Tokyo'))
+        await first
+        expectEqual(seen.state.calendar.status, 'zone-mismatch', 'mismatch shown')
+        controller.clearRange()
+        expectEqual(seen.state.calendar.status, 'loading', 'cleared at once')
+        await controller.refresh()
+        await controller.syncWithStorage().done
+        await settle()
+        expectEqual(
+          calendarCalls().length,
+          1,
+          'Refresh and account sync send nothing while the range is unset',
+        )
+        // The profile came back (same zone): one new request, computed for that zone.
+        const retry = controller.setRange(...WINDOW, HCM)
+        expectEqual(calendarCalls().length, 2, 'exactly one new request')
+        const params = new URLSearchParams(calendarCalls()[1].url.split('?')[1])
+        expectEqual(params.get('start'), WINDOW[0], 'new request start')
+        expectEqual(params.get('end'), WINDOW[1], 'new request end')
+        gates[1].release(calendarBody('Asia/Tokyo'))
+        await retry
+        expectEqual(seen.state.calendar.status, 'zone-mismatch', 'a new mismatch is shown again')
+        expectEqual(seen.state.calendar.requested, HCM, 'new pair: requested')
+        await settle()
+        expectEqual(calendarCalls().length, 2, 'no loop after a new mismatch')
+        // Zone changed: the next request carries the window of the new zone, and a matching answer is shown.
+        controller.clearRange()
+        const tokyoWindow = ['2026-11-29T15:00:00.000Z', '2026-12-06T15:00:00.000Z']
+        const changed = controller.setRange(...tokyoWindow, 'Asia/Tokyo')
+        expectEqual(
+          new URLSearchParams(calendarCalls()[2].url.split('?')[1]).get('start'),
+          tokyoWindow[0],
+          'request uses the window of the new zone',
+        )
+        gates[2].release(
+          calendarBody('Asia/Tokyo', [
+            fixedEvent(1, 'A', 'ONCE', '2026-12-02T02:00:00Z', '2026-12-02T03:00:00Z'),
+          ]),
+        )
+        await changed
+        expectEqual(seen.state.calendar.status, 'ready', 'ready after a zone change')
+      },
+    )
+
+    await check(
+      'T25k',
+      'schedule late responses: a response of a cleared or replaced request never changes the state',
+      async () => {
+        // Cleared (Retry or no profile): the late answer, matching or not, is dropped.
+        for (const lateZone of [HCM, 'Asia/Tokyo']) {
+          const seen = { state: null }
+          const { controller, gates } = await startScheduleController(seen)
+          const pending = controller.setRange(...WINDOW, HCM)
+          controller.clearRange()
+          gates[0].release(
+            calendarBody(lateZone, [
+              fixedEvent(1, 'A', 'ONCE', '2026-12-02T02:00:00Z', '2026-12-02T03:00:00Z'),
+            ]),
+          )
+          await pending
+          await settle()
+          expectEqual(seen.state.calendar.status, 'loading', `late ${lateZone} after clearRange`)
+        }
+        // Replaced by a newer request that already succeeded: the older, mismatching answer is dropped.
+        const seen = { state: null }
+        const { controller, gates } = await startScheduleController(seen)
+        const older = controller.setRange(...WINDOW, HCM)
+        const newer = controller.setRange(...WINDOW, HCM)
+        gates[1].release(
+          calendarBody(HCM, [
+            fixedEvent(7, 'Mới', 'ONCE', '2026-12-02T02:00:00Z', '2026-12-02T03:00:00Z'),
+          ]),
+        )
+        await newer
+        gates[0].release(calendarBody('Asia/Tokyo'))
+        await older
+        await settle()
+        expectEqual(seen.state.calendar.status, 'ready', 'newer data kept')
+        expectEqual(seen.state.calendar.fixedEvents[0].title, 'Mới', 'newer data kept (title)')
+        // Newer mismatch: the pair shown is the newer one.
+        const seenB = { state: null }
+        const b = await startScheduleController(seenB)
+        const first = b.controller.setRange(...WINDOW, HCM)
+        const secondRun = b.controller.setRange(
+          '2026-11-29T15:00:00.000Z',
+          '2026-12-06T15:00:00.000Z',
+          'Asia/Tokyo',
+        )
+        b.gates[1].release(calendarBody('Asia/Seoul'))
+        await secondRun
+        b.gates[0].release(calendarBody(HCM))
+        await first
+        expectEqual(seenB.state.calendar.status, 'zone-mismatch', 'newer mismatch shown')
+        expectEqual(seenB.state.calendar.requested, 'Asia/Tokyo', 'newer requested zone')
+        expectEqual(seenB.state.calendar.server, 'Asia/Seoul', 'newer server zone')
+      },
+    )
+
+    await check(
+      'T25l',
+      'schedule account change: the new account has no range (its zone is unknown) and the old account answer is dropped',
+      async () => {
+        const seen = { state: null }
+        const { controller, gates } = await startScheduleController(seen)
+        const pending = controller.setRange(...WINDOW, HCM)
+        store.set(KEY, 'fake-b')
+        const sync = controller.syncWithStorage()
+        expectEqual(sync.changed, true, 'account change detected')
+        await sync.done
+        gates[0].release(calendarBody('Asia/Tokyo'))
+        await pending
+        await settle()
+        expectEqual(
+          calendarCalls().length,
+          1,
+          'no Calendar request for the new account before its range is set',
+        )
+        expectEqual(seen.state.calendar.status, 'loading', 'the old answer was dropped')
+        await controller.refresh()
+        expectEqual(calendarCalls().length, 1, 'Refresh sends nothing without a range')
+      },
+    )
+
+    await check(
+      'T25m',
+      'schedule zone state: waiting, profile failure and a profile without a valid zone are three different things',
+      async () => {
+        reset()
+        const { calendarTime: ct } = await load(server)
+        expectEqual(ct.resolveZoneState({ status: 'loading' }).kind, 'wait', 'loading waits')
+        expectEqual(ct.resolveZoneState({ status: 'signed-out' }).kind, 'wait', 'signed-out waits')
+        const failed = ct.resolveZoneState({ status: 'error', message: 'Lỗi mạng' })
+        expectEqual(failed.kind, 'profile-error', 'failure is an error')
+        expectEqual('zone' in failed, false, 'a failed profile never has a zone (no default zone)')
+        const tokyo = ct.resolveZoneState({ status: 'ready', user: { timezone: 'Asia/Tokyo' } })
+        expectEqual(tokyo.kind, 'zone', 'ready with a zone')
+        expectEqual(tokyo.zone, 'Asia/Tokyo', 'the account zone')
+        expectEqual(tokyo.fallback, false, 'no fallback')
+        for (const timezone of [undefined, '', 'Not/AZone']) {
+          const state = ct.resolveZoneState({ status: 'ready', user: { timezone } })
+          expectEqual(state.kind, 'zone', `ready without a valid zone ${String(timezone)}`)
+          expectEqual(state.zone, HCM, 'backend fallback after a successful profile')
+          expectEqual(state.fallback, true, 'fallback flagged')
+        }
+        expectEqual(ct.checkServerZone(HCM, HCM), 'ok', 'same zone')
+        expectEqual(ct.checkServerZone(HCM, 'Asia/Tokyo'), 'mismatch', 'other zone')
+        expectEqual(ct.checkServerZone(HCM, undefined), 'unverifiable', 'no zone')
+        expectEqual(ct.checkServerZone(HCM, 'Not/AZone'), 'unverifiable', 'invalid zone')
+      },
+    )
   } finally {
     await server.close()
   }

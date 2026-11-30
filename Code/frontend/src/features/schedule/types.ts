@@ -27,13 +27,30 @@ export interface CommittedSession {
 /** What the calendar grid renders: editable proposal sessions and read-only committed sessions. */
 export type ScheduleGridSession = ProposedSession | CommittedSession
 
-/** `data` of GET /v1/calendar. Fixed events are not rendered by the schedule page yet (FE-CAL). */
+/** One occurrence of a fixed event from GET /v1/calendar (backend-expanded; WEEKLY repeats the same ID). */
+export interface CalendarFixedEvent {
+  fixedEventId: number
+  title: string
+  recurrenceType: 'ONCE' | 'WEEKLY'
+  startAt: string
+  endAt: string
+}
+
+/** `data` of GET /v1/calendar. Every field is checked on read: the generated response types have no `required`. */
 export interface CalendarResponse {
-  start: string
-  end: string
-  timezone: string
-  sessions: Array<Omit<CommittedSession, 'status'> & { status: string }>
-  fixedEvents: unknown[]
+  start?: string
+  end?: string
+  timezone?: string
+  sessions?: Array<Omit<CommittedSession, 'status'> & { status: string }>
+  fixedEvents?: unknown[]
+}
+
+/** What the schedule page keeps from GET /v1/calendar for one range. */
+export interface CalendarData {
+  sessions: CommittedSession[]
+  fixedEvents: CalendarFixedEvent[]
+  /** The zone the server expanded the fixed events in; null when it sent none. */
+  timezone: string | null
 }
 
 export interface UnscheduledTask {

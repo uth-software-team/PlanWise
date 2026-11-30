@@ -1,70 +1,70 @@
-import { useMemo } from 'react'
-import { Calendar as CalendarIcon, Lock, Sparkles } from 'lucide-react'
-import { cn, formatTimeRange } from '@/lib/utils'
-import type { ProposedSession, ScheduleGridSession } from '../types'
+import { Calendar as CalendarIcon, CalendarClock, Clock, Lock, Sparkles } from 'lucide-react'
+import type { CivilDate } from '@/features/groups/availability'
+import { cn } from '@/lib/utils'
+import {
+  KIND_LABELS,
+  weekdayLabel,
+  type DayLayout,
+  type DaySlice,
+  type ViewMode,
+} from '../calendarTime'
+import type { ProposedSession } from '../types'
 
 interface CalendarGridProps {
-  viewMode: 'week' | 'day'
-  anchorDate: Date
-  sessions: ScheduleGridSession[]
+  viewMode: ViewMode
+  /** One layout per visible civil day of the account zone (see `buildDayLayouts`). */
+  layouts: DayLayout[]
+  /** Today in the account zone, or null while it is not known. */
+  todayDay: CivilDate | null
+  /** Short offset of the account zone, e.g. `GMT+7`. */
+  zoneLabel: string
   /** Show "no sessions" only when the calendar loaded successfully; otherwise render the empty grid. */
   showEmptyState: boolean
   conflictSessionIds: Set<number>
-  /** Only proposal sessions are selectable; committed calendar sessions are read-only. */
+  /** Only PROPOSED sessions are selectable; committed sessions and fixed events are read-only. */
   onSelectSession: (session: ProposedSession) => void
-}
-
-function isProposalSession(session: ScheduleGridSession): session is ProposedSession {
-  return 'version' in session
 }
 
 const START_HOUR = 6
 const END_HOUR = 23
 const HOUR_HEIGHT = 56 // px per hour
 
-function getWeekDays(anchor: Date, mode: 'week' | 'day'): Date[] {
-  if (mode === 'day') {
-    const d = new Date(anchor)
-    d.setHours(0, 0, 0, 0)
-    return [d]
-  }
-  const d = new Date(anchor)
-  const day = d.getDay()
-  const diffToMonday = day === 0 ? -6 : 1 - day
-  d.setDate(d.getDate() + diffToMonday)
-  d.setHours(0, 0, 0, 0)
+const KIND_CLASS = {
+  fixed: 'border border-border bg-muted text-foreground',
+  proposed:
+    'border-2 border-dashed border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-border/30',
+  committed: 'border border-success-border bg-success-soft text-success-soft-foreground',
+} as const
 
-  return Array.from({ length: 7 }, (_, idx) => {
-    const item = new Date(d)
-    item.setDate(d.getDate() + idx)
-    return item
-  })
+function KindIcon({ kind }: { kind: DaySlice['item']['kind'] }) {
+  if (kind === 'fixed') return <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+  if (kind === 'proposed') {
+    return <Sparkles className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+  }
+  return <Lock className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
 }
 
-function isSameLocalDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  )
+function readOnlyTitle(slice: DaySlice): string {
+  const label = KIND_LABELS[slice.item.kind]
+  return `${label}${slice.item.tag ? ` · ${slice.item.tag}` : ''} (chỉ đọc): ${slice.item.title}, ${slice.agendaText}`
 }
 
 export function CalendarGrid({
   viewMode,
-  anchorDate,
-  sessions,
+  layouts,
+  todayDay,
+  zoneLabel,
   showEmptyState,
   conflictSessionIds,
   onSelectSession,
 }: CalendarGridProps) {
-  const days = useMemo(() => getWeekDays(anchorDate, viewMode), [anchorDate, viewMode])
-  const hours = useMemo(
-    () => Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i),
-    [],
-  )
-  const today = new Date()
+  const hours = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i)
+  const columns =
+    viewMode === 'week' ? 'grid-cols-[64px_repeat(7,minmax(0,1fr))]' : 'grid-cols-[64px_1fr]'
+  const hasItems = layouts.some((layout) => layout.slices.length > 0)
+  const hasOutside = layouts.some((layout) => layout.slices.some((slice) => slice.outside))
 
-  if (sessions.length === 0 && showEmptyState) {
+  if (!hasItems && showEmptyState) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
         <div className="rounded-full bg-accent p-3 text-primary">
@@ -85,30 +85,22 @@ export function CalendarGrid({
     <div className="overflow-x-auto rounded-xl border border-border bg-card shadow-xs">
       <div className={cn('min-w-[720px]', viewMode === 'day' && 'min-w-full')}>
         {/* Header row */}
-        <div
-          className={cn(
-            'grid border-b border-border bg-muted/80',
-            viewMode === 'week'
-              ? 'grid-cols-[64px_repeat(7,minmax(0,1fr))]'
-              : 'grid-cols-[64px_1fr]',
-          )}
-        >
+        <div className={cn('grid border-b border-border bg-muted/80', columns)}>
           <div className="border-r border-border px-2 py-3 text-center text-xs font-medium text-muted-foreground">
-            GMT{new Date().getTimezoneOffset() <= 0 ? '+' : '-'}
-            {Math.abs(Math.round(new Date().getTimezoneOffset() / 60))}
+            {zoneLabel}
           </div>
-          {days.map((day) => {
-            const isToday = isSameLocalDay(day, today)
+          {layouts.map((layout) => {
+            const isToday = layout.day === todayDay
             return (
               <div
-                key={day.toISOString()}
+                key={layout.day}
                 className={cn(
                   'border-r border-border px-3 py-2.5 text-center last:border-r-0',
                   isToday && 'bg-accent/60',
                 )}
               >
                 <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {day.toLocaleDateString('en-US', { weekday: 'short' })}
+                  {weekdayLabel(layout.day)}
                 </div>
                 <div
                   className={cn(
@@ -116,21 +108,78 @@ export function CalendarGrid({
                     isToday ? 'bg-primary text-primary-foreground' : 'text-foreground',
                   )}
                 >
-                  {day.getDate()}
+                  {Number(layout.day.slice(8, 10))}
                 </div>
+                {layout.indicator && (
+                  <div
+                    title={layout.indicator}
+                    className="mt-1 inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[11px] font-semibold text-warning-soft-foreground"
+                  >
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    <span>Đổi giờ</span>
+                    <span className="sr-only">{layout.indicator}</span>
+                  </div>
+                )}
               </div>
             )
           })}
         </div>
 
+        {/* Items before 06:00: always visible with title and time (also on touch screens) */}
+        {hasOutside && (
+          <div
+            role="group"
+            aria-label="Mục ngoài khung giờ hiển thị"
+            className={cn('grid border-b border-border bg-muted/30', columns)}
+          >
+            <div className="border-r border-border px-1.5 py-2 text-center text-[11px] font-medium text-muted-foreground">
+              Ngoài khung 06:00–24:00
+            </div>
+            {layouts.map((layout) => (
+              <div
+                key={layout.day}
+                className="space-y-1 border-r border-border p-1 last:border-r-0"
+              >
+                {layout.slices
+                  .filter((slice) => slice.outside)
+                  .map((slice) => {
+                    const proposed = slice.item.proposed
+                    const chip = (
+                      <>
+                        <span className="flex items-center gap-1 font-semibold leading-tight">
+                          <KindIcon kind={slice.item.kind} />
+                          <span className="wrap-break-word">{slice.item.title}</span>
+                        </span>
+                        <span className="block wrap-break-word opacity-80">{slice.agendaText}</span>
+                      </>
+                    )
+                    const chipClass = cn(
+                      'block w-full rounded-md px-1.5 py-1 text-left text-[11px]',
+                      KIND_CLASS[slice.item.kind],
+                    )
+                    return proposed ? (
+                      <button
+                        key={slice.key}
+                        type="button"
+                        onClick={() => onSelectSession(proposed)}
+                        className={cn(chipClass, 'cursor-pointer')}
+                      >
+                        {chip}
+                      </button>
+                    ) : (
+                      <div key={slice.key} className={chipClass} title={readOnlyTitle(slice)}>
+                        {chip}
+                      </div>
+                    )
+                  })}
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Time grid */}
         <div
-          className={cn(
-            'relative grid',
-            viewMode === 'week'
-              ? 'grid-cols-[64px_repeat(7,minmax(0,1fr))]'
-              : 'grid-cols-[64px_1fr]',
-          )}
+          className={cn('relative grid', columns)}
           style={{ height: `${hours.length * HOUR_HEIGHT}px` }}
         >
           {/* Hour labels column */}
@@ -147,95 +196,81 @@ export function CalendarGrid({
           </div>
 
           {/* Day columns */}
-          {days.map((day) => {
-            const daySessions = sessions.filter((s) => isSameLocalDay(new Date(s.startAt), day))
-            return (
-              <div
-                key={day.toISOString()}
-                className="relative border-r border-border last:border-r-0"
-              >
-                {hours.map((h) => (
-                  <div
-                    key={h}
-                    style={{ height: `${HOUR_HEIGHT}px` }}
-                    className="border-b border-border/60"
-                  />
-                ))}
+          {layouts.map((layout) => (
+            <div key={layout.day} className="relative border-r border-border last:border-r-0">
+              {hours.map((h) => (
+                <div
+                  key={h}
+                  style={{ height: `${HOUR_HEIGHT}px` }}
+                  className="border-b border-border/60"
+                />
+              ))}
 
-                {daySessions.map((session) => {
-                  const start = new Date(session.startAt)
-                  const end = new Date(session.endAt)
-                  const startMins = (start.getHours() - START_HOUR) * 60 + start.getMinutes()
-                  const durationMins = Math.max(
-                    25,
-                    Math.round((end.getTime() - start.getTime()) / 60000),
-                  )
-                  const topPx = Math.max(0, (startMins / 60) * HOUR_HEIGHT)
-                  const heightPx = Math.max(28, (durationMins / 60) * HOUR_HEIGHT)
-
-                  const isProposed = session.status === 'PROPOSED'
-                  const hasConflict = conflictSessionIds.has(session.sessionId)
-                  const content = (
-                    <>
-                      <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
-                        <span className="truncate">{session.taskTitle}</span>
-                        {isProposed ? (
-                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-warning" />
-                        ) : (
-                          <Lock className="h-3 w-3 shrink-0 text-success" />
-                        )}
-                      </div>
-                      <div className="truncate text-[11px] opacity-80">
-                        {formatTimeRange(session.startAt, session.endAt)}
-                      </div>
-                    </>
-                  )
-                  const style = { top: `${topPx}px`, height: `${heightPx}px` }
-                  const baseClass =
-                    'absolute inset-x-1.5 z-10 flex flex-col justify-between overflow-hidden rounded-lg px-2.5 py-1.5 text-left text-xs shadow-xs'
-                  const conflictClass =
-                    hasConflict &&
-                    'ring-2 ring-destructive border-destructive bg-destructive-soft text-destructive-soft-foreground'
-
-                  if (!isProposalSession(session)) {
-                    return (
-                      <div
-                        key={`calendar-${session.sessionId}`}
-                        style={style}
-                        title={`${session.status} (read-only)`}
-                        className={cn(
-                          baseClass,
-                          'border border-success-border bg-success-soft text-success-soft-foreground',
-                          conflictClass,
-                        )}
-                      >
-                        {content}
-                      </div>
-                    )
-                  }
-
-                  return (
-                    <button
-                      key={`proposal-${session.sessionId}`}
-                      type="button"
-                      onClick={() => onSelectSession(session)}
-                      style={style}
-                      className={cn(
-                        baseClass,
-                        'transition-all cursor-pointer',
-                        isProposed
-                          ? 'border-2 border-dashed border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-border/30'
-                          : 'border border-success-border bg-success-soft text-success-soft-foreground hover:bg-success-border/30',
-                        conflictClass,
+              {layout.slices.map((slice) => {
+                const block = slice.grid
+                if (block === null) return null
+                const style = {
+                  top: `${(block.topMin / 60) * HOUR_HEIGHT}px`,
+                  height: `${Math.max(28, (block.heightMin / 60) * HOUR_HEIGHT)}px`,
+                  left: `${6 + slice.depth * 8}px`,
+                  right: '6px',
+                }
+                const item = slice.item
+                const hasConflict =
+                  item.sessionId !== null && conflictSessionIds.has(item.sessionId)
+                const baseClass = cn(
+                  'absolute flex flex-col justify-between overflow-hidden rounded-lg px-2.5 py-1.5 text-left text-xs shadow-xs',
+                  item.kind === 'fixed' ? 'z-0' : 'z-10',
+                  KIND_CLASS[item.kind],
+                  hasConflict &&
+                    'ring-2 ring-destructive border-destructive bg-destructive-soft text-destructive-soft-foreground',
+                )
+                const content = (
+                  <>
+                    <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
+                      <span className="truncate">{item.title}</span>
+                      <KindIcon kind={item.kind} />
+                    </div>
+                    <div className="flex items-center gap-1 text-[11px] opacity-80">
+                      {slice.ambiguous && (
+                        <Clock className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />
                       )}
+                      <span className="truncate">
+                        {slice.gridText}
+                        {item.kind === 'fixed' ? ` · ${item.tag}` : ''}
+                      </span>
+                    </div>
+                  </>
+                )
+
+                if (item.proposed === null) {
+                  return (
+                    <div
+                      key={slice.key}
+                      style={style}
+                      title={readOnlyTitle(slice)}
+                      className={baseClass}
                     >
                       {content}
-                    </button>
+                    </div>
                   )
-                })}
-              </div>
-            )
-          })}
+                }
+                const proposed = item.proposed
+                return (
+                  <button
+                    key={slice.key}
+                    type="button"
+                    onClick={() => onSelectSession(proposed)}
+                    style={style}
+                    aria-label={`${KIND_LABELS.proposed}: ${item.title}, ${slice.agendaText}`}
+                    className={cn(baseClass, 'cursor-pointer transition-all')}
+                  >
+                    {content}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
         </div>
       </div>
     </div>

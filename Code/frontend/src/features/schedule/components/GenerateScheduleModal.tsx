@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
-import { fromLocalDateTimeInput, toLocalDateTimeInput } from '@/lib/utils'
+import { toZonedLocalInput } from '@/lib/zoned-time'
+import { defaultGenerateWindow, resolveFormInput, type FormInput } from '../calendarTime'
 import type { GenerateScheduleRequest } from '../types'
 
 interface GenerateScheduleModalProps {
@@ -10,7 +11,26 @@ interface GenerateScheduleModalProps {
   onOpenChange: (open: boolean) => void
   isSubmitting: boolean
   errorMessage: string | null
+  /** The account's IANA zone: the window is read and shown in it, never in the browser zone. */
+  timeZone: string
   onSubmit: (req: GenerateScheduleRequest) => Promise<void>
+}
+
+function fieldProblem(input: FormInput, label: string): string | null {
+  if (input.kind === 'missing') {
+    return `${label}: giờ này không tồn tại ở múi giờ tài khoản do đổi giờ (DST). Hãy chọn giờ khác.`
+  }
+  if (input.kind === 'invalid') return `${label}: giờ nhập không hợp lệ.`
+  return null
+}
+
+function RepeatedNote({ input }: { input: FormInput }) {
+  if (input.kind !== 'repeated') return null
+  return (
+    <p className="mt-1 text-xs text-warning-soft-foreground">
+      Giờ này xuất hiện hai lần do đổi giờ; đang dùng lần đầu ({input.offsets[0]}).
+    </p>
+  )
 }
 
 export function GenerateScheduleModal({
@@ -18,20 +38,16 @@ export function GenerateScheduleModal({
   onOpenChange,
   isSubmitting,
   errorMessage,
+  timeZone,
   onSubmit,
 }: GenerateScheduleModalProps) {
-  const defaultStart = new Date()
-  defaultStart.setMinutes(0, 0, 0)
-  defaultStart.setHours(defaultStart.getHours() + 1)
-
-  const defaultEnd = new Date(defaultStart)
-  defaultEnd.setDate(defaultEnd.getDate() + 7)
-
+  // Defaults are instants (next full local hour, then 7 civil days later); a field left unchanged sends its instant.
+  const [defaults] = useState(() => defaultGenerateWindow(Date.now(), timeZone))
   const [windowStart, setWindowStart] = useState<string>(() =>
-    toLocalDateTimeInput(defaultStart.toISOString()),
+    toZonedLocalInput(defaults.startIso, timeZone),
   )
   const [windowEnd, setWindowEnd] = useState<string>(() =>
-    toLocalDateTimeInput(defaultEnd.toISOString()),
+    toZonedLocalInput(defaults.endIso, timeZone),
   )
   const [taskFilterRaw, setTaskFilterRaw] = useState<string>('')
   const [localError, setLocalError] = useState<string | null>(null)
@@ -40,10 +56,17 @@ export function GenerateScheduleModal({
     e.preventDefault()
     setLocalError(null)
 
-    const startIso = fromLocalDateTimeInput(windowStart)
-    const endIso = fromLocalDateTimeInput(windowEnd)
+    const start = resolveFormInput(windowStart, defaults.startIso, timeZone)
+    const end = resolveFormInput(windowEnd, defaults.endIso, timeZone)
+    const problem = fieldProblem(start, 'Window Start') ?? fieldProblem(end, 'Window End')
+    if (problem || !('iso' in start) || !('iso' in end)) {
+      setLocalError(problem ?? 'Giờ nhập không hợp lệ.')
+      return
+    }
+    const startIso = start.iso
+    const endIso = end.iso
 
-    if (new Date(startIso) >= new Date(endIso)) {
+    if (Date.parse(startIso) >= Date.parse(endIso)) {
       setLocalError('End time must be strictly after start time.')
       return
     }
@@ -89,6 +112,7 @@ export function GenerateScheduleModal({
               onChange={(e) => setWindowStart(e.target.value)}
               className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            <RepeatedNote input={resolveFormInput(windowStart, defaults.startIso, timeZone)} />
           </div>
 
           <div>
@@ -102,8 +126,10 @@ export function GenerateScheduleModal({
               onChange={(e) => setWindowEnd(e.target.value)}
               className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
+            <RepeatedNote input={resolveFormInput(windowEnd, defaults.endIso, timeZone)} />
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">Múi giờ tài khoản: {timeZone}</p>
 
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
