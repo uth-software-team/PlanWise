@@ -4137,6 +4137,326 @@ async function unitChecks() {
         expectEqual(ct.checkServerZone(HCM, 'Not/AZone'), 'unverifiable', 'invalid zone')
       },
     )
+
+    // FIX-05: Confirm rejected with 409 STALE_VERSION reloads the proposal by its ID and never replays the POST.
+    const ok = (data) => json(200, { success: true, data })
+    const proposalBatch = (version, extra = {}) => ({
+      proposalId: 5,
+      version,
+      status: 'PROPOSED',
+      sessions: [
+        {
+          sessionId: 1,
+          taskId: 1,
+          taskTitle: 'T',
+          startAt: '2026-12-02T02:00:00Z',
+          endAt: '2026-12-02T03:00:00Z',
+          status: 'PROPOSED',
+          version: 1,
+        },
+      ],
+      unscheduledTasks: [],
+      ...extra,
+    })
+    const isConfirmPost = (r) => r.method === 'POST' && r.url.endsWith('/schedules/5/confirm')
+    const isProposalGet = (r) => r.method === 'GET' && r.url.endsWith('/schedules/proposals/5')
+    const confirmPosts = () => calls.filter(isConfirmPost)
+    const proposalGets = () => calls.filter(isProposalGet)
+    // `route.get` / `route.post` decide the answers; each test replaces them.
+    const startStaleController = async (seen) => {
+      reset({ [KEY]: 'fake-a' })
+      const { scheduleApi } = await load(server)
+      const route = {
+        get: () => ok(proposalBatch(2)),
+        post: () => stale(),
+      }
+      useFakeFetch((r) => {
+        if (r.url.includes('/schedules/generate')) return ok(proposalBatch(1))
+        if (r.url.includes('/calendar')) return calendarBody(HCM)
+        if (isConfirmPost(r)) return route.post(r)
+        if (isProposalGet(r)) return route.get(r)
+        return json(500, { success: false })
+      })
+      const controller = scheduleApi.createScheduleController((state) => {
+        seen.state = state
+      })
+      await controller.generate({})
+      expectEqual(seen.state.proposal?.version, 1, 'proposal v1 on screen')
+      return { controller, route }
+    }
+
+    await check(
+      'T26a',
+      'stale Confirm: one POST, one GET for the same ID, the fresh version shown, no automatic POST; a later explicit Confirm sends the fresh version',
+      async () => {
+        const seen = { state: null }
+        const { controller, route } = await startStaleController(seen)
+        expectEqual(await controller.confirm(), false, 'the stale Confirm failed')
+        await settle()
+        expectEqual(confirmPosts().length, 1, 'one Confirm POST')
+        expectEqual(proposalGets().length, 1, 'one GET for the proposal just submitted')
+        expectEqual(
+          calls.some((c) => c.url.includes('/calendar')),
+          false,
+          'recovery does not depend on Calendar',
+        )
+        expectEqual(seen.state.proposal.version, 2, 'fresh version shown')
+        expectEqual(seen.state.staleRecovery?.phase, 'review', 'review notice')
+        expectEqual(seen.state.pageError, null, 'no page error')
+        expectEqual(seen.state.isBusy, false, 'not busy')
+        await settle()
+        expectEqual(confirmPosts().length, 1, 'no automatic Confirm POST')
+        route.post = () => ok(proposalBatch(3, { status: 'CONFIRMED' }))
+        expectEqual(await controller.confirm(), true, 'explicit Confirm succeeds')
+        expectEqual(confirmPosts().length, 2, 'second POST only after the click')
+        expectEqual(JSON.parse(confirmPosts()[1].body).version, 2, 'it carries the fresh version')
+        expectEqual(seen.state.proposal, null, 'proposal cleared after success')
+        expectEqual(seen.state.staleRecovery, null, 'notice cleared after success')
+      },
+    )
+
+    await check(
+      'T26b',
+      'stale Confirm: failed or old-version reload keeps Confirm locked with a retry; duplicate Confirm blocked',
+      async () => {
+        const seen = { state: null }
+        const { controller, route } = await startStaleController(seen)
+        route.get = () => json(500, { success: false, code: 'INTERNAL', message: 'boom' })
+        await controller.confirm()
+        await settle()
+        expectEqual(seen.state.staleRecovery?.phase, 'failed', 'reload failed')
+        expectEqual(seen.state.proposal.version, 1, 'the stale proposal stays, locked')
+        expectEqual(await controller.confirm(), false, 'Confirm blocked while failed')
+        expectEqual(confirmPosts().length, 1, 'no second POST')
+        // The GET answers with the old version: still locked.
+        route.get = () => ok(proposalBatch(1))
+        controller.retryStaleRecovery()
+        await settle()
+        expectEqual(seen.state.staleRecovery?.phase, 'failed', 'old version keeps it locked')
+        expectEqual(await controller.confirm(), false, 'Confirm still blocked')
+        // Another proposal ID, or a missing version, never unlocks.
+        route.get = () => ok(proposalBatch(9, { proposalId: 6 }))
+        controller.retryStaleRecovery()
+        await settle()
+        expectEqual(seen.state.staleRecovery?.phase, 'failed', 'other ID keeps it locked')
+        // A newer version unlocks, and only then.
+        route.get = () => ok(proposalBatch(2))
+        controller.retryStaleRecovery()
+        await settle()
+        expectEqual(seen.state.staleRecovery?.phase, 'review', 'newer version unlocks')
+        expectEqual(seen.state.proposal.version, 2, 'fresh version shown')
+        expectEqual(confirmPosts().length, 1, 'still one POST')
+        // Duplicate in-flight Confirm: the second call sends nothing.
+        const gate = deferred()
+        route.post = () => gate.promise
+        const first = controller.confirm()
+        const second = await controller.confirm()
+        expectEqual(second, false, 'duplicate Confirm blocked')
+        expectEqual(confirmPosts().length, 2, 'only one more POST')
+        gate.release(ok(proposalBatch(3, { status: 'CONFIRMED' })))
+        expectEqual(await first, true, 'the first Confirm completes')
+      },
+    )
+
+    await check(
+      'T26c',
+      'stale Confirm: 404 or a finalized proposal clears it with a page notice; loading blocks Confirm',
+      async () => {
+        for (const answer of [
+          () => json(404, { success: false, code: 'NOT_FOUND', message: 'gone' }),
+          () => ok(proposalBatch(2, { status: 'CONFIRMED' })),
+          () => ok(proposalBatch(2, { status: 'CANCELLED' })),
+        ]) {
+          const seen = { state: null }
+          const { controller, route } = await startStaleController(seen)
+          const gate = deferred()
+          route.get = () => gate.promise
+          await controller.confirm()
+          await settle()
+          expectEqual(seen.state.staleRecovery?.phase, 'loading', 'loading')
+          expectEqual(await controller.confirm(), false, 'Confirm blocked while loading')
+          expectEqual(confirmPosts().length, 1, 'no POST while loading')
+          gate.release(answer())
+          await settle()
+          expectEqual(seen.state.proposal, null, 'proposal cleared')
+          expectEqual(seen.state.staleRecovery, null, 'no recovery left')
+          expectEqual(typeof seen.state.pageError, 'string', 'page notice shown')
+          expectEqual(await controller.confirm(), false, 'nothing to confirm')
+          expectEqual(confirmPosts().length, 1, 'no POST afterwards')
+        }
+      },
+    )
+
+    await check(
+      'T26d',
+      'stale Confirm: a late recovery answer after an account switch changes nothing',
+      async () => {
+        const seen = { state: null }
+        const { controller, route } = await startStaleController(seen)
+        const gate = deferred()
+        route.get = () => gate.promise
+        await controller.confirm()
+        await settle()
+        store.set(KEY, 'fake-b')
+        expectEqual(controller.syncWithStorage().changed, true, 'account switched')
+        gate.release(ok(proposalBatch(2)))
+        await settle()
+        expectEqual(seen.state.proposal, null, 'the old proposal is not shown to the new account')
+        expectEqual(seen.state.staleRecovery, null, 'no recovery for the new account')
+        expectEqual(confirmPosts().length, 1, 'no POST for the new account')
+        // A late failure is ignored too.
+        const seenB = { state: null }
+        const b = await startStaleController(seenB)
+        const gateB = deferred()
+        b.route.get = () => gateB.promise
+        await b.controller.confirm()
+        await settle()
+        store.set(KEY, 'fake-c')
+        b.controller.syncWithStorage()
+        gateB.release(json(500, { success: false }))
+        await settle()
+        expectEqual(seenB.state.staleRecovery, null, 'late failure ignored')
+        expectEqual(seenB.state.pageError, null, 'no page error from the old account')
+      },
+    )
+
+    await check(
+      'T26e',
+      'stale Confirm: Refresh and a range change during recovery publish no stale data and never leave it loading',
+      async () => {
+        const sessionData = new Map()
+        globalThis.window = {
+          sessionStorage: {
+            getItem: (k) => sessionData.get(k) ?? null,
+            setItem: (k, v) => sessionData.set(k, String(v)),
+            removeItem: (k) => sessionData.delete(k),
+          },
+        }
+        try {
+          const seen = { state: null }
+          const { controller, route } = await startStaleController(seen)
+          route.get = () => ok(proposalBatch(1))
+          await controller.setRange(...WINDOW, HCM)
+          const gate = deferred()
+          route.get = () => gate.promise
+          await controller.confirm()
+          await settle()
+          expectEqual(seen.state.staleRecovery?.phase, 'loading', 'loading')
+          const getsBefore = proposalGets().length
+          // Refresh and a range change while the recovery GET is pending.
+          await controller.refresh()
+          await controller.setRange('2026-12-06T17:00:00.000Z', '2026-12-13T17:00:00.000Z', HCM)
+          expectEqual(proposalGets().length, getsBefore, 'no competing proposal GET')
+          expectEqual(
+            seen.state.proposal.version,
+            1,
+            'the stale proposal is not replaced by a load',
+          )
+          expectEqual(await controller.confirm(), false, 'Confirm still blocked')
+          gate.release(ok(proposalBatch(2)))
+          await settle()
+          expectEqual(seen.state.staleRecovery?.phase, 'review', 'recovery finished, not stuck')
+          expectEqual(seen.state.proposal.version, 2, 'fresh version shown')
+          // Failed recovery: Refresh keeps it locked and Retry still works.
+          const seenB = { state: null }
+          const b = await startStaleController(seenB)
+          b.route.get = () => ok(proposalBatch(1))
+          await b.controller.setRange(...WINDOW, HCM)
+          b.route.get = () => json(500, { success: false })
+          await b.controller.confirm()
+          await settle()
+          expectEqual(seenB.state.staleRecovery?.phase, 'failed', 'failed')
+          await b.controller.refresh()
+          expectEqual(seenB.state.staleRecovery?.phase, 'failed', 'Refresh keeps it locked')
+          expectEqual(await b.controller.confirm(), false, 'Confirm blocked after Refresh')
+          b.route.get = () => ok(proposalBatch(2))
+          b.controller.retryStaleRecovery()
+          await settle()
+          expectEqual(seenB.state.staleRecovery?.phase, 'review', 'Retry recovers')
+        } finally {
+          delete globalThis.window
+        }
+      },
+    )
+
+    await check(
+      'T26g',
+      'stale Confirm: an older Refresh proposal GET (404) is dropped while recovery runs; a failed recovery keeps the proposal, Confirm locked and Retry usable',
+      async () => {
+        const sessionData = new Map()
+        globalThis.window = {
+          sessionStorage: {
+            getItem: (k) => sessionData.get(k) ?? null,
+            setItem: (k, v) => sessionData.set(k, String(v)),
+            removeItem: (k) => sessionData.delete(k),
+          },
+        }
+        try {
+          const seen = { state: null }
+          const { controller, route } = await startStaleController(seen)
+          route.get = () => ok(proposalBatch(1))
+          await controller.setRange(...WINDOW, HCM)
+          const refreshGate = deferred()
+          const recoveryGate = deferred()
+          const answers = [refreshGate, recoveryGate]
+          route.get = () => answers.shift().promise
+          const refreshing = controller.refresh()
+          await settle()
+          expectEqual(proposalGets().length, 2, 'the Refresh GET is in flight')
+          await controller.confirm()
+          await settle()
+          expectEqual(seen.state.staleRecovery?.phase, 'loading', 'recovery started')
+          expectEqual(proposalGets().length, 3, 'recovery sent its own GET')
+          // The older Refresh GET answers 404 while recovery is pending.
+          refreshGate.release(json(404, { success: false, code: 'NOT_FOUND', message: 'gone' }))
+          await refreshing
+          await settle()
+          expectEqual(seen.state.proposal?.version, 1, 'the proposal stays visible')
+          expectEqual(seen.state.staleRecovery?.phase, 'loading', 'recovery is untouched')
+          expectEqual(seen.state.pageError, null, 'no notice from the dropped GET')
+          // Recovery fails with a network error.
+          recoveryGate.release(Promise.reject(new TypeError('network down')))
+          await settle()
+          expectEqual(seen.state.staleRecovery?.phase, 'failed', 'recovery failed')
+          expectEqual(seen.state.proposal?.version, 1, 'the proposal is still visible')
+          expectEqual(await controller.confirm(), false, 'Confirm stays locked')
+          expectEqual(confirmPosts().length, 1, 'no second POST')
+          route.get = () => ok(proposalBatch(2))
+          controller.retryStaleRecovery()
+          await settle()
+          expectEqual(seen.state.staleRecovery?.phase, 'review', 'Retry still works')
+          expectEqual(seen.state.proposal?.version, 2, 'fresh version shown')
+        } finally {
+          delete globalThis.window
+        }
+      },
+    )
+
+    await check(
+      'T26f',
+      'normal Confirm and non-stale constraint conflicts are unchanged',
+      async () => {
+        const seen = { state: null }
+        const { controller, route } = await startStaleController(seen)
+        route.post = () =>
+          json(409, {
+            success: false,
+            code: 'CONSTRAINT_VIOLATION',
+            message: 'x',
+            data: { conflicts: [{ sessionId: 1, code: 'SESSION_OVERLAP', message: 'overlap' }] },
+          })
+        expectEqual(await controller.confirm(), false, 'conflict: not confirmed')
+        await settle()
+        expectEqual(seen.state.conflicts.length, 1, 'conflicts shown')
+        expectEqual(seen.state.staleRecovery, null, 'no recovery')
+        expectEqual(proposalGets().length, 0, 'no reload for a constraint conflict')
+        expectEqual(seen.state.proposal.version, 1, 'the proposal is kept')
+        route.post = () => ok(proposalBatch(2, { status: 'CONFIRMED' }))
+        expectEqual(await controller.confirm(), true, 'a normal Confirm succeeds')
+        expectEqual(seen.state.proposal, null, 'proposal cleared')
+        expectEqual(confirmPosts().length, 2, 'one POST per click')
+      },
+    )
   } finally {
     await server.close()
   }

@@ -293,6 +293,8 @@ export function SchedulePage() {
             proposal={activeProposal}
             conflicts={schedule.conflicts}
             isBusy={schedule.isBusy}
+            recovery={schedule.staleRecovery}
+            onRetryRecovery={() => controller.retryStaleRecovery()}
             onConfirm={async () => {
               await controller.confirm()
             }}
