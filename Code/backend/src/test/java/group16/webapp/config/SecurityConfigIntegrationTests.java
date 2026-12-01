@@ -10,7 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
+import java.util.UUID;
+
+import group16.webapp.modules.auth.entity.User;
+import group16.webapp.modules.auth.repository.UserRepository;
 import group16.webapp.modules.auth.service.JwtService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,6 +51,17 @@ class SecurityConfigIntegrationTests {
 	@Autowired
 	private JwtEncoder jwtEncoder;
 
+	@Autowired
+	private UserRepository userRepository;
+
+	private final java.util.List<Long> createdUserIds = new java.util.ArrayList<>();
+
+	@AfterEach
+	void deleteCreatedUsers() {
+		userRepository.deleteAllById(createdUserIds);
+		createdUserIds.clear();
+	}
+
 	@Test
 	void protectedEndpointWithoutTokenReturns401Envelope() throws Exception {
 		mockMvc.perform(get(PROTECTED_PATH))
@@ -65,7 +81,7 @@ class SecurityConfigIntegrationTests {
 	@Test
 	void expiredTokenReturns401() throws Exception {
 		Instant past = Instant.now().minus(2, ChronoUnit.HOURS);
-		String token = token(past, past.plus(1, ChronoUnit.HOURS));
+		String token = token(activeUserId(), past, past.plus(1, ChronoUnit.HOURS));
 
 		mockMvc.perform(get(PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isUnauthorized())
@@ -75,12 +91,58 @@ class SecurityConfigIntegrationTests {
 	@Test
 	void validTokenPassesSecurityFilter() throws Exception {
 		Instant now = Instant.now();
-		String token = token(now, now.plus(5, ChronoUnit.MINUTES));
+		String token = token(activeUserId(), now, now.plus(5, ChronoUnit.MINUTES));
 
 		// No controller is mapped there, so an authenticated request reaches MVC and gets 404 (not 401).
 		mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+	}
+
+	@Test
+	void tokenIsRejectedAfterItsAccountIsDeactivated() throws Exception {
+		User user = userRepository.saveAndFlush(new User(
+				"jwt-" + UUID.randomUUID() + "@example.com", "$2a$10$hash", "Jwt Probe", null));
+		createdUserIds.add(user.getId());
+		Instant now = Instant.now();
+		String token = token(user.getId(), now, now.plus(5, ChronoUnit.MINUTES));
+
+		mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isNotFound());
+
+		user.deactivate();
+		userRepository.saveAndFlush(user);
+
+		mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+				.andExpect(jsonPath("$.data").doesNotExist());
+	}
+
+	@Test
+	void tokenForMissingAccountReturns401Envelope() throws Exception {
+		long deletedId = activeUserId();
+		userRepository.deleteById(deletedId);
+		Instant now = Instant.now();
+		String token = token(deletedId, now, now.plus(5, ChronoUnit.MINUTES));
+
+		mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.success").value(false))
+				.andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+				.andExpect(jsonPath("$.data").doesNotExist());
+	}
+
+	@Test
+	void tokenWithNonPositiveOrNonNumericSubjectReturns401() throws Exception {
+		Instant now = Instant.now();
+		for (String subject : new String[] {"abc", "0", "-1"}) {
+			String token = token(subject, JwtService.ISSUER, now, now.plus(5, ChronoUnit.MINUTES));
+			mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+					.andExpect(status().isUnauthorized())
+					.andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+		}
 	}
 
 	@Test
@@ -130,7 +192,7 @@ class SecurityConfigIntegrationTests {
 	@Test
 	void tokenFromAnotherIssuerReturns401() throws Exception {
 		Instant now = Instant.now();
-		String token = token("someone-else", now, now.plus(5, ChronoUnit.MINUTES));
+		String token = token(activeUserId(), "someone-else", now, now.plus(5, ChronoUnit.MINUTES));
 
 		mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isUnauthorized())
@@ -140,21 +202,33 @@ class SecurityConfigIntegrationTests {
 	@Test
 	void tokenWithoutIssuerReturns401() throws Exception {
 		Instant now = Instant.now();
-		String token = token(null, now, now.plus(5, ChronoUnit.MINUTES));
+		String token = token(activeUserId(), null, now, now.plus(5, ChronoUnit.MINUTES));
 
 		mockMvc.perform(get(UNMAPPED_PROTECTED_PATH).header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isUnauthorized())
 				.andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
 	}
 
-	private String token(Instant issuedAt, Instant expiresAt) {
-		return token(JwtService.ISSUER, issuedAt, expiresAt);
+	private String token(long userId, Instant issuedAt, Instant expiresAt) {
+		return token(userId, JwtService.ISSUER, issuedAt, expiresAt);
+	}
+
+	/** Persists an active account in the isolated test database and returns its generated id. */
+	private long activeUserId() {
+		User user = userRepository.saveAndFlush(new User(
+				"jwt-" + UUID.randomUUID() + "@example.com", "$2a$10$hash", "Jwt Probe", null));
+		createdUserIds.add(user.getId());
+		return user.getId();
 	}
 
 	/** {@code issuer == null} leaves the "iss" claim out. */
-	private String token(String issuer, Instant issuedAt, Instant expiresAt) {
+	private String token(long userId, String issuer, Instant issuedAt, Instant expiresAt) {
+		return token(String.valueOf(userId), issuer, issuedAt, expiresAt);
+	}
+
+	private String token(String subject, String issuer, Instant issuedAt, Instant expiresAt) {
 		JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
-				.subject("1")
+				.subject(subject)
 				.issuedAt(issuedAt)
 				.expiresAt(expiresAt);
 		if (issuer != null) {
