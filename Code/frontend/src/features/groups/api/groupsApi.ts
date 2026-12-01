@@ -23,17 +23,6 @@ export function getGroup(groupId: number): Promise<GroupDetail> {
 }
 
 /**
- * POST /groups/{id}/members (201): LEADER only (403). Adds the account with this email as MEMBER.
- * 400 invalid email, 404 no active account with this email (or missing group), 409 already an ACTIVE member.
- */
-export function addMember(groupId: number, email: string): Promise<GroupMember> {
-  return apiRequest<GroupMember>(`/groups/${groupId}/members`, {
-    method: 'POST',
-    body: JSON.stringify({ email }),
-  })
-}
-
-/**
  * DELETE /groups/{id}/members/{userId} (204): the LEADER removes a MEMBER (FE-GR-01b). 403 not LEADER, 404 not an
  * ACTIVE member, 409 DATA_CONFLICT for the LEADER.
  */

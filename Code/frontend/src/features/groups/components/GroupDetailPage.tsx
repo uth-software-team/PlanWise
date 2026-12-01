@@ -19,8 +19,8 @@ import {
   useGroupDetail,
   type WriteResult,
 } from '../groupDetailStore'
-import { AddMemberForm } from './AddMemberForm'
 import { GroupAvailabilityPanel } from './GroupAvailabilityPanel'
+import { GroupInvitationsPanel } from './GroupInvitationsPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupInfoCard } from './GroupInfoCard'
 import { GroupTasksPanel } from './GroupTasksPanel'
@@ -66,7 +66,7 @@ function BackLink() {
   )
 }
 
-/** Group detail (team design 03.09.34, FE-GR-01a): group info, members, and "add member" for the LEADER. */
+/** Group detail (team design 03.09.34, FE-GR-01a): group info, members, and the email invitation panel for the LEADER. */
 export function GroupDetailPage() {
   const groupId = parseGroupId(useParams().groupId)
 
@@ -267,14 +267,8 @@ function GroupDetailView() {
             </div>
           </div>
 
-          {isLeader && (
-            <div className="rounded-xl border border-border bg-card p-6">
-              <h2 className="text-lg font-semibold text-foreground">Quản lý thành viên</h2>
-              <div className="mt-4">
-                <AddMemberForm pendingWrite={pendingWrite} />
-              </div>
-            </div>
-          )}
+          {/* WP-2a: members join by invitation only; the panel is mounted for the LEADER. */}
+          {isLeader && group.id !== undefined && <GroupInvitationsPanel groupId={group.id} />}
         </div>
       </div>
 
@@ -306,7 +300,7 @@ function GroupDetailView() {
             ) : (
               <>
                 <strong className="font-semibold">{action.name}</strong> sẽ không còn xem được nhóm.
-                Bạn có thể thêm lại sau.
+                Bạn có thể mời lại sau.
               </>
             )}
           </p>

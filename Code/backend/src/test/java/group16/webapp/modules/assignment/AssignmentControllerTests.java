@@ -559,9 +559,12 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.isEqualTo("ACCEPTED");
 
 		// Q7: added back → the stored assignments count again.
-		callAuthenticated(HttpMethod.POST, "/v1/groups/" + group.getId() + "/members",
+		String invited = callAuthenticated(HttpMethod.POST, "/v1/groups/" + group.getId() + "/invitations",
 				"{\"email\":\"" + memberC.getEmail() + "\"}")
-				.andExpect(status().is2xxSuccessful());
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		callAs(memberC, HttpMethod.POST,
+				"/v1/group-invitations/" + ((Number) JsonPath.read(invited, "$.data.id")).longValue() + "/accept", null)
+				.andExpect(status().isOk());
 		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).containsExactly(acceptedTask);
 		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
 				.andExpect(status().isOk())

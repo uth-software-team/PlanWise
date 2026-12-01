@@ -76,7 +76,7 @@ function NotificationList() {
       <PageHeader
         eyebrow="Không gian cá nhân"
         title="Thông báo"
-        description="Thông báo về việc được giao và lịch đề xuất của bạn."
+        description="Thông báo về việc được giao, lịch đề xuất và lời mời vào nhóm của bạn."
         actions={
           <>
             <Button
@@ -143,7 +143,7 @@ function NotificationList() {
         <ul className="mt-4 space-y-3">
           {list.items.map((item) => {
             const id = item.id as number
-            const link = notificationLink(item.type)
+            const link = notificationLink(item.type, item)
             return (
               <li
                 key={id}

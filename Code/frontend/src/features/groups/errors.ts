@@ -2,7 +2,7 @@ import { ApiError } from '@/lib/apiClient'
 
 const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
 
-/** Vietnamese text for a group-form field the backend rejected (GroupRequest, MemberAddRequest). */
+/** Vietnamese text for a group-form field the backend rejected (GroupRequest, GroupInvitationRequest). */
 const FIELD_MESSAGES: Record<string, string> = {
   groupName: 'Tên nhóm không được để trống (tối đa 100 ký tự).',
   description: 'Mô tả không hợp lệ.',
@@ -37,8 +37,8 @@ export function createGroupErrorOf(error: unknown): string {
   return `Không tạo được nhóm (${error.status}). Vui lòng thử lại.`
 }
 
-/** Adding a member by email. The group is reloaded for 403/404/409 before this is shown. */
-export function addMemberErrorOf(error: unknown): string {
+/** Inviting by email (WP-2a). The invitation list was reloaded for 403/404/409 before this is shown. */
+export function inviteErrorOf(error: unknown): string {
   if (!(error instanceof ApiError)) return NETWORK
   switch (error.code) {
     case 'INVALID_INPUT':
@@ -46,12 +46,42 @@ export function addMemberErrorOf(error: unknown): string {
     case 'RESOURCE_NOT_FOUND':
       return 'Không tìm thấy tài khoản đang hoạt động với email này.'
     case 'DATA_CONFLICT':
-      return 'Người này đã là thành viên của nhóm.'
+      return 'Không thể mời người này: đó là bạn, người này đã là thành viên, hoặc đã có lời mời đang chờ phản hồi.'
     case 'FORBIDDEN':
-      return 'Bạn không còn quyền thêm thành viên. Thông tin nhóm đã được tải lại.'
+      return 'Bạn không còn quyền mời thành viên. Thông tin đã được tải lại.'
     default:
-      return `Không thêm được thành viên (${error.status}). Vui lòng thử lại.`
+      return `Không gửi được lời mời (${error.status}). Vui lòng thử lại.`
   }
+}
+
+/** The LEADER revokes a PENDING invitation. The list was reloaded for 403/404/409 before this is shown. */
+export function revokeInvitationErrorOf(error: unknown): string {
+  if (!(error instanceof ApiError)) return NETWORK
+  switch (error.code) {
+    case 'DATA_CONFLICT':
+      return 'Lời mời không còn ở trạng thái chờ phản hồi. Danh sách đã được tải lại.'
+    case 'RESOURCE_NOT_FOUND':
+      return 'Không tìm thấy lời mời. Danh sách đã được tải lại.'
+    case 'FORBIDDEN':
+      return 'Bạn không còn quyền thu hồi lời mời. Thông tin đã được tải lại.'
+    default:
+      return `Không thu hồi được lời mời (${error.status}). Vui lòng thử lại.`
+  }
+}
+
+/** Loading the invitation list, the inbox or one invitation. */
+export function invitationLoadErrorOf(error: unknown): string {
+  if (!(error instanceof ApiError)) return NETWORK
+  return `Không tải được lời mời (${error.status}). Vui lòng thử lại.`
+}
+
+/** Accept, decline or revoke on the detail page that was not a plain success. */
+export function invitationActionErrorOf(error: unknown): string {
+  if (!(error instanceof ApiError)) return NETWORK
+  if (error.code === 'DATA_CONFLICT')
+    return 'Lời mời đã thay đổi trạng thái. Nội dung bên dưới đã được tải lại.'
+  if (error.code === 'RESOURCE_NOT_FOUND') return 'Lời mời không còn khả dụng.'
+  return `Không thực hiện được (${error.status}). Vui lòng thử lại.`
 }
 
 /** LEADER removes a MEMBER. The group was reloaded for 403/404/409 before this is shown. */

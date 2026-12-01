@@ -4,11 +4,8 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
-/**
- * Leader adds an existing user by email (G8). Every admission assigns the MEMBER role; a former member's
- * row is reactivated and an old LEADER role is not restored.
- */
-public record MemberAddRequest(
+/** The Leader invites an existing active account by email (WP-2a). Email lookup uses the account normalization. */
+public record GroupInvitationRequest(
         @NotBlank @Email @Size(max = 255) String email
 ) {
 }

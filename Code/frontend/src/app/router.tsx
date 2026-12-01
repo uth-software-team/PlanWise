@@ -15,6 +15,8 @@ import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage'
 import { SettingsPage } from '@/features/auth/components/SettingsPage'
 import { VerifyEmailPage } from '@/features/auth/components/VerifyEmailPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
+import { InvitationDetailPage } from '@/features/groups/components/InvitationDetailPage'
+import { InvitationsInboxPage } from '@/features/groups/components/InvitationsInboxPage'
 import { GroupsPage } from '@/features/groups/components/GroupsPage'
 import { SchedulePage } from '@/features/schedule/components/SchedulePage'
 import { NotificationsPage } from '@/features/notifications/components/NotificationsPage'
@@ -76,6 +78,9 @@ export const router = createBrowserRouter([
           })),
           // Detail pages under a menu path; the sidebar keeps the parent item active (findNavItem).
           { path: '/groups/inbox', element: <PendingAssignmentsPage /> },
+          // WP-2a: group invitations inbox and the detail shared by the recipient and the current LEADER.
+          { path: '/groups/invitations', element: <InvitationsInboxPage /> },
+          { path: '/groups/invitations/:invitationId', element: <InvitationDetailPage /> },
           { path: '/groups/:groupId', element: <GroupDetailPage /> },
         ],
       },

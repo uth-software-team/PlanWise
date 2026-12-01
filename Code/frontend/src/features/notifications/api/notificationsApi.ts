@@ -52,8 +52,28 @@ export function readUnreadCount(value: unknown): number | null {
   return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
 }
 
-/** In-app destination of a notification (the destination page enforces its own authorization). */
-export function notificationLink(type: NotificationType | undefined): string | null {
+const INVITATION_TYPES: ReadonlySet<string> = new Set([
+  'GROUP_INVITED',
+  'GROUP_INVITE_ACCEPTED',
+  'GROUP_INVITE_DECLINED',
+  'GROUP_INVITE_REVOKED',
+])
+
+/**
+ * In-app destination of a notification (the destination page enforces its own authorization). The four group
+ * invitation types link to the shared detail route by invitation id (`referenceType` GROUP_INVITATION); the page
+ * resolves the viewer (recipient or current LEADER) and shows "unavailable" to anyone else.
+ */
+export function notificationLink(
+  type: NotificationType | undefined,
+  reference?: { referenceType?: string; referenceId?: number },
+): string | null {
+  if (type && INVITATION_TYPES.has(type)) {
+    const id = reference?.referenceId
+    return reference?.referenceType === 'GROUP_INVITATION' && isValidNotificationId(id)
+      ? `/groups/invitations/${id}`
+      : null
+  }
   switch (type) {
     case 'TASK_ASSIGNED':
       return '/groups/inbox'
@@ -67,4 +87,8 @@ export function notificationLink(type: NotificationType | undefined): string | n
 export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
   TASK_ASSIGNED: 'Mở việc được giao',
   SCHEDULE_PROPOSAL_READY: 'Mở lịch đề xuất',
+  GROUP_INVITED: 'Xem lời mời',
+  GROUP_INVITE_REVOKED: 'Xem lời mời',
+  GROUP_INVITE_ACCEPTED: 'Xem lời mời đã được chấp nhận',
+  GROUP_INVITE_DECLINED: 'Xem lời mời đã bị từ chối',
 }

@@ -31,3 +31,31 @@ export function successorNameOf(group: {
   const member = (group.members ?? []).find((m) => m.userId === group.successorUserId)
   return memberName(member, 'một thành viên khác')
 }
+
+/** Vietnamese label of a group invitation status (WP-2a). */
+export const INVITATION_STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Đang chờ phản hồi',
+  ACCEPTED: 'Đã chấp nhận',
+  DECLINED: 'Đã từ chối',
+  REVOKED: 'Đã thu hồi',
+}
+
+export function invitationStatusLabel(status: string | undefined): string {
+  return INVITATION_STATUS_LABEL[status ?? ''] ?? status ?? ''
+}
+
+/** Badge variant of an invitation status. */
+export function invitationStatusVariant(
+  status: string | undefined,
+): 'proposed' | 'confirmed' | 'danger' | 'neutral' {
+  switch (status) {
+    case 'PENDING':
+      return 'proposed'
+    case 'ACCEPTED':
+      return 'confirmed'
+    case 'REVOKED':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}

@@ -11,13 +11,13 @@ import group16.webapp.modules.group.dto.GroupRequest;
 import group16.webapp.modules.group.dto.GroupResponse;
 import group16.webapp.modules.group.dto.GroupSummaryResponse;
 import group16.webapp.modules.group.dto.LeaderTransferRequest;
-import group16.webapp.modules.group.dto.MemberAddRequest;
 import group16.webapp.modules.group.dto.MemberResponse;
 import group16.webapp.modules.group.dto.RoleUpdateRequest;
 import group16.webapp.modules.group.entity.GroupMember;
 import group16.webapp.modules.group.entity.TeamGroup;
 import group16.webapp.modules.group.repository.GroupMemberRepository;
 import group16.webapp.modules.group.repository.TeamGroupRepository;
+import group16.webapp.modules.group.service.GroupInvitationService;
 import group16.webapp.modules.group.service.GroupService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -39,12 +39,14 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
     private final TeamGroupRepository groupRepository;
     private final GroupMemberRepository memberRepository;
     private final UserApi userApi;
+    private final GroupInvitationService invitationService;
 
     public GroupServiceImpl(TeamGroupRepository groupRepository, GroupMemberRepository memberRepository,
-                            UserApi userApi) {
+                            UserApi userApi, GroupInvitationService invitationService) {
         this.groupRepository = groupRepository;
         this.memberRepository = memberRepository;
         this.userApi = userApi;
+        this.invitationService = invitationService;
     }
 
     @Override
@@ -91,27 +93,6 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
     }
 
     // ---------- GR-03 membership mutations (serialized per group by the TeamGroup row lock) ----------
-
-    @Override
-    @Transactional
-    public MemberResponse addMember(Long callerId, Long groupId, MemberAddRequest request) {
-        requireActiveCaller(callerId);
-        lockGroup(groupId);
-        requireAllowed(groupId, callerId, GroupRole::canAddMembers);
-        UserSummary target = userApi.findByEmail(request.email())
-                .filter(UserSummary::active)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        Instant now = now();
-        GroupMember member = memberRepository.findByGroupIdAndUserId(groupId, target.id()).orElse(null);
-        if (member == null) {
-            member = new GroupMember(groupId, target.id(), GroupRole.MEMBER, now);
-        } else if (member.getStatus() == MembershipStatus.ACTIVE) {
-            throw new AppException(ErrorCode.DATA_CONFLICT);
-        } else {
-            member.reactivate(now);
-        }
-        return toMemberResponse(memberRepository.saveAndFlush(member), target);
-    }
 
     @Override
     @Transactional
@@ -195,6 +176,8 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
      * the V11 partial unique index allows one ACTIVE LEADER per group and is not deferrable.
      */
     private void handOver(GroupMember oldLeader, GroupMember newLeader, boolean oldLeaderLeaves) {
+        // WP-2a: invitations issued by the outgoing LEADER end here (group lock already held by the caller).
+        invitationService.revokePendingIssuedBy(oldLeader.getGroupId(), oldLeader.getUserId());
         if (oldLeaderLeaves) {
             oldLeader.deactivate(now());
         } else {

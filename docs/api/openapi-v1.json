@@ -148,6 +148,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseGroupInvitationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupInvitationResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseGroupResponse" : {
         "properties" : {
           "code" : {
@@ -293,6 +314,27 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/MemberResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageResponseGroupInvitationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseGroupInvitationResponse"
           },
           "message" : {
             "type" : "string"
@@ -979,6 +1021,65 @@
         },
         "type" : "object"
       },
+      "GroupInvitationRequest" : {
+        "properties" : {
+          "email" : {
+            "format" : "email",
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "email" ],
+        "type" : "object"
+      },
+      "GroupInvitationResponse" : {
+        "properties" : {
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupDescription" : {
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "inviterDisplayName" : {
+            "type" : "string"
+          },
+          "recipientEmail" : {
+            "type" : "string"
+          },
+          "recipientFullName" : {
+            "type" : "string"
+          },
+          "recipientUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "resolvedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "REVOKED" ],
+            "type" : "string"
+          },
+          "viewerRole" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "GroupRequest" : {
         "properties" : {
           "description" : {
@@ -1145,18 +1246,6 @@
         "required" : [ "email", "password" ],
         "type" : "object"
       },
-      "MemberAddRequest" : {
-        "properties" : {
-          "email" : {
-            "format" : "email",
-            "maxLength" : 255,
-            "minLength" : 0,
-            "type" : "string"
-          }
-        },
-        "required" : [ "email" ],
-        "type" : "object"
-      },
       "MemberBusy" : {
         "properties" : {
           "busy" : {
@@ -1267,8 +1356,38 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT" ],
+            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseGroupInvitationResponse" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupInvitationResponse"
+            },
+            "type" : "array"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2458,6 +2577,140 @@
         "tags" : [ "fixed-event-controller" ]
       }
     },
+    "/v1/group-invitations" : {
+      "get" : {
+        "description" : "The caller's own invitations in one state (default PENDING), newest first. Minimal projection: group id appears only once an invitation is ACCEPTED.",
+        "operationId" : "listMyInvitations",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "default" : "PENDING",
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "REVOKED" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
+      }
+    },
+    "/v1/group-invitations/{invitationId}" : {
+      "get" : {
+        "description" : "Shared by both notification audiences. The recipient gets the minimal projection (groupId only after acceptance). The current LEADER of the invitation's group gets the management projection with groupId and the recipient's identity. A former LEADER, an unrelated caller and an unknown id all get 404 RESOURCE_NOT_FOUND.",
+        "operationId" : "getInvitation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "invitationId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
+      }
+    },
+    "/v1/group-invitations/{invitationId}/accept" : {
+      "post" : {
+        "description" : "Recipient only (404 for anyone else). PENDING to ACCEPTED and exactly one ACTIVE MEMBER row in the same transaction. 409 DATA_CONFLICT when the invitation is not PENDING or the inviter no longer leads the group.",
+        "operationId" : "accept",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "invitationId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
+      }
+    },
+    "/v1/group-invitations/{invitationId}/decline" : {
+      "post" : {
+        "description" : "Recipient only (404 for anyone else). PENDING to DECLINED; membership is unchanged. 409 DATA_CONFLICT when the invitation is not PENDING.",
+        "operationId" : "decline",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "invitationId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
+      }
+    },
     "/v1/groups" : {
       "get" : {
         "operationId" : "listMyGroups",
@@ -2500,6 +2753,136 @@
           }
         },
         "tags" : [ "group-controller" ]
+      }
+    },
+    "/v1/groups/{groupId}/invitations" : {
+      "get" : {
+        "description" : "ACTIVE LEADER only. The group's invitations in one state (default PENDING), newest first, with the recipient's identity.",
+        "operationId" : "listGroupInvitations",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "default" : "PENDING",
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "REVOKED" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
+      },
+      "post" : {
+        "description" : "ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient.",
+        "operationId" : "invite",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupInvitationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
+      }
+    },
+    "/v1/groups/{groupId}/invitations/{invitationId}/revoke" : {
+      "post" : {
+        "description" : "ACTIVE LEADER of the group only. PENDING to REVOKED. 404 when the invitation is not in this group; 409 DATA_CONFLICT when it is not PENDING.",
+        "operationId" : "revoke",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "path",
+          "name" : "invitationId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupInvitationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-invitation-controller" ]
       }
     },
     "/v1/groups/{groupId}/tasks" : {
@@ -2686,43 +3069,6 @@
               }
             },
             "description" : "OK"
-          }
-        },
-        "tags" : [ "group-controller" ]
-      }
-    },
-    "/v1/groups/{id}/members" : {
-      "post" : {
-        "operationId" : "addMember",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "id",
-          "required" : true,
-          "schema" : {
-            "format" : "int64",
-            "type" : "integer"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/MemberAddRequest"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "201" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseMemberResponse"
-                }
-              }
-            },
-            "description" : "Created"
           }
         },
         "tags" : [ "group-controller" ]
