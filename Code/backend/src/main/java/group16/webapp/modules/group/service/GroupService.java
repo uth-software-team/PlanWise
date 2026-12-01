@@ -4,7 +4,6 @@ import group16.webapp.modules.group.dto.GroupRequest;
 import group16.webapp.modules.group.dto.GroupResponse;
 import group16.webapp.modules.group.dto.GroupSummaryResponse;
 import group16.webapp.modules.group.dto.LeaderTransferRequest;
-import group16.webapp.modules.group.dto.MemberAddRequest;
 import group16.webapp.modules.group.dto.MemberResponse;
 import group16.webapp.modules.group.dto.RoleUpdateRequest;
 
@@ -30,9 +29,6 @@ public interface GroupService {
 
     /** ACTIVE LEADER only; replaces name and description. */
     GroupResponse updateGroup(Long callerId, Long groupId, GroupRequest request);
-
-    /** ACTIVE LEADER only; adds the user with this email as MEMBER, or reactivates the former membership as MEMBER. */
-    MemberResponse addMember(Long callerId, Long groupId, MemberAddRequest request);
 
     /**
      * ACTIVE LEADER only. Roles cannot change here: requesting the target's current role is a no-op (200), any

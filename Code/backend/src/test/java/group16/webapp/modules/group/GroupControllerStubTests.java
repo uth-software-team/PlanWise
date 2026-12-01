@@ -35,7 +35,7 @@ class GroupControllerStubTests extends AuthenticatedMvcTest {
 	/** Member endpoints implemented in GR-03 (behavior covered by GroupControllerTests). */
 	static Stream<Arguments> memberEndpoints() {
 		return Stream.of(
-				Arguments.of(HttpMethod.POST, "/v1/groups/1/members", "{\"email\":\"member@example.com\"}"),
+				Arguments.of(HttpMethod.POST, "/v1/groups/1/invitations", "{\"email\":\"member@example.com\"}"),
 				Arguments.of(HttpMethod.PATCH, "/v1/groups/1/members/2", "{\"role\":\"LEADER\"}"),
 				Arguments.of(HttpMethod.DELETE, "/v1/groups/1/members/2", null),
 				Arguments.of(HttpMethod.POST, "/v1/groups/1/transfer-leadership", "{\"newLeaderUserId\":2}"));
@@ -66,7 +66,7 @@ class GroupControllerStubTests extends AuthenticatedMvcTest {
 				Arguments.of(HttpMethod.POST, "/v1/groups", "{\"groupName\":\"%s\"}".formatted("x".repeat(101))),
 				Arguments.of(HttpMethod.PUT, "/v1/groups/1", "{}"),
 				Arguments.of(HttpMethod.GET, "/v1/groups/abc", null),
-				Arguments.of(HttpMethod.POST, "/v1/groups/1/members", "{\"email\":\"not-an-email\"}"),
+				Arguments.of(HttpMethod.POST, "/v1/groups/1/invitations", "{\"email\":\"not-an-email\"}"),
 				Arguments.of(HttpMethod.PATCH, "/v1/groups/1/members/2", "{\"role\":\"OWNER\"}"),
 				Arguments.of(HttpMethod.PATCH, "/v1/groups/1/members/2", "{}"),
 				Arguments.of(HttpMethod.POST, "/v1/groups/1/transfer-leadership", "{}"),
@@ -98,8 +98,9 @@ class GroupControllerStubTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.paths['/v1/groups/{id}'].put.responses['200'].content['*/*'].schema['$ref']")
 						.value("#/components/schemas/ApiResponseGroupResponse"))
 				.andExpect(jsonPath(
-						"$.paths['/v1/groups/{id}/members'].post.responses['201'].content['*/*'].schema['$ref']")
-						.value("#/components/schemas/ApiResponseMemberResponse"))
+						"$.paths['/v1/groups/{groupId}/invitations'].post.responses['201'].content['*/*'].schema['$ref']")
+						.value("#/components/schemas/ApiResponseGroupInvitationResponse"))
+				.andExpect(jsonPath("$.paths['/v1/groups/{id}/members']").doesNotExist())
 				.andExpect(jsonPath(
 						"$.paths['/v1/groups/{id}/members/{userId}'].patch.responses['200'].content['*/*'].schema['$ref']")
 						.value("#/components/schemas/ApiResponseMemberResponse"))

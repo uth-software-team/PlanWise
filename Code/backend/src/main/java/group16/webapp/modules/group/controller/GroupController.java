@@ -7,7 +7,6 @@ import group16.webapp.modules.group.dto.GroupRequest;
 import group16.webapp.modules.group.dto.GroupResponse;
 import group16.webapp.modules.group.dto.GroupSummaryResponse;
 import group16.webapp.modules.group.dto.LeaderTransferRequest;
-import group16.webapp.modules.group.dto.MemberAddRequest;
 import group16.webapp.modules.group.dto.MemberResponse;
 import group16.webapp.modules.group.dto.RoleUpdateRequest;
 import group16.webapp.modules.group.service.GroupAvailabilityService;
@@ -32,8 +31,9 @@ import java.util.List;
 
 /**
  * UC-09 groups and members, plus the CG-11 availability endpoint. Group CRUD (GR-02), member management (GR-03) and
- * availability (GR-04) are implemented. A group with ACTIVE members has exactly one ACTIVE LEADER (D16). Errors: 404
- * missing group or target, 403 insufficient membership or role, 409 DATA_CONFLICT for a duplicate member, a role
+ * availability (GR-04) are implemented. Members join only by accepting an invitation (WP-2a,
+ * {@link GroupInvitationController}); there is no direct add. A group with ACTIVE members has exactly one ACTIVE LEADER (D16). Errors: 404
+ * missing group or target, 403 insufficient membership or role, 409 DATA_CONFLICT for a role
  * change or a LEADER leaving without a successor, 409 STALE_VERSION when a leave request no longer matches the
  * caller's role or successor; availability adds 400 INVALID_TIME_RANGE (empty, reversed or longer than 366 days)
  * and 501 NOT_IMPLEMENTED while no calendar provider (CAL-01) exists.
@@ -73,13 +73,6 @@ public class GroupController {
     @PutMapping("/{id}")
     public ApiResponse<GroupResponse> updateGroup(@PathVariable Long id, @Valid @RequestBody GroupRequest request) {
         return ApiResponse.ok(groupService.updateGroup(SecurityUtils.requireCurrentUserId(), id, request));
-    }
-
-    /** ACTIVE LEADER only; adds (or reactivates) the user as MEMBER. */
-    @PostMapping("/{id}/members")
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<MemberResponse> addMember(@PathVariable Long id, @Valid @RequestBody MemberAddRequest request) {
-        return ApiResponse.ok(groupService.addMember(SecurityUtils.requireCurrentUserId(), id, request));
     }
 
     /** ACTIVE LEADER only. Roles cannot change here (D16); use transfer-leadership. */

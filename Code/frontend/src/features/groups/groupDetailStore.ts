@@ -4,7 +4,6 @@ import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
 import {
-  addMember as postMember,
   deleteMember,
   getGroup,
   leaveGroup as deleteSelf,
@@ -177,14 +176,6 @@ async function runWrite<T>(
   if (!isCurrent(ctx)) return { status: 'stale' } // W5
   setSnapshot({ ...snapshot, pendingWrite: false })
   return outcome.ok ? { status: 'ok' } : { status: 'error', error: outcome.error }
-}
-
-/** LEADER adds an account as MEMBER by email; the group is reloaded. */
-export function addMember(email: string): Promise<WriteResult> {
-  return runWrite(
-    (groupId) => postMember(groupId, email),
-    () => 'reload',
-  )
 }
 
 /** LEADER removes a MEMBER (FE-GR-01b); the group is reloaded. */

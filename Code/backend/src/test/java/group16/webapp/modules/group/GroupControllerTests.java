@@ -318,111 +318,17 @@ class GroupControllerTests extends AuthenticatedMvcTest {
 		verify(memberRepository, never()).findByGroupIdAndStatusOrderByJoinedAtAscIdAsc(any(), any());
 	}
 
-	// ---------- POST /v1/groups/{id}/members ----------
+	// ---------- WP-2a: there is no public direct add (the invitation flow is in GroupInvitationControllerTests) ----------
 
 	@Test
-	void leaderAddsExistingUserAsActiveMember() throws Exception {
+	void directMemberAddEndpointIsGoneAndCreatesNoMembership() throws Exception {
 		TeamGroup group = seedGroup(caller(), "Team");
 		User target = newUser("target@example.com");
 
 		callAuthenticated(HttpMethod.POST, membersUri(group), addBody("target@example.com"))
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.success").value(true))
-				.andExpect(jsonPath("$.data.userId").value(target.getId()))
-				.andExpect(jsonPath("$.data.email").value("target@example.com"))
-				.andExpect(jsonPath("$.data.role").value("MEMBER"))
-				.andExpect(jsonPath("$.data.status").value("ACTIVE"))
-				.andExpect(jsonPath("$.data.joinedAt").isNotEmpty());
-
-		GroupMember row = row(group, target);
-		assertThat(row.getRole()).isEqualTo(GroupRole.MEMBER);
-		assertThat(row.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
-		assertThat(row.getLeftAt()).isNull();
-	}
-
-	@Test
-	void addingMissingEmailReturns404() throws Exception {
-		TeamGroup group = seedGroup(caller(), "Team");
-
-		callAuthenticated(HttpMethod.POST, membersUri(group), addBody("nobody@example.com"))
-				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-	}
-
-	@Test
-	void addingInactiveAccountReturns404AndCreatesNoRow() throws Exception {
-		TeamGroup group = seedGroup(caller(), "Team");
-		User target = newUser("inactive@example.com");
-		target.deactivate();
-		userRepository.save(target);
-
-		callAuthenticated(HttpMethod.POST, membersUri(group), addBody("inactive@example.com"))
-				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+				.andExpect(status().is4xxClientError());
 
 		assertThat(memberRepository.findByGroupIdAndUserId(group.getId(), target.getId())).isEmpty();
-	}
-
-	@Test
-	void addingToMissingGroupReturns404() throws Exception {
-		callAuthenticated(HttpMethod.POST, "/v1/groups/999999/members", addBody("x@example.com"))
-				.andExpect(status().isNotFound())
-				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
-	}
-
-	@Test
-	void nonLeadersCannotAddEvenForUnknownEmail() throws Exception {
-		User caller = caller();
-		TeamGroup group = seedGroup(newUser("leader@example.com"), "Team");
-		TeamGroup inactiveGroup = seedGroup(newUser("leader2@example.com"), "Team2");
-		deactivate(addMember(inactiveGroup, caller, GroupRole.LEADER));
-		TeamGroup foreign = seedGroup(newUser("leader3@example.com"), "Foreign");
-		seedGroup(caller, "Mine");
-		addMember(group, caller, GroupRole.MEMBER);
-
-		// 403 comes before the target lookup, so an unknown email does not leak as 404.
-		for (TeamGroup g : List.of(group, inactiveGroup, foreign)) {
-			callAuthenticated(HttpMethod.POST, membersUri(g), addBody("nobody@example.com"))
-					.andExpect(status().isForbidden())
-					.andExpect(jsonPath("$.code").value("FORBIDDEN"));
-		}
-	}
-
-	@Test
-	void addingActiveMemberReturns409AndKeepsRoleAndTimestamps() throws Exception {
-		TeamGroup group = seedGroup(caller(), "Team");
-		User target = newUser("member@example.com");
-		addMember(group, target, GroupRole.MEMBER);
-		GroupSnapshot before = snapshot(row(group, target));
-
-		callAuthenticated(HttpMethod.POST, membersUri(group), addBody("member@example.com"))
-				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
-
-		assertThat(snapshot(row(group, target))).isEqualTo(before);
-	}
-
-	@Test
-	void addingInactiveMemberReactivatesSameRowAsMember() throws Exception {
-		TeamGroup group = seedGroup(caller(), "Team");
-		User target = newUser("former@example.com");
-		Instant oldJoin = Instant.now().minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
-		GroupMember seeded = memberRepository.save(new GroupMember(group.getId(), target.getId(), GroupRole.LEADER, oldJoin));
-		deactivate(seeded);
-
-		callAuthenticated(HttpMethod.POST, membersUri(group), addBody("FORMER@example.com"))
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.data.userId").value(target.getId()))
-				.andExpect(jsonPath("$.data.role").value("MEMBER"))
-				.andExpect(jsonPath("$.data.status").value("ACTIVE"));
-
-		GroupMember row = row(group, target);
-		assertThat(row.getId()).isEqualTo(seeded.getId());
-		assertThat(row.getRole()).isEqualTo(GroupRole.MEMBER);
-		assertThat(row.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
-		assertThat(row.getLeftAt()).isNull();
-		assertThat(row.getJoinedAt()).isAfter(oldJoin);
-		assertThat(memberRepository.findAll().stream().filter(m -> m.getUserId().equals(target.getId()))).hasSize(1);
 	}
 
 	// ---------- PATCH /v1/groups/{id}/members/{userId} ----------
@@ -533,7 +439,8 @@ class GroupControllerTests extends AuthenticatedMvcTest {
 		for (ResultActions call : List.of(
 				callAuthenticated(HttpMethod.DELETE, memberUri(group, b), null),
 				callAuthenticated(HttpMethod.DELETE, memberUri(group, c), null),
-				callAuthenticated(HttpMethod.POST, membersUri(group), addBody("nobody@example.com")),
+				callAuthenticated(HttpMethod.POST, "/v1/groups/" + group.getId() + "/invitations",
+							addBody("nobody@example.com")),
 				callAuthenticated(HttpMethod.POST, transferUri(group), transferBody(c)),
 				callAuthenticated(HttpMethod.PUT, "/v1/groups/" + group.getId(), "{\"groupName\":\"Hijacked\"}"),
 				callAuthenticated(HttpMethod.PATCH, memberUri(group, c), roleBody("MEMBER")))) {

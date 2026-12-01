@@ -36,6 +36,10 @@
 //         mixed rows, late list/detail responses dropped after a group switch, an account switch or close, 403/404
 //         clear everything, other errors keep the page and retry, deadline text in the account zone. Store and labels
 //         only; page effects and rendering are manual checks.
+//     T29 group invitations (WP-2a): notification links for the four invitation types, the LEADER list (invite / revoke
+//         sent once, busy, reload by GET after 4xx), the recipient inbox, and the shared detail (accept / decline /
+//         revoke sent once, a conflict reloads by GET only, 404 = unavailable, account switch drops late results).
+//         Stores and links only; page effects and rendering are manual checks.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -122,6 +126,14 @@ async function load(server) {
   )
   const groupTasksStore = await server.ssrLoadModule('/src/features/groups/groupTasksStore.ts')
   const groupTaskLabels = await server.ssrLoadModule('/src/features/groups/groupTaskLabels.ts')
+  const invitationsApi = await server.ssrLoadModule('/src/features/groups/api/invitationsApi.ts')
+  const leaderInvitations = await server.ssrLoadModule(
+    '/src/features/groups/groupInvitationsStore.ts',
+  )
+  const invitationInbox = await server.ssrLoadModule('/src/features/groups/invitationInboxStore.ts')
+  const invitationDetail = await server.ssrLoadModule(
+    '/src/features/groups/invitationDetailStore.ts',
+  )
   return {
     api,
     auth,
@@ -149,6 +161,10 @@ async function load(server) {
     notificationsApi,
     groupTasksStore,
     groupTaskLabels,
+    invitationsApi,
+    leaderInvitations,
+    invitationInbox,
+    invitationDetail,
   }
 }
 
@@ -210,8 +226,6 @@ const groupWith = (name, members, successorUserId) =>
 const noContent = () => new Response(null, { status: 204 })
 const stale = () =>
   json(409, { success: false, code: 'STALE_VERSION', message: 'Data was changed' })
-const memberCreated = () =>
-  json(201, { success: true, data: { userId: 9, role: 'MEMBER', status: 'ACTIVE' } })
 const forbidden = () => json(403, { success: false, code: 'FORBIDDEN', message: 'Forbidden' })
 
 const json = (status, body) =>
@@ -593,7 +607,8 @@ async function unitChecks() {
     // ---------- T14: group detail store (FE-GR-01a, rules B2) ----------
 
     const isGet = (req) => req.method === 'GET' && req.url.endsWith('/groups/7')
-    const isPost = (req) => req.method === 'POST' && req.url.endsWith('/groups/7/members')
+    // WP-2a: the direct add is gone, so these B2 write rules are exercised with the LEADER's remove (DELETE).
+    const isPost = (req) => req.method === 'DELETE' && req.url.endsWith('/groups/7/members/9')
     const emailsOf = (snapshot) =>
       snapshot.detail.status === 'ready' ? snapshot.detail.group.members.map((m) => m.email) : null
 
@@ -606,7 +621,7 @@ async function unitChecks() {
         const firstGet = deferred()
         let gets = 0
         useFakeFetch((req) => {
-          if (isPost(req)) return memberCreated()
+          if (isPost(req)) return noContent()
           if (isGet(req)) {
             gets += 1
             return gets === 1 ? firstGet.promise : groupBody('G', ['a@x', 'b@x'])
@@ -616,7 +631,7 @@ async function unitChecks() {
         try {
           groups.openGroup(7)
           await settle()
-          expectEqual((await groups.addMember('b@x')).status, 'ok', 'add result')
+          expectEqual((await groups.removeMember(9)).status, 'ok', 'add result')
           firstGet.release(groupBody('G', ['a@x']))
           await settle()
           expectEqual(
@@ -685,12 +700,12 @@ async function unitChecks() {
           try {
             groups.openGroup(7)
             await settle()
-            const pending = groups.addMember('c@x')
+            const pending = groups.removeMember(9)
             auth.setToken('fake-b')
             await settle()
             const fetchCount = calls.length
             const counter = groups.getLoadCounter()
-            postA.release(outcome === 'success' ? memberCreated() : forbidden())
+            postA.release(outcome === 'success' ? noContent() : forbidden())
             expectEqual((await pending).status, 'stale', 'add result')
             await settle()
             expectEqual(calls.length, fetchCount, 'requests after the stale add')
@@ -721,11 +736,11 @@ async function unitChecks() {
         try {
           groups.openGroup(7)
           await settle()
-          const pending = groups.addMember('b@x')
+          const pending = groups.removeMember(9)
           groups.closeGroup()
           groups.openGroup(7)
           await settle()
-          post.release(memberCreated())
+          post.release(noContent())
           expectEqual((await pending).status, 'stale', 'add result')
           await settle()
           expectEqual(gets, 2, 'GETs (first open + reopen only)')
@@ -748,14 +763,14 @@ async function unitChecks() {
           const reloadGet = deferred()
           let gets = 0
           useFakeFetch((req) => {
-            if (isPost(req)) return memberCreated()
+            if (isPost(req)) return noContent()
             gets += 1
             return gets === 1 ? groupBody('G', ['a@x']) : reloadGet.promise
           })
           try {
             groups.openGroup(7)
             await settle()
-            const pending = groups.addMember('b@x')
+            const pending = groups.removeMember(9)
             await settle()
             expectEqual(gets, 2, 'reload GET started')
             groups.closeGroup()
@@ -787,7 +802,7 @@ async function unitChecks() {
         useFakeFetch((req) => {
           if (isPost(req)) {
             posts += 1
-            return posts === 1 ? firstPost.promise : memberCreated()
+            return posts === 1 ? firstPost.promise : noContent()
           }
           gets += 1
           return gets === 2 ? reloadGet.promise : groupBody('G', ['a@x'])
@@ -795,9 +810,9 @@ async function unitChecks() {
         try {
           groups.openGroup(7)
           await settle()
-          const first = groups.addMember('x@x')
+          const first = groups.removeMember(9)
           expectEqual(
-            (await groups.addMember('y@x')).status,
+            (await groups.removeMember(9)).status,
             'busy',
             'second add while POST pending',
           )
@@ -807,7 +822,7 @@ async function unitChecks() {
             true,
             'pendingWrite during POST',
           )
-          firstPost.release(memberCreated())
+          firstPost.release(noContent())
           await settle()
           expectEqual(gets, 2, 'reload GET started')
           expectEqual(
@@ -815,7 +830,7 @@ async function unitChecks() {
             true,
             'pendingWrite during reload',
           )
-          expectEqual((await groups.addMember('y@x')).status, 'busy', 'second add during reload')
+          expectEqual((await groups.removeMember(9)).status, 'busy', 'second add during reload')
           reloadGet.release(groupBody('G', ['a@x', 'x@x']))
           expectEqual((await first).status, 'ok', 'first add result')
           expectEqual(
@@ -823,7 +838,7 @@ async function unitChecks() {
             false,
             'pendingWrite after reload',
           )
-          expectEqual((await groups.addMember('y@x')).status, 'ok', 'second add afterwards')
+          expectEqual((await groups.removeMember(9)).status, 'ok', 'second add afterwards')
           expectEqual(posts, 2, 'POSTs sent in total')
         } finally {
           groups.closeGroup()
@@ -5314,6 +5329,409 @@ async function unitChecks() {
           expectEqual(detail.task.assignee, null, 'detail assignee stays null')
         } finally {
           groupTasksStore.closeGroupTasks()
+        }
+      },
+    )
+
+    // ---------- T29: group invitations (WP-2a) ----------
+
+    const invRow = (id, extra = {}) => ({
+      id,
+      viewerRole: 'LEADER',
+      groupName: 'G',
+      status: 'PENDING',
+      groupId: 7,
+      recipientEmail: `r${id}@x`,
+      createdAt: '2026-12-02T01:00:00Z',
+      ...extra,
+    })
+    const invPage = (rows, extra = {}) =>
+      json(200, {
+        success: true,
+        data: {
+          content: rows,
+          page: 0,
+          size: 20,
+          totalElements: rows.length,
+          totalPages: 1,
+          last: true,
+          ...extra,
+        },
+      })
+    const invOne = (id, extra = {}, status = 200) =>
+      json(status, { success: true, data: invRow(id, extra) })
+    const invConflict = () =>
+      json(409, { success: false, code: 'DATA_CONFLICT', message: 'Conflict' })
+    const invNotFound = () =>
+      json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'Not found' })
+    const invBadInput = () => json(400, { success: false, code: 'INVALID_INPUT', message: 'Bad' })
+    const invForbidden = () =>
+      json(403, { success: false, code: 'FORBIDDEN', message: 'Forbidden' })
+    const invGetCount = () => calls.filter((c) => c.method === 'GET').length
+    const invPostCount = () => calls.filter((c) => c.method === 'POST').length
+
+    await check(
+      'T29a',
+      'invitations: the four notification types link to the shared detail',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { notificationsApi } = await load(server)
+        const ref = (id, referenceType = 'GROUP_INVITATION') => ({ referenceType, referenceId: id })
+        for (const type of [
+          'GROUP_INVITED',
+          'GROUP_INVITE_ACCEPTED',
+          'GROUP_INVITE_DECLINED',
+          'GROUP_INVITE_REVOKED',
+        ]) {
+          expectEqual(
+            notificationsApi.notificationLink(type, ref(42)),
+            '/groups/invitations/42',
+            type,
+          )
+          expectEqual(notificationsApi.notificationLink(type, ref(0)), null, `${type} id 0`)
+          expectEqual(notificationsApi.notificationLink(type, ref(-3)), null, `${type} negative id`)
+          expectEqual(
+            notificationsApi.notificationLink(type, ref(1.5)),
+            null,
+            `${type} fractional id`,
+          )
+          expectEqual(
+            notificationsApi.notificationLink(type, ref(42, 'TASK_ASSIGNMENT')),
+            null,
+            `${type} foreign reference`,
+          )
+          expectEqual(notificationsApi.notificationLink(type), null, `${type} without reference`)
+          expectEqual(
+            typeof notificationsApi.NOTIFICATION_LINK_LABEL[type],
+            'string',
+            `${type} label`,
+          )
+        }
+        // Existing links are untouched.
+        expectEqual(
+          notificationsApi.notificationLink('TASK_ASSIGNED'),
+          '/groups/inbox',
+          'assignment',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('SCHEDULE_PROPOSAL_READY'),
+          '/schedule',
+          'schedule',
+        )
+      },
+    )
+
+    await check(
+      'T29b',
+      'invitations: LEADER list, invite sent once, busy, reload by GET',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { leaderInvitations: inv } = await load(server)
+        const firstPost = deferred()
+        let pending = [invRow(3)]
+        let posts = 0
+        useFakeFetch((req) => {
+          if (req.method === 'POST') {
+            posts += 1
+            return firstPost.promise
+          }
+          return invPage(pending)
+        })
+        try {
+          inv.openGroupInvitations(7)
+          await settle()
+          expectEqual(
+            calls[0].url,
+            '/api/v1/groups/7/invitations?status=PENDING&page=0&size=20',
+            'list URL',
+          )
+          expectEqual(inv.getGroupInvitationsSnapshot().items.length, 1, 'rows')
+          const first = inv.inviteByEmail('new@x')
+          expectEqual((await inv.inviteByEmail('other@x')).status, 'busy', 'second invite')
+          expectEqual(inv.getGroupInvitationsSnapshot().inviting, true, 'inviting')
+          expectEqual(posts, 1, 'POSTs while in flight')
+          expectEqual(calls.at(-1).url, '/api/v1/groups/7/invitations', 'POST URL')
+          expectEqual(calls.at(-1).body, JSON.stringify({ email: 'new@x' }), 'POST body')
+          pending = [invRow(4), invRow(3)]
+          firstPost.release(invOne(4, {}, 201))
+          expectEqual((await first).status, 'ok', 'first result')
+          expectEqual(posts, 1, 'POSTs in total')
+          const snap = inv.getGroupInvitationsSnapshot()
+          expectEqual(snap.inviting, false, 'inviting after reload')
+          expectEqual(JSON.stringify(snap.items.map((i) => i.id)), '[4,3]', 'list after reload')
+        } finally {
+          inv.closeGroupInvitations()
+        }
+      },
+    )
+
+    for (const [name, answer, reloads] of [
+      ['409', invConflict, true],
+      ['404', invNotFound, true],
+      ['400', invBadInput, false],
+    ]) {
+      await check(
+        'T29c',
+        `invitations: invite ${name} ${reloads ? 'reloads by GET' : 'does not reload'}`,
+        async () => {
+          reset({ [KEY]: 'fake-a' })
+          const { leaderInvitations: inv } = await load(server)
+          useFakeFetch((req) => (req.method === 'POST' ? answer() : invPage([invRow(3)])))
+          try {
+            inv.openGroupInvitations(7)
+            await settle()
+            const before = invGetCount()
+            const result = await inv.inviteByEmail('x@x')
+            expectEqual(result.status, 'error', 'result')
+            expectEqual(invGetCount() - before, reloads ? 1 : 0, 'reload GETs')
+            expectEqual(invPostCount(), 1, 'POSTs')
+            expectEqual(inv.getGroupInvitationsSnapshot().inviting, false, 'inviting released')
+          } finally {
+            inv.closeGroupInvitations()
+          }
+        },
+      )
+    }
+
+    await check('T29d', 'invitations: revoke by id, once, busy; 409 reloads by GET', async () => {
+      reset({ [KEY]: 'fake-a' })
+      const { leaderInvitations: inv } = await load(server)
+      const post = deferred()
+      let posts = 0
+      useFakeFetch((req) => {
+        if (req.method === 'POST') {
+          posts += 1
+          return post.promise
+        }
+        return invPage([invRow(5), invRow(6)])
+      })
+      try {
+        inv.openGroupInvitations(7)
+        await settle()
+        const first = inv.revokePending(5)
+        expectEqual((await inv.revokePending(5)).status, 'busy', 'same id twice')
+        expectEqual((await inv.revokePending(99)).status, 'busy', 'unknown id sends nothing')
+        expectEqual(posts, 1, 'POSTs')
+        expectEqual(calls.at(-1).url, '/api/v1/groups/7/invitations/5/revoke', 'revoke URL')
+        expectEqual(JSON.stringify(inv.getGroupInvitationsSnapshot().busyIds), '[5]', 'busy ids')
+        const gets = invGetCount()
+        post.release(invConflict())
+        expectEqual((await first).status, 'error', 'invConflict result')
+        expectEqual(invGetCount() - gets, 1, 'reload GET')
+        expectEqual(posts, 1, 'no second POST')
+        expectEqual(inv.getGroupInvitationsSnapshot().busyIds.length, 0, 'busy released')
+      } finally {
+        inv.closeGroupInvitations()
+      }
+    })
+
+    await check(
+      'T29e',
+      'invitations: 403 clears the list; late results of another account are dropped',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { leaderInvitations: inv, auth } = await load(server)
+        const lateA = deferred()
+        useFakeFetch((req) => (req.auth === 'Bearer fake-a' ? lateA.promise : invForbidden()))
+        try {
+          inv.openGroupInvitations(7)
+          auth.setToken('fake-b')
+          expectEqual(inv.getGroupInvitationsSnapshot().status, 'loading', 'status after switch')
+          lateA.release(invPage([invRow(1)]))
+          await settle()
+          const snap = inv.getGroupInvitationsSnapshot()
+          expectEqual(snap.status, 'forbidden', 'B is not the LEADER')
+          expectEqual(snap.items.length, 0, 'nothing of A or of the group stays')
+        } finally {
+          inv.closeGroupInvitations()
+        }
+      },
+    )
+
+    await check('T29f', 'invitations: inbox GETs, paging, and an account switch', async () => {
+      reset({ [KEY]: 'fake-a' })
+      const { invitationInbox: inbox, auth } = await load(server)
+      const lateA = deferred()
+      useFakeFetch((req) =>
+        req.auth === 'Bearer fake-a'
+          ? lateA.promise
+          : invPage([invRow(8, { viewerRole: 'RECIPIENT' })], {
+              totalPages: 2,
+              totalElements: 21,
+            }),
+      )
+      try {
+        inbox.openInvitationInbox()
+        auth.setToken('fake-b')
+        await settle()
+        expectEqual(calls[0].url, '/api/v1/group-invitations?status=PENDING&page=0&size=20', 'URL')
+        expectEqual(calls[0].auth, 'Bearer fake-a', 'first request was A')
+        lateA.release(invPage([invRow(1)]))
+        await settle()
+        const snap = inbox.getInvitationInboxSnapshot()
+        expectEqual(snap.status, 'ready', 'status')
+        expectEqual(JSON.stringify(snap.items.map((i) => i.id)), '[8]', 'only the account B rows')
+        inbox.goToInvitationPage(1)
+        await settle()
+        expectEqual(
+          calls.at(-1).url,
+          '/api/v1/group-invitations?status=PENDING&page=1&size=20',
+          'page 2 URL',
+        )
+      } finally {
+        inbox.closeInvitationInbox()
+      }
+    })
+
+    await check(
+      'T29g',
+      'invitations: detail accept sent once, response replaces, busy',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { invitationDetail: detail } = await load(server)
+        const post = deferred()
+        let posts = 0
+        useFakeFetch((req) => {
+          if (req.method === 'POST') {
+            posts += 1
+            return post.promise
+          }
+          return invOne(9, { viewerRole: 'RECIPIENT', groupId: undefined })
+        })
+        try {
+          detail.openInvitation(9)
+          await settle()
+          expectEqual(calls[0].url, '/api/v1/group-invitations/9', 'GET URL')
+          const first = detail.acceptCurrent()
+          expectEqual((await detail.acceptCurrent()).status, 'busy', 'accept twice')
+          expectEqual((await detail.declineCurrent()).status, 'busy', 'decline while accepting')
+          expectEqual(posts, 1, 'POSTs')
+          expectEqual(calls.at(-1).url, '/api/v1/group-invitations/9/accept', 'accept URL')
+          post.release(invOne(9, { viewerRole: 'RECIPIENT', status: 'ACCEPTED', groupId: 7 }))
+          const result = await first
+          expectEqual(result.status, 'ok', 'result')
+          const snap = detail.getInvitationSnapshot()
+          expectEqual(snap.invitation.status, 'ACCEPTED', 'status shown')
+          expectEqual(snap.invitation.groupId, 7, 'groupId after acceptance')
+          expectEqual(snap.busy, false, 'busy released')
+          expectEqual((await detail.acceptCurrent()).status, 'ignored', 'terminal: nothing sent')
+          expectEqual(posts, 1, 'still one POST')
+        } finally {
+          detail.closeInvitation()
+        }
+      },
+    )
+
+    for (const [name, answer] of [
+      ['409', invConflict],
+      ['404', invNotFound],
+      ['500', () => json(500, { success: false })],
+    ]) {
+      await check(
+        'T29h',
+        `invitations: detail decline ${name} reloads by GET and never repeats the POST`,
+        async () => {
+          reset({ [KEY]: 'fake-a' })
+          const { invitationDetail: detail } = await load(server)
+          let stored = 'PENDING'
+          useFakeFetch((req) =>
+            req.method === 'POST'
+              ? answer()
+              : invOne(9, { viewerRole: 'RECIPIENT', status: stored }),
+          )
+          try {
+            detail.openInvitation(9)
+            await settle()
+            stored = 'REVOKED'
+            const gets = invGetCount()
+            const result = await detail.declineCurrent()
+            expectEqual(result.status, 'recovered', 'result')
+            expectEqual(invPostCount(), 1, 'POSTs')
+            expectEqual(invGetCount() - gets, 1, 'reload GET')
+            const snap = detail.getInvitationSnapshot()
+            expectEqual(snap.invitation.status, 'REVOKED', 'terminal state shown')
+            expectEqual(snap.busy, false, 'busy released')
+            expectEqual(
+              (await detail.declineCurrent()).status,
+              'ignored',
+              'no action when terminal',
+            )
+            expectEqual(invPostCount(), 1, 'still one POST')
+          } finally {
+            detail.closeInvitation()
+          }
+        },
+      )
+    }
+
+    await check(
+      'T29i',
+      'invitations: detail 404/403 shows nothing; 400 keeps the invitation',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { invitationDetail: detail } = await load(server)
+        let get = () => invNotFound()
+        useFakeFetch((req) => (req.method === 'POST' ? invBadInput() : get()))
+        try {
+          detail.openInvitation(9)
+          await settle()
+          let snap = detail.getInvitationSnapshot()
+          expectEqual(snap.status, 'unavailable', '404 status')
+          expectEqual(snap.invitation, null, 'no data on screen')
+          detail.closeInvitation()
+          get = () => invForbidden()
+          detail.openInvitation(9)
+          await settle()
+          expectEqual(detail.getInvitationSnapshot().status, 'unavailable', '403 status')
+          detail.closeInvitation()
+          get = () => invOne(9, { viewerRole: 'RECIPIENT' })
+          detail.openInvitation(9)
+          await settle()
+          const result = await detail.acceptCurrent()
+          expectEqual(result.status, 'error', '400 result')
+          snap = detail.getInvitationSnapshot()
+          expectEqual(snap.invitation.status, 'PENDING', 'invitation unchanged')
+          expectEqual(snap.busy, false, 'busy released')
+        } finally {
+          detail.closeInvitation()
+        }
+      },
+    )
+
+    await check(
+      'T29j',
+      'invitations: LEADER revoke needs the group id of the view; a late result after an account switch is dropped',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { invitationDetail: detail, auth } = await load(server)
+        const post = deferred()
+        let withGroup = false
+        useFakeFetch((req) => {
+          if (req.method === 'POST') return post.promise
+          return req.auth === 'Bearer fake-a'
+            ? invOne(9, withGroup ? {} : { groupId: undefined })
+            : invNotFound()
+        })
+        try {
+          detail.openInvitation(9)
+          await settle()
+          expectEqual((await detail.revokeCurrent()).status, 'ignored', 'no group id')
+          expectEqual(invPostCount(), 0, 'POSTs without a group id')
+          detail.closeInvitation()
+          withGroup = true
+          detail.openInvitation(9)
+          await settle()
+          const pending = detail.revokeCurrent()
+          expectEqual(calls.at(-1).url, '/api/v1/groups/7/invitations/9/revoke', 'revoke URL')
+          auth.setToken('fake-b')
+          await settle()
+          post.release(invOne(9, { status: 'REVOKED' }))
+          expectEqual((await pending).status, 'stale', 'result after the switch')
+          await settle()
+          expectEqual(detail.getInvitationSnapshot().status, 'unavailable', 'B cannot see it')
+          expectEqual(detail.getInvitationSnapshot().invitation, null, 'nothing of A stays')
+        } finally {
+          detail.closeInvitation()
         }
       },
     )

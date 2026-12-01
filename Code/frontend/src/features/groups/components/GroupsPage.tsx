@@ -1,6 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ChevronRight, Inbox, Lock, Plus, RefreshCw, Users } from 'lucide-react'
+import {
+  ArrowRight,
+  ChevronRight,
+  Inbox,
+  Lock,
+  MailOpen,
+  Plus,
+  RefreshCw,
+  Users,
+} from 'lucide-react'
 
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -65,6 +74,12 @@ export function GroupsPage() {
                 Việc được giao
               </Link>
             </Button>
+            <Button asChild variant="outline" className="h-11">
+              <Link to="/groups/invitations">
+                <MailOpen aria-hidden="true" />
+                Lời mời vào nhóm
+              </Link>
+            </Button>
             <Button className="h-11" onClick={() => setCreateOpen(true)}>
               <Plus aria-hidden="true" />
               Tạo nhóm
@@ -108,7 +123,7 @@ export function GroupsPage() {
             <Users aria-hidden="true" className="mx-auto size-8 text-muted-foreground" />
             <p className="mt-3 font-medium text-foreground">Bạn chưa tham gia nhóm nào</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Tạo nhóm mới, hoặc nhờ trưởng nhóm thêm bạn bằng email.
+              Tạo nhóm mới, hoặc nhờ trưởng nhóm mời bạn bằng email.
             </p>
           </div>
         )}

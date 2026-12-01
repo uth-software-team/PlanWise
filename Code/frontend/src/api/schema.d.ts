@@ -308,6 +308,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/group-invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's own invitations in one state (default PENDING), newest first. Minimal projection: group id appears only once an invitation is ACCEPTED. */
+        get: operations["listMyInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/group-invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Shared by both notification audiences. The recipient gets the minimal projection (groupId only after acceptance). The current LEADER of the invitation's group gets the management projection with groupId and the recipient's identity. A former LEADER, an unrelated caller and an unknown id all get 404 RESOURCE_NOT_FOUND. */
+        get: operations["getInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/group-invitations/{invitationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Recipient only (404 for anyone else). PENDING to ACCEPTED and exactly one ACTIVE MEMBER row in the same transaction. 409 DATA_CONFLICT when the invitation is not PENDING or the inviter no longer leads the group. */
+        post: operations["accept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/group-invitations/{invitationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Recipient only (404 for anyone else). PENDING to DECLINED; membership is unchanged. 409 DATA_CONFLICT when the invitation is not PENDING. */
+        post: operations["decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/groups": {
         parameters: {
             query?: never;
@@ -318,6 +386,41 @@ export interface paths {
         get: operations["listMyGroups"];
         put?: never;
         post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{groupId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description ACTIVE LEADER only. The group's invitations in one state (default PENDING), newest first, with the recipient's identity. */
+        get: operations["listGroupInvitations"];
+        put?: never;
+        /** @description ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient. */
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{groupId}/invitations/{invitationId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description ACTIVE LEADER of the group only. PENDING to REVOKED. 404 when the invitation is not in this group; 409 DATA_CONFLICT when it is not PENDING. */
+        post: operations["revoke"];
         delete?: never;
         options?: never;
         head?: never;
@@ -383,22 +486,6 @@ export interface paths {
         get: operations["getAvailability"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/groups/{id}/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["addMember"];
         delete?: never;
         options?: never;
         head?: never;
@@ -693,6 +780,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseGroupInvitationResponse: {
+            code?: string;
+            data?: components["schemas"]["GroupInvitationResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseGroupResponse: {
             code?: string;
             data?: components["schemas"]["GroupResponse"];
@@ -744,6 +839,14 @@ export interface components {
         ApiResponseMemberResponse: {
             code?: string;
             data?: components["schemas"]["MemberResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponsePageResponseGroupInvitationResponse: {
+            code?: string;
+            data?: components["schemas"]["PageResponseGroupInvitationResponse"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -1019,6 +1122,30 @@ export interface components {
         GroupAvailabilityResponse: {
             members?: components["schemas"]["MemberBusy"][];
         };
+        GroupInvitationRequest: {
+            /** Format: email */
+            email: string;
+        };
+        GroupInvitationResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            groupDescription?: string;
+            /** Format: int64 */
+            groupId?: number;
+            groupName?: string;
+            /** Format: int64 */
+            id?: number;
+            inviterDisplayName?: string;
+            recipientEmail?: string;
+            recipientFullName?: string;
+            /** Format: int64 */
+            recipientUserId?: number;
+            /** Format: date-time */
+            resolvedAt?: string;
+            /** @enum {string} */
+            status?: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED";
+            viewerRole?: string;
+        };
         GroupRequest: {
             description?: string;
             groupName: string;
@@ -1085,10 +1212,6 @@ export interface components {
             email: string;
             password: string;
         };
-        MemberAddRequest: {
-            /** Format: email */
-            email: string;
-        };
         MemberBusy: {
             busy?: components["schemas"]["BusyInterval"][];
             /** Format: int64 */
@@ -1134,7 +1257,19 @@ export interface components {
             referenceType?: string;
             title?: string;
             /** @enum {string} */
-            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT";
+            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT" | "GROUP_INVITED" | "GROUP_INVITE_ACCEPTED" | "GROUP_INVITE_DECLINED" | "GROUP_INVITE_REVOKED";
+        };
+        PageResponseGroupInvitationResponse: {
+            content?: components["schemas"]["GroupInvitationResponse"][];
+            last?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         PageResponseGroupTaskResponse: {
             content?: components["schemas"]["GroupTaskResponse"][];
@@ -1902,6 +2037,96 @@ export interface operations {
             };
         };
     };
+    listMyInvitations: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseGroupInvitationResponse"];
+                };
+            };
+        };
+    };
+    getInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupInvitationResponse"];
+                };
+            };
+        };
+    };
+    accept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupInvitationResponse"];
+                };
+            };
+        };
+    };
+    decline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupInvitationResponse"];
+                };
+            };
+        };
+    };
     listMyGroups: {
         parameters: {
             query?: never;
@@ -1942,6 +2167,81 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseGroupResponse"];
+                };
+            };
+        };
+    };
+    listGroupInvitations: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                groupId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseGroupInvitationResponse"];
+                };
+            };
+        };
+    };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupInvitationResponse"];
+                };
+            };
+        };
+    };
+    revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: number;
+                invitationId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupInvitationResponse"];
                 };
             };
         };
@@ -2063,32 +2363,6 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseGroupAvailabilityResponse"];
-                };
-            };
-        };
-    };
-    addMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MemberAddRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseMemberResponse"];
                 };
             };
         };
