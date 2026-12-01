@@ -17,6 +17,7 @@ import { VerifyEmailPage } from '@/features/auth/components/VerifyEmailPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
 import { GroupsPage } from '@/features/groups/components/GroupsPage'
 import { SchedulePage } from '@/features/schedule/components/SchedulePage'
+import { NotificationsPage } from '@/features/notifications/components/NotificationsPage'
 import { TasksPage } from '@/features/tasks/components/TasksPage'
 import { NotFoundPage } from '@/routes/NotFoundPage'
 import { PlaceholderPage } from '@/routes/PlaceholderPage'
@@ -28,6 +29,7 @@ const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
   '/overview': <DashboardPage />,
   '/ai': <AiAssistantPage />,
   '/groups': <GroupsPage />,
+  '/notifications': <NotificationsPage />,
   '/schedule': <SchedulePage />,
   '/settings': <SettingsPage />,
   '/tasks': <TasksPage />,

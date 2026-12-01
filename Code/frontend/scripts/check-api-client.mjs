@@ -30,6 +30,8 @@
 //         slices, chips outside 06:00–24:00, agenda rows, DST inside and outside the grid (Santiago, New York), repeated /
 //         missing local times and unchanged instants in Generate/Edit, zone guard, Retry, Refresh / account sync without a
 //         range, late responses. Pure functions and the controller only; page effects and rendering are manual checks.
+//     T27 in-app notifications (WP-1): exact GETs, mark one / mark all (one PATCH, badge and list re-read from the server),
+//         busy rows, 404 reload, account switch / sign-out dropping the old account and its late responses, newest GET wins.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -108,6 +110,12 @@ async function load(server) {
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
   const calendarTime = await server.ssrLoadModule('/src/features/schedule/calendarTime.ts')
   const scheduleApi = await server.ssrLoadModule('/src/features/schedule/api/scheduleApi.ts')
+  const notifications = await server.ssrLoadModule(
+    '/src/features/notifications/notificationStore.ts',
+  )
+  const notificationsApi = await server.ssrLoadModule(
+    '/src/features/notifications/api/notificationsApi.ts',
+  )
   return {
     api,
     auth,
@@ -131,6 +139,8 @@ async function load(server) {
     verifyLink,
     calendarTime,
     scheduleApi,
+    notifications,
+    notificationsApi,
   }
 }
 
@@ -4455,6 +4465,423 @@ async function unitChecks() {
         expectEqual(await controller.confirm(), true, 'a normal Confirm succeeds')
         expectEqual(seen.state.proposal, null, 'proposal cleared')
         expectEqual(confirmPosts().length, 2, 'one POST per click')
+      },
+    )
+
+    // ---------- T27: in-app notifications (WP-1): bell badge, list, mark one / all, account switch ----------
+
+    // Earlier checks may delete the fake window; the token store needs it again (same as at start-up).
+    Object.defineProperty(globalThis, 'window', {
+      value: globalThis,
+      configurable: true,
+      writable: true,
+    })
+
+    const N_COUNT = '/api/v1/notifications/unread-count'
+    const isNCount = (req) => req.method === 'GET' && req.url === N_COUNT
+    const isNList = (req) => req.method === 'GET' && req.url.startsWith('/api/v1/notifications?')
+    const isNRead = (req, id) =>
+      req.method === 'PATCH' && req.url === `/api/v1/notifications/${id}/read`
+    const isNReadAll = (req) =>
+      req.method === 'PATCH' && req.url === '/api/v1/notifications/read-all'
+    const nRow = (id, isRead = false) => ({
+      id,
+      type: 'TASK_ASSIGNED',
+      title: `N${id}`,
+      content: 'c',
+      referenceType: 'TASK_ASSIGNMENT',
+      referenceId: id,
+      isRead,
+      readAt: isRead ? '2026-12-01T00:00:00Z' : null,
+      createdAt: '2026-12-01T00:00:00Z',
+    })
+    const nPage = (rows, page = 0, totalPages = 1) =>
+      json(200, {
+        success: true,
+        data: {
+          content: rows,
+          page,
+          size: 20,
+          totalElements: rows.length,
+          totalPages,
+          last: page + 1 >= totalPages,
+        },
+      })
+    const nCount = (count) => json(200, { success: true, data: { count } })
+    const nNotFound = () => json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+    const nSettle = async () => {
+      for (let i = 0; i < 8; i += 1) await settle()
+    }
+    /** A fake backend with one notification table per bearer token; `custom` may answer first. */
+    function notificationBackend(tables, custom = () => undefined) {
+      return (req) => {
+        const early = custom(req)
+        if (early !== undefined) return early
+        const rows = tables[req.auth ?? '']
+        if (!rows) return json(401, { success: false, code: 'UNAUTHENTICATED', message: 'x' })
+        if (isNCount(req)) return nCount(rows.filter((r) => !r.isRead).length)
+        if (isNList(req)) return nPage(rows.map((r) => ({ ...r })))
+        const one = /\/notifications\/(\d+)\/read$/.exec(req.url)
+        if (req.method === 'PATCH' && one) {
+          const row = rows.find((r) => r.id === Number(one[1]))
+          if (!row) return nNotFound()
+          if (!row.isRead) Object.assign(row, { isRead: true, readAt: '2026-12-01T01:00:00Z' })
+          return noContent()
+        }
+        if (isNReadAll(req)) {
+          rows.forEach((r) => {
+            if (!r.isRead) Object.assign(r, { isRead: true, readAt: '2026-12-01T01:00:00Z' })
+          })
+          return noContent()
+        }
+        return json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+      }
+    }
+    /** Starts the bell and opens the list as `token`. */
+    async function startNotificationsAs(token, tables, custom) {
+      reset({ [KEY]: token })
+      const m = await load(server)
+      useFakeFetch(notificationBackend(tables, custom))
+      m.notifications.startNotifications()
+      m.notifications.openNotificationList()
+      await nSettle()
+      return m
+    }
+    const nSnap = (m) => m.notifications.getNotificationsSnapshot()
+    const nIds = (m) =>
+      nSnap(m)
+        .list.items.map((i) => i.id)
+        .join()
+    const nCalls = (pred) => calls.filter(pred).length
+
+    await check(
+      'T27a',
+      'notifications: exact GETs with the token; badge and list come from the server',
+      async () => {
+        const m = await startNotificationsAs('fake-a', {
+          'Bearer fake-a': [nRow(1), nRow(2, true)],
+        })
+        try {
+          expectEqual(
+            calls.some((c) => c.url === N_COUNT && c.auth === 'Bearer fake-a'),
+            true,
+            'count GET',
+          )
+          expectEqual(
+            calls.some(
+              (c) => c.url === '/api/v1/notifications?page=0&size=20' && c.auth === 'Bearer fake-a',
+            ),
+            true,
+            'list GET',
+          )
+          expectEqual(nSnap(m).unread, 1, 'unread comes from the server')
+          expectEqual(nIds(m), '1,2', 'items')
+          expectEqual(nSnap(m).list.status, 'ready', 'status')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27b',
+      'notifications: mark one sends one PATCH, refreshes badge and list, repeat sends nothing',
+      async () => {
+        const table = [nRow(1), nRow(2)]
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': table })
+        try {
+          expectEqual(nSnap(m).unread, 2, 'unread before')
+          const countsBefore = nCalls(isNCount)
+          expectEqual((await m.notifications.markNotificationAsRead(1)).status, 'ok', 'mark')
+          expectEqual(
+            nCalls((c) => isNRead(c, 1)),
+            1,
+            'PATCH sent once',
+          )
+          expectEqual(nCalls(isNCount) > countsBefore, true, 'badge re-read from the server')
+          expectEqual(nSnap(m).unread, 1, 'unread after')
+          expectEqual(nSnap(m).list.items.find((i) => i.id === 1)?.isRead, true, 'row is read')
+          expectEqual((await m.notifications.markNotificationAsRead(1)).status, 'ignored', 'repeat')
+          expectEqual(
+            (await m.notifications.markNotificationAsRead(999)).status,
+            'ignored',
+            'unknown id',
+          )
+          expectEqual(
+            nCalls((c) => isNRead(c, 1)),
+            1,
+            'no second PATCH',
+          )
+          expectEqual(
+            nCalls((c) => isNRead(c, 999)),
+            0,
+            'no PATCH for an unknown id',
+          )
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27c',
+      'notifications: a row busy during its PATCH is never sent twice',
+      async () => {
+        const gate = deferred()
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': [nRow(1)] }, (req) =>
+          isNRead(req, 1) ? gate.promise : undefined,
+        )
+        try {
+          const first = m.notifications.markNotificationAsRead(1)
+          expectEqual(nSnap(m).busyIds.join(), '1', 'busy')
+          expectEqual((await m.notifications.markNotificationAsRead(1)).status, 'ignored', 'second')
+          expectEqual(
+            nCalls((c) => isNRead(c, 1)),
+            1,
+            'one PATCH while busy',
+          )
+          gate.release(noContent())
+          expectEqual((await first).status, 'ok', 'result')
+          expectEqual(nSnap(m).busyIds.length, 0, 'not busy after')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27d',
+      'notifications: a missing row (404) reloads the server list and reports the error',
+      async () => {
+        const table = [nRow(1), nRow(2)]
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': table })
+        try {
+          table.splice(0, 1)
+          const result = await m.notifications.markNotificationAsRead(1)
+          expectEqual(result.status, 'error', 'result')
+          expectEqual(result.error?.status, 404, 'status')
+          expectEqual(nIds(m), '2', 'list reloaded from the server')
+          expectEqual(nSnap(m).unread, 1, 'badge reloaded')
+          expectEqual(nSnap(m).busyIds.length, 0, 'not busy')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27e',
+      'notifications: other failures keep the list and are reported',
+      async () => {
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': [nRow(1)] }, (req) =>
+          isNRead(req, 1)
+            ? json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+            : undefined,
+        )
+        try {
+          const result = await m.notifications.markNotificationAsRead(1)
+          expectEqual(result.status, 'error', 'result')
+          expectEqual(nSnap(m).list.items[0].isRead, false, 'row unchanged')
+          expectEqual(nSnap(m).busyIds.length, 0, 'actionable again')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27f',
+      'notifications: mark all sends one PATCH, badge goes to 0, later rows stay unread',
+      async () => {
+        const table = [nRow(1), nRow(2), nRow(3, true)]
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': table })
+        try {
+          expectEqual(nSnap(m).unread, 2, 'unread before')
+          expectEqual((await m.notifications.markAllNotificationsAsRead()).status, 'ok', 'mark all')
+          expectEqual(nCalls(isNReadAll), 1, 'one PATCH')
+          expectEqual(nSnap(m).unread, 0, 'unread after')
+          expectEqual(
+            nSnap(m).list.items.every((i) => i.isRead),
+            true,
+            'all rows read',
+          )
+          table.push(nRow(4))
+          expectEqual(await m.notifications.refreshNotifications(), 'ok', 'refresh')
+          expectEqual(nSnap(m).unread, 1, 'a later row is unread')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check('T27g', 'notifications: mark all is not sent twice while in flight', async () => {
+      const gate = deferred()
+      const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': [nRow(1)] }, (req) =>
+        isNReadAll(req) ? gate.promise : undefined,
+      )
+      try {
+        const first = m.notifications.markAllNotificationsAsRead()
+        expectEqual(nSnap(m).markingAll, true, 'marking')
+        expectEqual(
+          (await m.notifications.markAllNotificationsAsRead()).status,
+          'ignored',
+          'second',
+        )
+        expectEqual(nCalls(isNReadAll), 1, 'one PATCH')
+        gate.release(noContent())
+        expectEqual((await first).status, 'ok', 'result')
+        expectEqual(nSnap(m).markingAll, false, 'done')
+      } finally {
+        m.notifications.stopNotifications()
+      }
+    })
+
+    await check(
+      'T27h',
+      'notifications: account switch drops the old account at once and ignores late responses',
+      async () => {
+        const listGate = deferred()
+        const countGate = deferred()
+        const tables = { 'Bearer fake-a': [nRow(1), nRow(2)], 'Bearer fake-b': [nRow(9)] }
+        const m = await startNotificationsAs('fake-a', tables)
+        try {
+          expectEqual(nIds(m), '1,2', 'account A loaded')
+          expectEqual(nSnap(m).unread, 2, 'account A badge')
+          // Account A's next GETs are held; the switch to B happens meanwhile.
+          useFakeFetch(
+            notificationBackend(tables, (req) => {
+              if (req.auth !== 'Bearer fake-a') return undefined
+              if (isNList(req)) return listGate.promise
+              if (isNCount(req)) return countGate.promise
+              return undefined
+            }),
+          )
+          const reloading = m.notifications.refreshNotifications()
+          await nSettle()
+          m.auth.setToken('fake-b')
+          // Account A's rows and count are gone before B answers, then B's data is shown.
+          expectEqual(nIds(m), '', 'nothing of account A right after the switch')
+          expectEqual(nSnap(m).unread, null, 'no badge of account A right after the switch')
+          await nSettle()
+          expectEqual(nIds(m), '9', 'account B list')
+          expectEqual(nSnap(m).unread, 1, 'account B badge')
+          // A's late answers arrive now and change nothing.
+          listGate.release(nPage([nRow(1), nRow(2)]))
+          countGate.release(nCount(2))
+          expectEqual(await reloading, 'stale', 'the old reload is stale')
+          await nSettle()
+          expectEqual(nIds(m), '9', 'late list ignored')
+          expectEqual(nSnap(m).unread, 1, 'late count ignored')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27i',
+      'notifications: a PATCH of the old account that ends after a switch is stale and reloads nothing for it',
+      async () => {
+        const gate = deferred()
+        const tables = { 'Bearer fake-a': [nRow(1)], 'Bearer fake-b': [nRow(9)] }
+        const m = await startNotificationsAs('fake-a', tables, (req) =>
+          isNRead(req, 1) ? gate.promise : undefined,
+        )
+        try {
+          const pending = m.notifications.markNotificationAsRead(1)
+          m.auth.setToken('fake-b')
+          await nSettle()
+          const callsBefore = calls.length
+          gate.release(noContent())
+          expectEqual((await pending).status, 'stale', 'result')
+          await nSettle()
+          expectEqual(
+            calls.slice(callsBefore).every((c) => c.auth !== 'Bearer fake-a'),
+            true,
+            'no request of the old account after the switch',
+          )
+          expectEqual(nIds(m), '9', 'account B list untouched')
+          expectEqual(nSnap(m).busyIds.length, 0, 'no busy row carried over')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27j',
+      'notifications: signing out clears the data and sends no request',
+      async () => {
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': [nRow(1)] })
+        try {
+          const before = calls.length
+          m.auth.clearToken()
+          await nSettle()
+          expectEqual(nSnap(m).unread, null, 'badge cleared')
+          expectEqual(nSnap(m).list.items.length, 0, 'list cleared')
+          expectEqual(calls.length, before, 'no request without a token')
+          expectEqual((await m.notifications.markNotificationAsRead(1)).status, 'stale', 'no write')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27k',
+      'notifications: the newest GET wins and a failed list keeps the last good page',
+      async () => {
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': [nRow(1)] })
+        try {
+          useFakeFetch(() => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' }))
+          expectEqual(await m.notifications.refreshNotifications(), 'error', 'refresh')
+          expectEqual(nSnap(m).list.status, 'error', 'error state')
+          expectEqual(nIds(m), '1', 'last good page kept')
+          expectEqual(nSnap(m).unread, 1, 'last good badge kept')
+          const older = deferred()
+          const newer = deferred()
+          const answers = [older, newer]
+          useFakeFetch((req) => (isNList(req) ? answers.shift().promise : nCount(1)))
+          const firstLoad = m.notifications.refreshNotifications()
+          const secondLoad = m.notifications.refreshNotifications()
+          newer.release(nPage([nRow(7)]))
+          await secondLoad
+          older.release(nPage([nRow(5)]))
+          await firstLoad
+          expectEqual(nIds(m), '7', 'the older answer did not overwrite the newer one')
+        } finally {
+          m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    await check(
+      'T27l',
+      'notifications: pages are requested by number and links go to the approved pages',
+      async () => {
+        const m = await startNotificationsAs('fake-a', { 'Bearer fake-a': [nRow(1)] })
+        try {
+          await m.notifications.goToNotificationPage(2)
+          expectEqual(
+            calls.some((c) => c.url === '/api/v1/notifications?page=2&size=20'),
+            true,
+            'page 2 GET',
+          )
+          await m.notifications.goToNotificationPage(-1)
+          expectEqual(
+            nCalls((c) => c.url.includes('page=-1')),
+            0,
+            'negative page never sent',
+          )
+          const api = m.notificationsApi
+          expectEqual(api.notificationLink('TASK_ASSIGNED'), '/groups/inbox', 'TASK_ASSIGNED')
+          expectEqual(api.notificationLink('SCHEDULE_PROPOSAL_READY'), '/schedule', 'proposal')
+          expectEqual(api.notificationLink('TASK_OVERDUE'), null, 'no link for other types')
+          expectEqual(api.readUnreadCount({ count: -1 }), null, 'negative count refused')
+          expectEqual(api.readUnreadCount({ count: 3 }), 3, 'valid count')
+        } finally {
+          m.notifications.stopNotifications()
+        }
       },
     )
   } finally {

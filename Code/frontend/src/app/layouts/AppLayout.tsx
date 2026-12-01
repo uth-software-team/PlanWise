@@ -15,6 +15,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
+import { NotificationBell } from '@/features/notifications/components/NotificationBell'
 
 /** Signed-in shell: sidebar on md+ screens, slide-out sheet on small screens. */
 export function AppLayout() {
@@ -82,6 +83,7 @@ export function AppLayout() {
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
+            <NotificationBell />
             <UserMenu />
           </div>
         </header>
