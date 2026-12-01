@@ -169,6 +169,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseGroupTaskDetailResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupTaskDetailResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseListAssignmentResponse" : {
         "properties" : {
           "code" : {
@@ -272,6 +293,27 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/MemberResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageResponseGroupTaskResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseGroupTaskResponse"
           },
           "message" : {
             "type" : "string"
@@ -954,6 +996,87 @@
         },
         "type" : "object"
       },
+      "GroupTaskAssigneeResponse" : {
+        "properties" : {
+          "assignmentStatus" : {
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "REVOKED" ],
+            "type" : "string"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupTaskDetailResponse" : {
+        "properties" : {
+          "assignee" : {
+            "$ref" : "#/components/schemas/GroupTaskAssigneeResponse"
+          },
+          "deadline" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "estimatedDurationMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "priority" : {
+            "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupTaskResponse" : {
+        "properties" : {
+          "assignee" : {
+            "$ref" : "#/components/schemas/GroupTaskAssigneeResponse"
+          },
+          "deadline" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "estimatedDurationMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "priority" : {
+            "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "LeaderTransferRequest" : {
         "properties" : {
           "newLeaderUserId" : {
@@ -1069,6 +1192,36 @@
           }
         },
         "required" : [ "category", "estimatedDurationMinutes", "groupId", "priority", "title" ],
+        "type" : "object"
+      },
+      "PageResponseGroupTaskResponse" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupTaskResponse"
+            },
+            "type" : "array"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "PageResponseTaskResponse" : {
@@ -2229,6 +2382,89 @@
           }
         },
         "tags" : [ "group-controller" ]
+      }
+    },
+    "/v1/groups/{groupId}/tasks" : {
+      "get" : {
+        "operationId" : "listTasks_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseGroupTaskResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-task-controller" ]
+      }
+    },
+    "/v1/groups/{groupId}/tasks/{taskId}" : {
+      "get" : {
+        "operationId" : "getTask_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "path",
+          "name" : "taskId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupTaskDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-task-controller" ]
       }
     },
     "/v1/groups/{id}" : {

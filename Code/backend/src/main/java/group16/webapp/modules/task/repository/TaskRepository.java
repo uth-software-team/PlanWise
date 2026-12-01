@@ -2,6 +2,8 @@ package group16.webapp.modules.task.repository;
 
 import group16.webapp.modules.task.api.TaskStatus;
 import group16.webapp.modules.task.entity.TaskEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -20,6 +22,12 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
 
     /** Non-deleted group task (AS-03); personal tasks are excluded. */
     Optional<TaskEntity> findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(Long id);
+
+    /** Non-deleted tasks of one group, any status (WP-2b read list). */
+    Page<TaskEntity> findByGroupIdAndDeletedAtIsNull(Long groupId, Pageable pageable);
+
+    /** Non-deleted task scoped to both group and task id (WP-2b read detail). */
+    Optional<TaskEntity> findByIdAndGroupIdAndDeletedAtIsNull(Long id, Long groupId);
 
     List<TaskEntity> findByIdInAndDeletedAtIsNull(Collection<Long> ids);
 

@@ -3,6 +3,7 @@ package group16.webapp.modules.task.service;
 import group16.webapp.common.dto.PageResponse;
 import group16.webapp.common.exception.AppException;
 import group16.webapp.common.exception.ErrorCode;
+import group16.webapp.modules.task.api.GroupTaskView;
 import group16.webapp.modules.task.api.NewGroupTaskCommand;
 import group16.webapp.modules.task.api.SchedulableTask;
 import group16.webapp.modules.task.api.TaskApi;
@@ -254,6 +255,26 @@ public class TaskService implements TaskApi {
                         t.getPriority(),
                         t.getStatus(), t.getVersion()))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<GroupTaskView> groupTasks(Long groupId, Pageable pageable) {
+        return taskRepository.findByGroupIdAndDeletedAtIsNull(groupId, pageable).map(TaskService::toGroupView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<GroupTaskView> groupTask(Long groupId, Long taskId) {
+        if (groupId == null || taskId == null) {
+            return Optional.empty();
+        }
+        return taskRepository.findByIdAndGroupIdAndDeletedAtIsNull(taskId, groupId).map(TaskService::toGroupView);
+    }
+
+    private static GroupTaskView toGroupView(TaskEntity t) {
+        return new GroupTaskView(t.getId(), t.getTitle(), t.getDescription(), t.getDeadline(), t.getPriority(),
+                t.getStatus(), t.getEstimatedDurationMinutes());
     }
 
     private TaskEntity findOwnedActiveTask(Long userId, Long taskId) {

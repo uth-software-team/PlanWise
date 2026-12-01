@@ -324,6 +324,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/groups/{groupId}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTasks_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{groupId}/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTask_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/groups/{id}": {
         parameters: {
             query?: never;
@@ -605,6 +637,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseGroupTaskDetailResponse: {
+            code?: string;
+            data?: components["schemas"]["GroupTaskDetailResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseListAssignmentResponse: {
             code?: string;
             data?: components["schemas"]["AssignmentResponse"][];
@@ -640,6 +680,14 @@ export interface components {
         ApiResponseMemberResponse: {
             code?: string;
             data?: components["schemas"]["MemberResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponsePageResponseGroupTaskResponse: {
+            code?: string;
+            data?: components["schemas"]["PageResponseGroupTaskResponse"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -913,6 +961,42 @@ export interface components {
             /** @enum {string} */
             myRole?: "LEADER" | "MEMBER";
         };
+        GroupTaskAssigneeResponse: {
+            /** @enum {string} */
+            assignmentStatus?: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED";
+            displayName?: string;
+            /** Format: int64 */
+            userId?: number;
+        };
+        GroupTaskDetailResponse: {
+            assignee?: components["schemas"]["GroupTaskAssigneeResponse"];
+            /** Format: date-time */
+            deadline?: string;
+            description?: string;
+            /** Format: int32 */
+            estimatedDurationMinutes?: number;
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            /** @enum {string} */
+            status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            title?: string;
+        };
+        GroupTaskResponse: {
+            assignee?: components["schemas"]["GroupTaskAssigneeResponse"];
+            /** Format: date-time */
+            deadline?: string;
+            /** Format: int32 */
+            estimatedDurationMinutes?: number;
+            /** Format: int64 */
+            id?: number;
+            /** @enum {string} */
+            priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            /** @enum {string} */
+            status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            title?: string;
+        };
         LeaderTransferRequest: {
             /** Format: int64 */
             newLeaderUserId: number;
@@ -955,6 +1039,18 @@ export interface components {
             /** @enum {string} */
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             title: string;
+        };
+        PageResponseGroupTaskResponse: {
+            content?: components["schemas"]["GroupTaskResponse"][];
+            last?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         PageResponseTaskResponse: {
             content?: components["schemas"]["TaskResponse"][];
@@ -1734,6 +1830,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseGroupResponse"];
+                };
+            };
+        };
+    };
+    listTasks_1: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                groupId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseGroupTaskResponse"];
+                };
+            };
+        };
+    };
+    getTask_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: number;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupTaskDetailResponse"];
                 };
             };
         };

@@ -43,6 +43,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"POST /v1/groups/{id}/members", "PATCH /v1/groups/{id}/members/{userId}",
 			"DELETE /v1/groups/{id}/members/{userId}", "POST /v1/groups/{id}/transfer-leadership",
 			"GET /v1/groups/{id}/availability",
+			"GET /v1/groups/{groupId}/tasks", "GET /v1/groups/{groupId}/tasks/{taskId}",
 			"GET /v1/assignments", "POST /v1/assignments", "POST /v1/assignments/{id}/accept",
 			"POST /v1/assignments/{id}/decline", "POST /v1/assignments/{id}/revoke",
 			"PATCH /v1/assignments/{id}/task-status",
@@ -66,7 +67,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(47);
+		assertThat(EXPECTED_OPERATIONS).hasSize(49);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 
