@@ -2,12 +2,16 @@ import { CheckCircle2, Trash2, AlertTriangle, Clock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import type { ConflictErrorDto } from '@/lib/apiClient'
+import type { StaleRecovery } from '../api/scheduleApi'
 import type { ProposalBatchResponse } from '../types'
 
 interface ProposalReviewBarProps {
   proposal: ProposalBatchResponse
   conflicts: ConflictErrorDto[]
   isBusy: boolean
+  /** Set after Confirm was rejected as stale: `loading` and `failed` lock Confirm, `review` asks for a new look. */
+  recovery: StaleRecovery | null
+  onRetryRecovery: () => void
   onConfirm: () => Promise<void>
   onDiscard: () => Promise<void>
 }
@@ -16,9 +20,12 @@ export function ProposalReviewBar({
   proposal,
   conflicts,
   isBusy,
+  recovery,
+  onRetryRecovery,
   onConfirm,
   onDiscard,
 }: ProposalReviewBarProps) {
+  const confirmLocked = recovery?.phase === 'loading' || recovery?.phase === 'failed'
   return (
     <div className="space-y-3">
       {/* Main action banner */}
@@ -50,7 +57,7 @@ export function ProposalReviewBar({
           <Button
             type="button"
             onClick={onConfirm}
-            disabled={isBusy || proposal.sessions.length === 0}
+            disabled={isBusy || confirmLocked || proposal.sessions.length === 0}
             className="bg-success text-success-foreground hover:bg-success/90"
           >
             <CheckCircle2 className="h-4 w-4" />
@@ -58,6 +65,39 @@ export function ProposalReviewBar({
           </Button>
         </div>
       </div>
+
+      {recovery?.phase === 'loading' && (
+        <div
+          role="status"
+          className="rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+        >
+          This proposal was changed elsewhere. Loading the latest version... Confirm is disabled
+          until it is loaded.
+        </div>
+      )}
+      {recovery?.phase === 'failed' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <span>
+            This proposal was changed elsewhere and the latest version could not be loaded (
+            {recovery.message}). Confirm is disabled.
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={onRetryRecovery}>
+            Retry loading
+          </Button>
+        </div>
+      )}
+      {recovery?.phase === 'review' && (
+        <div
+          role="status"
+          className="rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+        >
+          This proposal was changed elsewhere. The latest version (v{proposal.version}) is shown
+          below. Review the changes, then click Confirm Schedule again.
+        </div>
+      )}
 
       {/* Unscheduled tasks warning (INSUFFICIENT_TIME / DEADLINE_PASSED) */}
       {proposal.unscheduledTasks.length > 0 && (

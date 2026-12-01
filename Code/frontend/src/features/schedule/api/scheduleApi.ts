@@ -137,6 +137,15 @@ export type CalendarState =
   /** The response carried no valid zone, so it cannot be checked: nothing is shown. */
   | { status: 'zone-unverifiable'; requested: string }
 
+/**
+ * Recovery after Confirm was rejected with 409 STALE_VERSION. `loading` and `failed` lock Confirm; `review` means a
+ * newer PROPOSED version is shown and the user must look at it and Confirm again on purpose.
+ */
+export type StaleRecovery =
+  | { phase: 'loading'; proposalId: number; rejectedVersion: number }
+  | { phase: 'failed'; proposalId: number; rejectedVersion: number; message: string }
+  | { phase: 'review'; proposalId: number; rejectedVersion: number }
+
 /** Everything the schedule page shows that comes from the server or from a schedule action. */
 export interface ScheduleState {
   calendar: CalendarState
@@ -144,6 +153,7 @@ export interface ScheduleState {
   proposalError: string | null
   /** A saved proposal ID is being re-read; "No sessions" must wait for it. */
   proposalRestoring: boolean
+  staleRecovery: StaleRecovery | null
   conflicts: ConflictErrorDto[]
   pageError: string | null
   generateError: string | null
@@ -156,6 +166,7 @@ export const INITIAL_SCHEDULE_STATE: ScheduleState = {
   proposal: null,
   proposalError: null,
   proposalRestoring: false,
+  staleRecovery: null,
   conflicts: [],
   pageError: null,
   generateError: null,
@@ -187,6 +198,9 @@ export function createScheduleController(
   let knownToken = getAuthToken()
   let calendarTicket = 0
   let proposalTicket = 0
+  // Stale-Confirm recovery has its own ticket: Refresh or a range change (load) must neither cancel it nor be
+  // cancelled by it. Only a newer recovery, a server answer to another proposal action or an account change does.
+  let recoveryTicket = 0
   // The range and the zone it was computed for. Null means "no valid range": Calendar is never requested then.
   let range: { startIso: string; endIso: string; zone: string } | null = null
 
@@ -201,6 +215,7 @@ export function createScheduleController(
     account++
     calendarTicket++
     proposalTicket++
+    recoveryTicket++
     // The new account's zone is not known yet: the page sets a new range once its profile is ready.
     range = null
     activeProposalStore.write(null)
@@ -232,9 +247,78 @@ export function createScheduleController(
   /** The server's answer to a proposal action; it wins over any proposal load still in flight. */
   function rememberProposal(batch: ProposalBatchResponse | null): void {
     proposalTicket++
+    recoveryTicket++
     const active = batch?.status === 'PROPOSED' ? batch : null
     activeProposalStore.write(active?.proposalId ?? null)
-    set({ proposal: active, proposalError: null, proposalRestoring: false })
+    set({ proposal: active, proposalError: null, proposalRestoring: false, staleRecovery: null })
+  }
+
+  /** True while Confirm must not be sent for the proposal on screen (its version was rejected as stale). */
+  function recoveryLocksConfirm(): boolean {
+    const phase = state.staleRecovery?.phase
+    return phase === 'loading' || phase === 'failed'
+  }
+
+  /**
+   * Re-reads the proposal Confirm was just rejected for, by its own ID (no Calendar, no range). Confirm stays
+   * locked until the answer is the same proposal, PROPOSED, with a version above the rejected one. Nothing is
+   * ever confirmed from here: the user has to click Confirm again.
+   */
+  function recoverStale(proposalId: number, rejectedVersion: number): void {
+    const owner = account
+    const run = ++recoveryTicket
+    // From here the recovery owns the proposal: a proposal GET already sent by load()/Refresh is dropped.
+    proposalTicket++
+    set({
+      proposalRestoring: false,
+      staleRecovery: { phase: 'loading', proposalId, rejectedVersion },
+    })
+
+    const gone = (): void => {
+      proposalTicket++
+      activeProposalStore.write(null)
+      set({
+        proposal: null,
+        proposalError: null,
+        proposalRestoring: false,
+        staleRecovery: null,
+        pageError:
+          'This proposal is no longer available. Generate a new schedule if you still need one.',
+      })
+    }
+    const failed = (message: string): void => {
+      set({ staleRecovery: { phase: 'failed', proposalId, rejectedVersion, message } })
+    }
+
+    scheduleApi.getProposal(proposalId).then(
+      (batch) => {
+        if (run !== recoveryTicket || !isCurrent(owner)) return
+        if (batch?.status !== undefined && batch.status !== 'PROPOSED') return gone()
+        if (
+          batch?.status !== 'PROPOSED' ||
+          batch.proposalId !== proposalId ||
+          typeof batch.version !== 'number' ||
+          batch.version <= rejectedVersion
+        ) {
+          return failed('The latest version of this proposal could not be loaded yet.')
+        }
+        proposalTicket++
+        activeProposalStore.write(proposalId)
+        set({
+          proposal: batch,
+          proposalError: null,
+          proposalRestoring: false,
+          pageError: null,
+          conflicts: [],
+          staleRecovery: { phase: 'review', proposalId, rejectedVersion },
+        })
+      },
+      (err: unknown) => {
+        if (run !== recoveryTicket || !isCurrent(owner)) return
+        if (err instanceof ApiError && err.status === 404) return gone()
+        failed(describeError(err, 'Unable to reach the server.'))
+      },
+    )
   }
 
   function load(): Promise<void> {
@@ -245,7 +329,8 @@ export function createScheduleController(
     const { startIso, endIso, zone } = range
     const calendarRun = ++calendarTicket
     const proposalRun = ++proposalTicket
-    const savedId = activeProposalStore.read()
+    // While a stale Confirm is recovering, that recovery owns the proposal: this load leaves it alone.
+    const savedId = recoveryLocksConfirm() ? null : activeProposalStore.read()
     set({ calendar: { status: 'loading' }, pageError: null, proposalRestoring: savedId !== null })
 
     const calendar = scheduleApi.getCalendar(startIso, endIso).then(
@@ -412,20 +497,38 @@ export function createScheduleController(
         (err) => ({ sessionError: describeError(err, 'Failed to remove session.') }),
       ),
 
+    /** Reloads the proposal again after a failed stale-Confirm recovery. Never sends a Confirm. */
+    retryStaleRecovery(): void {
+      if (accountChangedInStorage()) {
+        void load()
+        return
+      }
+      const recovery = state.staleRecovery
+      if (recovery?.phase !== 'failed') return
+      recoverStale(recovery.proposalId, recovery.rejectedVersion)
+    },
+
     confirm(): Promise<boolean> {
       const proposal = state.proposal
-      if (proposal === null) return Promise.resolve(false)
+      // No second Confirm while one is in flight, and none for a stale proposal that is still being recovered.
+      if (proposal === null || state.isBusy || recoveryLocksConfirm()) return Promise.resolve(false)
       return act(
-        { pageError: null },
+        { pageError: null, staleRecovery: null },
         () => scheduleApi.confirmProposal(proposal.proposalId, { version: proposal.version }),
         () => {
           rememberProposal(null)
           void load()
         },
-        (err) =>
-          err instanceof ApiError && err.conflicts.length > 0
+        (err) => {
+          if (err instanceof ApiError && err.code === 'STALE_VERSION') {
+            // Never replay the POST: read the current proposal and let the user decide.
+            recoverStale(proposal.proposalId, proposal.version)
+            return {}
+          }
+          return err instanceof ApiError && err.conflicts.length > 0
             ? { conflicts: err.conflicts }
-            : { pageError: describeError(err, 'Failed to confirm schedule.') },
+            : { pageError: describeError(err, 'Failed to confirm schedule.') }
+        },
       )
     },
 
