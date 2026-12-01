@@ -1,5 +1,8 @@
 package group16.webapp.modules.task.api;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -40,4 +43,20 @@ public interface TaskApi {
 
     /** Summaries of the user's non-deleted personal tasks ({@code groupId == null}) for dashboard aggregation (BR-15). */
     List<TaskSummary> personalTaskSummaries(Long userId);
+
+    /**
+     * Non-deleted tasks of a group, any status, paged (WP-2b). The caller has already checked membership. Default
+     * body only so existing test stand-ins of this interface keep compiling; {@code TaskService} overrides it.
+     */
+    default Page<GroupTaskView> groupTasks(Long groupId, Pageable pageable) {
+        return Page.empty(pageable);
+    }
+
+    /**
+     * Non-deleted task with this id in this group; empty for a personal, deleted, missing or other-group task.
+     * Default body for the same reason as {@link #groupTasks}.
+     */
+    default Optional<GroupTaskView> groupTask(Long groupId, Long taskId) {
+        return Optional.empty();
+    }
 }

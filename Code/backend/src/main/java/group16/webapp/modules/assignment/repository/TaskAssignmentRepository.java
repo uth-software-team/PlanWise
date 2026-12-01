@@ -41,6 +41,9 @@ public interface TaskAssignmentRepository extends JpaRepository<TaskAssignment, 
     List<TaskAssignment> findByTaskIdInAndStatusOrderByCreatedAtDescIdDesc(
             Collection<Long> taskIds, AssignmentStatus status);
 
+    /** Effective (PENDING/ACCEPTED) assignments of the given tasks; one query for a whole page (WP-2b). */
+    List<TaskAssignment> findByTaskIdInAndStatusIn(Collection<Long> taskIds, Collection<AssignmentStatus> statuses);
+
     @Query("""
             SELECT a.taskId FROM TaskAssignment a
             WHERE a.assigneeUserId = :userId

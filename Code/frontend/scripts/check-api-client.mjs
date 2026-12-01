@@ -32,6 +32,10 @@
 //         range, late responses. Pure functions and the controller only; page effects and rendering are manual checks.
 //     T27 in-app notifications (WP-1): exact GETs, mark one / mark all (one PATCH, badge and list re-read from the server),
 //         busy rows, 404 reload, account switch / sign-out dropping the old account and its late responses, newest GET wins.
+//     T28 read-only group tasks (WP-2b): exact list/detail requests, assignee null ("Chưa phân công"), paging without
+//         mixed rows, late list/detail responses dropped after a group switch, an account switch or close, 403/404
+//         clear everything, other errors keep the page and retry, deadline text in the account zone. Store and labels
+//         only; page effects and rendering are manual checks.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -116,6 +120,8 @@ async function load(server) {
   const notificationsApi = await server.ssrLoadModule(
     '/src/features/notifications/api/notificationsApi.ts',
   )
+  const groupTasksStore = await server.ssrLoadModule('/src/features/groups/groupTasksStore.ts')
+  const groupTaskLabels = await server.ssrLoadModule('/src/features/groups/groupTaskLabels.ts')
   return {
     api,
     auth,
@@ -141,6 +147,8 @@ async function load(server) {
     scheduleApi,
     notifications,
     notificationsApi,
+    groupTasksStore,
+    groupTaskLabels,
   }
 }
 
@@ -4881,6 +4889,431 @@ async function unitChecks() {
           expectEqual(api.readUnreadCount({ count: 3 }), 3, 'valid count')
         } finally {
           m.notifications.stopNotifications()
+        }
+      },
+    )
+
+    // ---------- T28: read-only group tasks (WP-2b) ----------
+
+    // Some T26 checks fake and then delete `window`; the token subscription of the stores below needs it.
+    if (!('window' in globalThis)) {
+      Object.defineProperty(globalThis, 'window', {
+        value: globalThis,
+        configurable: true,
+        writable: true,
+      })
+    }
+
+    const gtTask = (id, extra = {}) => ({
+      id,
+      title: `Task ${id}`,
+      deadline: '2026-12-03T10:00:00Z',
+      priority: 'HIGH',
+      status: 'TODO',
+      estimatedDurationMinutes: 30,
+      assignee: null,
+      ...extra,
+    })
+    const gtPage = (ids, page, totalPages, totalElements) =>
+      json(200, {
+        success: true,
+        data: {
+          content: ids.map((id) => gtTask(id)),
+          page,
+          size: 20,
+          totalElements,
+          totalPages,
+          last: page >= totalPages - 1,
+        },
+      })
+    const gtDetail = (id) =>
+      json(200, { success: true, data: { ...gtTask(id), description: `About ${id}` } })
+
+    await check('T28a', 'group tasks: exact list and detail requests with the token', async () => {
+      reset({ [KEY]: 'fake-a' })
+      const { groupTasksStore } = await load(server)
+      useFakeFetch((req) =>
+        req.url.includes('/tasks/')
+          ? gtDetail(5)
+          : json(200, {
+              success: true,
+              data: {
+                content: [
+                  gtTask(5, {
+                    assignee: { userId: 2, displayName: 'B', assignmentStatus: 'PENDING' },
+                  }),
+                  gtTask(4),
+                ],
+                page: 0,
+                size: 20,
+                totalElements: 2,
+                totalPages: 1,
+                last: true,
+              },
+            }),
+      )
+      try {
+        groupTasksStore.openGroupTasks(7)
+        expectEqual(groupTasksStore.getGroupTasksSnapshot().status, 'loading', 'status at open')
+        await settle()
+        expectEqual(calls.length, 1, 'GET count')
+        expectEqual(calls[0].url, '/api/v1/groups/7/tasks?page=0&size=20', 'list URL')
+        expectEqual(calls[0].method, 'GET', 'method')
+        expectEqual(calls[0].auth, 'Bearer fake-a', 'Authorization')
+        const snap = groupTasksStore.getGroupTasksSnapshot()
+        expectEqual(snap.status, 'ready', 'status')
+        expectEqual(snap.tasks.length, 2, 'rows')
+        expectEqual(snap.tasks[0].assignee.displayName, 'B', 'assignee shown')
+        expectEqual(snap.tasks[1].assignee, null, 'unassigned stays null')
+        groupTasksStore.openTaskDetail(5)
+        expectEqual(
+          groupTasksStore.getGroupTasksSnapshot().detail.status,
+          'loading',
+          'detail loading',
+        )
+        await settle()
+        expectEqual(calls[1].url, '/api/v1/groups/7/tasks/5', 'detail URL')
+        const detail = groupTasksStore.getGroupTasksSnapshot().detail
+        expectEqual(detail.status, 'ready', 'detail status')
+        expectEqual(detail.task.description, 'About 5', 'description')
+        groupTasksStore.closeTaskDetail()
+        expectEqual(groupTasksStore.getGroupTasksSnapshot().detail.status, 'closed', 'closed')
+      } finally {
+        groupTasksStore.closeGroupTasks()
+      }
+    })
+
+    await check('T28b', 'group tasks: labels, null assignee text and error messages', async () => {
+      reset()
+      const { groupTaskLabels, api } = await load(server)
+      expectEqual(groupTaskLabels.UNASSIGNED_LABEL, 'Chưa phân công', 'unassigned')
+      expectEqual(groupTaskLabels.assignmentStatusLabel('PENDING'), 'Chờ chấp nhận', 'pending')
+      expectEqual(groupTaskLabels.assignmentStatusLabel('ACCEPTED'), 'Đã chấp nhận', 'accepted')
+      const forbiddenError = new api.ApiError(403, 'FORBIDDEN', 'x')
+      const missing = new api.ApiError(404, 'RESOURCE_NOT_FOUND', 'x')
+      expectEqual(
+        groupTaskLabels.groupTaskErrorOf(forbiddenError, 'list'),
+        'Bạn không phải thành viên của nhóm này.',
+        '403',
+      )
+      expectEqual(
+        groupTaskLabels.groupTaskErrorOf(missing, 'detail'),
+        'Không tìm thấy công việc này trong nhóm.',
+        '404 detail',
+      )
+      expectEqual(
+        groupTaskLabels.groupTaskErrorOf(new Error('offline'), 'list').startsWith('Không kết nối'),
+        true,
+        'network',
+      )
+    })
+
+    await check(
+      'T28c',
+      'group tasks: deadline text uses the account zone, not the browser zone',
+      async () => {
+        reset()
+        const { taskTime } = await load(server)
+        const previousTz = process.env.TZ
+        process.env.TZ = 'UTC'
+        try {
+          const iso = '2026-12-03T17:30:00Z'
+          expectEqual(
+            taskTime.formatTaskDateTime(iso, 'Asia/Ho_Chi_Minh'),
+            '00:30 04/12/2026',
+            '+07',
+          )
+          expectEqual(
+            taskTime.formatTaskDateTime(iso, 'America/New_York'),
+            '12:30 03/12/2026',
+            '-05',
+          )
+          expectEqual(
+            taskTime.formatTaskDateTime(null, 'Asia/Ho_Chi_Minh', 'none'),
+            'none',
+            'no deadline',
+          )
+        } finally {
+          if (previousTz === undefined) delete process.env.TZ
+          else process.env.TZ = previousTz
+        }
+      },
+    )
+
+    await check(
+      'T28d',
+      'group tasks: paging clears the rows, newest GET wins, no mixed pages',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksStore } = await load(server)
+        const second = deferred()
+        let count = 0
+        useFakeFetch(() => {
+          count += 1
+          if (count === 1) return gtPage([40, 39], 0, 3, 5)
+          if (count === 2) return second.promise
+          return gtPage([20, 19], 2, 3, 5)
+        })
+        try {
+          groupTasksStore.openGroupTasks(7)
+          await settle()
+          groupTasksStore.goToTasksPage(1)
+          const moved = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(moved.status, 'loading', 'status after paging')
+          expectEqual(moved.tasks.length, 0, 'rows cleared at once')
+          groupTasksStore.goToTasksPage(2)
+          await settle()
+          expectEqual(calls[1].url, '/api/v1/groups/7/tasks?page=1&size=20', 'page 1 URL')
+          expectEqual(calls[2].url, '/api/v1/groups/7/tasks?page=2&size=20', 'page 2 URL')
+          second.release(gtPage([30, 29], 1, 3, 5))
+          await settle()
+          const snap = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(snap.page, 2, 'page stays the newest')
+          expectEqual(
+            snap.tasks.map((t) => t.id).join(','),
+            '20,19',
+            'rows of the newest page only',
+          )
+        } finally {
+          groupTasksStore.closeGroupTasks()
+        }
+      },
+    )
+
+    await check(
+      'T28e',
+      'group tasks: a late list/detail after switching group or closing changes nothing',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksStore } = await load(server)
+        const listGate = deferred()
+        const detailGate = deferred()
+        useFakeFetch((req) => {
+          if (req.url.includes('/groups/7/tasks/')) return detailGate.promise
+          if (req.url.startsWith('/api/v1/groups/7/tasks')) return listGate.promise
+          return gtPage([100], 0, 1, 1)
+        })
+        try {
+          groupTasksStore.openGroupTasks(7)
+          groupTasksStore.openGroupTasks(8)
+          await settle()
+          expectEqual(
+            groupTasksStore
+              .getGroupTasksSnapshot()
+              .tasks.map((t) => t.id)
+              .join(','),
+            '100',
+            'group 8 rows',
+          )
+          listGate.release(gtPage([1, 2], 0, 1, 2))
+          await settle()
+          expectEqual(
+            groupTasksStore
+              .getGroupTasksSnapshot()
+              .tasks.map((t) => t.id)
+              .join(','),
+            '100',
+            'late group 7 list dropped',
+          )
+          // Detail requested in group 8 is dropped once the dialog closes.
+          useFakeFetch((req) =>
+            req.url.includes('/tasks/9') ? detailGate.promise : gtPage([100], 0, 1, 1),
+          )
+          groupTasksStore.openTaskDetail(9)
+          groupTasksStore.closeTaskDetail()
+          detailGate.release(gtDetail(9))
+          await settle()
+          expectEqual(
+            groupTasksStore.getGroupTasksSnapshot().detail.status,
+            'closed',
+            'closed detail stays closed',
+          )
+          // And after the panel closes, nothing is restored.
+          const lateList = deferred()
+          useFakeFetch(() => lateList.promise)
+          groupTasksStore.openGroupTasks(8)
+          groupTasksStore.closeGroupTasks()
+          lateList.release(gtPage([5], 0, 1, 1))
+          await settle()
+          expectEqual(groupTasksStore.getGroupTasksSnapshot().status, 'idle', 'idle after close')
+          expectEqual(
+            groupTasksStore.getGroupTasksSnapshot().tasks.length,
+            0,
+            'no rows after close',
+          )
+        } finally {
+          groupTasksStore.closeGroupTasks()
+        }
+      },
+    )
+
+    await check(
+      'T28f',
+      'group tasks: a late response of the old account is dropped after a token change',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksStore, auth } = await load(server)
+        const oldList = deferred()
+        const oldDetail = deferred()
+        let count = 0
+        useFakeFetch((req) => {
+          count += 1
+          if (req.auth === 'Bearer fake-a' && req.url.includes('/tasks/')) return oldDetail.promise
+          if (req.auth === 'Bearer fake-a' && count === 1) return gtPage([1], 0, 1, 1)
+          if (req.auth === 'Bearer fake-a') return oldList.promise
+          return gtPage([900], 0, 1, 1)
+        })
+        try {
+          groupTasksStore.openGroupTasks(7)
+          await settle()
+          groupTasksStore.openTaskDetail(1)
+          groupTasksStore.reloadGroupTasks()
+          auth.setToken('fake-b')
+          await settle()
+          const afterSwitch = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(afterSwitch.detail.status, 'closed', 'detail of the old account closed')
+          expectEqual(afterSwitch.tasks.map((t) => t.id).join(','), '900', 'new account rows')
+          oldList.release(gtPage([1, 2, 3], 0, 1, 3))
+          oldDetail.release(gtDetail(1))
+          await settle()
+          const snap = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(snap.tasks.map((t) => t.id).join(','), '900', 'old list not restored')
+          expectEqual(snap.detail.status, 'closed', 'old detail not restored')
+        } finally {
+          groupTasksStore.closeGroupTasks()
+        }
+      },
+    )
+
+    await check(
+      'T28g',
+      'group tasks: 403/404 clear everything; other errors keep the page and retry',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksStore } = await load(server)
+        let mode = 'ok'
+        useFakeFetch((req) => {
+          if (req.url.includes('/tasks/'))
+            return json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+          if (mode === 'forbidden') return forbidden()
+          if (mode === 'boom') return json(500, { success: false })
+          return gtPage([3, 2], 0, 1, 2)
+        })
+        try {
+          groupTasksStore.openGroupTasks(7)
+          await settle()
+          mode = 'boom'
+          groupTasksStore.reloadGroupTasks()
+          await settle()
+          const kept = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(kept.status, 'error', 'status after 500')
+          expectEqual(kept.errorCode, 'OTHER', 'code after 500')
+          expectEqual(kept.tasks.length, 2, 'rows kept after 500')
+          mode = 'ok'
+          groupTasksStore.reloadGroupTasks()
+          await settle()
+          expectEqual(groupTasksStore.getGroupTasksSnapshot().status, 'ready', 'retry works')
+          groupTasksStore.openTaskDetail(777)
+          await settle()
+          const missing = groupTasksStore.getGroupTasksSnapshot().detail
+          expectEqual(missing.status, 'error', 'detail 404 status')
+          expectEqual(missing.code, 'RESOURCE_NOT_FOUND', 'detail 404 code')
+          mode = 'forbidden'
+          groupTasksStore.reloadGroupTasks()
+          await settle()
+          const gone = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(gone.errorCode, 'FORBIDDEN', 'forbidden code')
+          expectEqual(gone.tasks.length, 0, 'no rows after 403')
+          expectEqual(gone.detail.status, 'closed', 'no detail after 403')
+        } finally {
+          groupTasksStore.closeGroupTasks()
+        }
+      },
+    )
+
+    await check(
+      'T28h',
+      'group tasks: missing/null estimatedDurationMinutes or description is an invalid response (error + Retry); empty description, null deadline and no assignee stay valid',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksStore } = await load(server)
+        const row = (extra = {}) => ({
+          id: 5,
+          title: 'T5',
+          priority: 'HIGH',
+          status: 'TODO',
+          estimatedDurationMinutes: 30,
+          deadline: null,
+          assignee: null,
+          ...extra,
+        })
+        const without = (field, base = row()) => {
+          const copy = { ...base }
+          delete copy[field]
+          return copy
+        }
+        const page = (rows) =>
+          json(200, {
+            success: true,
+            data: {
+              content: rows,
+              page: 0,
+              size: 20,
+              totalElements: rows.length,
+              totalPages: 1,
+              last: true,
+            },
+          })
+        let listAnswer = () => page([row()])
+        let detailAnswer = () => json(200, { success: true, data: row({ description: '' }) })
+        useFakeFetch((req) => (req.url.includes('/tasks/') ? detailAnswer() : listAnswer()))
+        try {
+          // List: a missing or null duration makes the whole page invalid; Retry then works.
+          for (const bad of [
+            without('estimatedDurationMinutes'),
+            row({ estimatedDurationMinutes: null }),
+          ]) {
+            listAnswer = () => page([row({ id: 4 }), bad])
+            groupTasksStore.openGroupTasks(7)
+            await settle()
+            const failed = groupTasksStore.getGroupTasksSnapshot()
+            expectEqual(failed.status, 'error', 'list status')
+            expectEqual(failed.errorCode, 'OTHER', 'list error is retryable')
+            expectEqual(failed.tasks.length, 0, 'no rows of an invalid page')
+          }
+          listAnswer = () => page([row()])
+          groupTasksStore.reloadGroupTasks()
+          await settle()
+          const ok = groupTasksStore.getGroupTasksSnapshot()
+          expectEqual(ok.status, 'ready', 'Retry loads the valid page')
+          expectEqual(ok.tasks[0].deadline, null, 'deadline stays null')
+          expectEqual(ok.tasks[0].assignee, null, 'assignee stays null')
+
+          // Detail: missing/null description or duration is invalid; an empty description is valid.
+          const full = row({ description: '' })
+          for (const bad of [
+            without('description', full),
+            row({ description: null }),
+            without('estimatedDurationMinutes', full),
+            row({ description: 'x', estimatedDurationMinutes: null }),
+          ]) {
+            detailAnswer = () => json(200, { success: true, data: bad })
+            groupTasksStore.openTaskDetail(5)
+            await settle()
+            const detail = groupTasksStore.getGroupTasksSnapshot().detail
+            expectEqual(detail.status, 'error', 'detail status')
+            expectEqual(detail.code, 'OTHER', 'detail error is retryable')
+          }
+          detailAnswer = () => json(200, { success: true, data: full })
+          groupTasksStore.reloadTaskDetail()
+          await settle()
+          const detail = groupTasksStore.getGroupTasksSnapshot().detail
+          expectEqual(detail.status, 'ready', 'Retry loads the valid detail')
+          expectEqual(detail.task.description, '', 'empty description preserved')
+          expectEqual(detail.task.deadline, null, 'detail deadline stays null')
+          expectEqual(detail.task.assignee, null, 'detail assignee stays null')
+        } finally {
+          groupTasksStore.closeGroupTasks()
         }
       },
     )

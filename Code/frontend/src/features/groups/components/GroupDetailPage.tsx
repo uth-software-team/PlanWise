@@ -23,6 +23,7 @@ import { AddMemberForm } from './AddMemberForm'
 import { GroupAvailabilityPanel } from './GroupAvailabilityPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupInfoCard } from './GroupInfoCard'
+import { GroupTasksPanel } from './GroupTasksPanel'
 import { LeaveGroupDialog } from './LeaveGroupDialog'
 import { MemberList } from './MemberList'
 
@@ -276,6 +277,9 @@ function GroupDetailView() {
           )}
         </div>
       </div>
+
+      {/* WP-2b: read-only group tasks for every ACTIVE member (backend requireMember on both routes). */}
+      {group.id !== undefined && <GroupTasksPanel groupId={group.id} />}
 
       {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
       {group.id !== undefined && (

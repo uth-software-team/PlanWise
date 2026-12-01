@@ -24,8 +24,8 @@ import java.util.TreeSet;
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	/**
-	 * The 51 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
-	 * email verification AS-03 assignee task status and DB-01 dashboard summary and the four WP-1 in-app notification operations).
+	 * The 53 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations and the two WP-2b read-only group task operations).
 	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
@@ -43,6 +43,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"POST /v1/groups/{id}/members", "PATCH /v1/groups/{id}/members/{userId}",
 			"DELETE /v1/groups/{id}/members/{userId}", "POST /v1/groups/{id}/transfer-leadership",
 			"GET /v1/groups/{id}/availability",
+			"GET /v1/groups/{groupId}/tasks", "GET /v1/groups/{groupId}/tasks/{taskId}",
 			"GET /v1/assignments", "POST /v1/assignments", "POST /v1/assignments/{id}/accept",
 			"POST /v1/assignments/{id}/decline", "POST /v1/assignments/{id}/revoke",
 			"PATCH /v1/assignments/{id}/task-status",
@@ -68,7 +69,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(51);
+		assertThat(EXPECTED_OPERATIONS).hasSize(53);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 
