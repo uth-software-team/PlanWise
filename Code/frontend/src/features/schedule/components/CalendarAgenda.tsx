@@ -64,7 +64,7 @@ export function CalendarAgenda({
             </h3>
             {layout.indicator && (
               <p className="mt-1 flex items-start gap-1.5 text-xs font-medium text-warning-soft-foreground">
-                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <Clock aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>{layout.indicator}</span>
               </p>
             )}
@@ -82,7 +82,10 @@ export function CalendarAgenda({
                       <button
                         type="button"
                         onClick={() => onSelectSession(proposed)}
-                        className={cn(rowClass, 'cursor-pointer hover:bg-accent')}
+                        className={cn(
+                          rowClass,
+                          'cursor-pointer hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        )}
                       >
                         <RowBody row={row} />
                         <span className="mt-1 block text-xs font-medium text-primary">

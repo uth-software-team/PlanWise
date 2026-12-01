@@ -1,7 +1,7 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { toZonedLocalInput } from '@/lib/zoned-time'
 import { defaultGenerateWindow, resolveFormInput, type FormInput } from '../calendarTime'
 import type { GenerateScheduleRequest } from '../types'
@@ -13,6 +13,7 @@ interface GenerateScheduleModalProps {
   errorMessage: string | null
   /** The account's IANA zone: the window is read and shown in it, never in the browser zone. */
   timeZone: string
+  focusFallback?: () => HTMLElement | null
   onSubmit: (req: GenerateScheduleRequest) => Promise<void>
 }
 
@@ -39,6 +40,7 @@ export function GenerateScheduleModal({
   isSubmitting,
   errorMessage,
   timeZone,
+  focusFallback,
   onSubmit,
 }: GenerateScheduleModalProps) {
   // Defaults are instants (next full local hour, then 7 civil days later); a field left unchanged sends its instant.
@@ -52,13 +54,19 @@ export function GenerateScheduleModal({
   const [taskFilterRaw, setTaskFilterRaw] = useState<string>('')
   const [localError, setLocalError] = useState<string | null>(null)
 
+  const startId = useId()
+  const endId = useId()
+  const taskFilterId = useId()
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (isSubmitting) return
     setLocalError(null)
 
     const start = resolveFormInput(windowStart, defaults.startIso, timeZone)
     const end = resolveFormInput(windowEnd, defaults.endIso, timeZone)
-    const problem = fieldProblem(start, 'Window Start') ?? fieldProblem(end, 'Window End')
+    const problem =
+      fieldProblem(start, 'Thời điểm bắt đầu') ?? fieldProblem(end, 'Thời điểm kết thúc')
     if (problem || !('iso' in start) || !('iso' in end)) {
       setLocalError(problem ?? 'Giờ nhập không hợp lệ.')
       return
@@ -67,7 +75,7 @@ export function GenerateScheduleModal({
     const endIso = end.iso
 
     if (Date.parse(startIso) >= Date.parse(endIso)) {
-      setLocalError('End time must be strictly after start time.')
+      setLocalError('Thời điểm kết thúc phải sau thời điểm bắt đầu.')
       return
     }
 
@@ -86,45 +94,60 @@ export function GenerateScheduleModal({
   }
 
   return (
-    <Dialog
+    <GroupDialog
       open={open}
-      onOpenChange={onOpenChange}
-      title="Generate Smart Schedule"
-      description="Automatically place eligible tasks into your available time slots while respecting fixed events and deadlines."
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && isSubmitting) return
+        onOpenChange(nextOpen)
+      }}
+      title="Lập lịch thông minh"
+      description="Tự động xếp các công việc đủ điều kiện vào khung giờ rảnh, tôn trọng sự kiện cố định và hạn chót."
+      focusFallback={focusFallback}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {(localError || errorMessage) && (
-          <div className="flex items-start gap-2.5 rounded-lg border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground"
+          >
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div>{localError ?? errorMessage}</div>
           </div>
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Window Start
+          <div className="min-w-0">
+            <label
+              htmlFor={startId}
+              className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            >
+              Thời điểm bắt đầu
             </label>
             <input
+              id={startId}
               type="datetime-local"
               required
               value={windowStart}
               onChange={(e) => setWindowStart(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
+              className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <RepeatedNote input={resolveFormInput(windowStart, defaults.startIso, timeZone)} />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Window End
+          <div className="min-w-0">
+            <label
+              htmlFor={endId}
+              className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            >
+              Thời điểm kết thúc
             </label>
             <input
+              id={endId}
               type="datetime-local"
               required
               value={windowEnd}
               onChange={(e) => setWindowEnd(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
+              className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <RepeatedNote input={resolveFormInput(windowEnd, defaults.endIso, timeZone)} />
           </div>
@@ -132,33 +155,37 @@ export function GenerateScheduleModal({
         <p className="text-xs text-muted-foreground">Múi giờ tài khoản: {timeZone}</p>
 
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Specific Task IDs (Optional)
+          <label
+            htmlFor={taskFilterId}
+            className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+          >
+            ID công việc cụ thể (tuỳ chọn)
           </label>
           <input
+            id={taskFilterId}
             type="text"
-            placeholder="e.g. 12, 15, 20 (leave blank for all eligible tasks)"
+            placeholder="Ví dụ: 12, 15, 20 (để trống để xếp tất cả công việc đủ điều kiện)"
             value={taskFilterRaw}
             onChange={(e) => setTaskFilterRaw(e.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-muted-foreground/70 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
+            className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
 
-        <div className="flex items-center justify-end gap-2 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
           <Button
             type="button"
             variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={isSubmitting}
           >
-            Cancel
+            Huỷ
           </Button>
           <Button type="submit" disabled={isSubmitting}>
-            <Sparkles className="h-4 w-4" />
-            {isSubmitting ? 'Generating...' : 'Run Smart Scheduler'}
+            <Sparkles aria-hidden="true" className="h-4 w-4" />
+            {isSubmitting ? 'Đang tạo lịch…' : 'Tạo lịch thông minh'}
           </Button>
         </div>
       </form>
-    </Dialog>
+    </GroupDialog>
   )
 }

@@ -68,14 +68,14 @@ export function CalendarGrid({
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-16 text-center">
         <div className="rounded-full bg-accent p-3 text-primary">
-          <CalendarIcon className="h-6 w-6" />
+          <CalendarIcon aria-hidden="true" className="h-6 w-6" />
         </div>
         <h3 className="mt-4 text-base font-semibold text-foreground">
-          No sessions scheduled in this period
+          Chưa có phiên nào trong khoảng thời gian này
         </h3>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          Click <span className="font-medium text-primary">Generate Smart Schedule</span> to
-          automatically fit your pending tasks into your available time slots.
+          Bấm <span className="font-medium text-primary">Lập lịch thông minh</span> để tự động xếp
+          các công việc đang chờ vào khung giờ rảnh của bạn.
         </p>
       </div>
     )
@@ -115,7 +115,7 @@ export function CalendarGrid({
                     title={layout.indicator}
                     className="mt-1 inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[11px] font-semibold text-warning-soft-foreground"
                   >
-                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    <Clock aria-hidden="true" className="h-3 w-3" />
                     <span>Đổi giờ</span>
                     <span className="sr-only">{layout.indicator}</span>
                   </div>
@@ -162,7 +162,11 @@ export function CalendarGrid({
                         key={slice.key}
                         type="button"
                         onClick={() => onSelectSession(proposed)}
-                        className={cn(chipClass, 'cursor-pointer')}
+                        aria-label={`${KIND_LABELS.proposed}: ${slice.item.title}, ${slice.agendaText}`}
+                        className={cn(
+                          chipClass,
+                          'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        )}
                       >
                         {chip}
                       </button>
@@ -233,7 +237,7 @@ export function CalendarGrid({
                     </div>
                     <div className="flex items-center gap-1 text-[11px] opacity-80">
                       {slice.ambiguous && (
-                        <Clock className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />
+                        <Clock aria-hidden="true" className="h-3 w-3 shrink-0 text-warning" />
                       )}
                       <span className="truncate">
                         {slice.gridText}
@@ -263,7 +267,10 @@ export function CalendarGrid({
                     onClick={() => onSelectSession(proposed)}
                     style={style}
                     aria-label={`${KIND_LABELS.proposed}: ${item.title}, ${slice.agendaText}`}
-                    className={cn(baseClass, 'cursor-pointer transition-all')}
+                    className={cn(
+                      baseClass,
+                      'cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    )}
                   >
                     {content}
                   </button>

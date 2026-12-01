@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, RefreshCw, Sparkles, AlertCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
 import { addDays, civilDateOf, type CivilDate } from '@/features/groups/availability'
 import {
@@ -39,6 +40,7 @@ export function SchedulePage() {
   const [schedule, setSchedule] = useState<ScheduleState>(INITIAL_SCHEDULE_STATE)
 
   // Interactive modals (UI only)
+  const pageSectionRef = useRef<HTMLElement | null>(null)
   const [isGenerateOpen, setIsGenerateOpen] = useState<boolean>(false)
   const [generateKey, setGenerateKey] = useState(0)
   const [selectedSession, setSelectedSession] = useState<ProposedSession | null>(null)
@@ -165,25 +167,19 @@ export function SchedulePage() {
         : null
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      {/* Top Navbar */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 font-bold text-white">
-              PW
-            </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                PlanWise Calendar & Smart Schedule
-              </h1>
-              <p className="text-xs text-slate-500">
-                AI-assisted constraint scheduling • Review & confirm before committing
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+    <section
+      ref={pageSectionRef}
+      tabIndex={-1}
+      aria-labelledby="page-title"
+      className="mx-auto w-full max-w-6xl space-y-6 focus:outline-none"
+    >
+      {/* Page header — matches PageHeader contract (UI-02). Actions are right-aligned at wide screens. */}
+      <PageHeader
+        eyebrow="Lập kế hoạch của bạn"
+        title="Lịch biểu"
+        description="Mỗi khoảng thời gian đều có thể trở nên ý nghĩa."
+        actions={
+          <>
             <Button asChild variant="outline" size="sm">
               <Link to="/settings#availability">Thời gian rảnh &amp; Lịch cố định</Link>
             </Button>
@@ -193,14 +189,17 @@ export function SchedulePage() {
               size="sm"
               onClick={() => void controller.refresh()}
               disabled={zone === null || calendarStatus === 'loading'}
+              aria-label="Làm mới lịch"
             >
               <RefreshCw
-                className={`h-4 w-4 ${calendarStatus === 'loading' ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+                className={calendarStatus === 'loading' ? 'animate-spin' : ''}
               />
-              Refresh
+              Làm mới
             </Button>
             <Button
               type="button"
+              size="sm"
               disabled={zone === null}
               onClick={() => {
                 controller.dismiss('generateError')
@@ -208,227 +207,238 @@ export function SchedulePage() {
                 setIsGenerateOpen(true)
               }}
             >
-              <Sparkles className="h-4 w-4" />
-              Generate Smart Schedule
+              <Sparkles aria-hidden="true" />
+              Lập lịch thông minh
             </Button>
+          </>
+        }
+      />
+
+      {/* Global Error State */}
+      {schedule.pageError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+          <div>{schedule.pageError}</div>
+        </div>
+      )}
+
+      {/* The profile failed: no zone, so no Calendar request and no default zone */}
+      {zoneState.kind === 'profile-error' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <div>
+              Không tải được thông tin tài khoản nên chưa biết múi giờ ({zoneState.message}). Lịch
+              chưa được hiển thị để tránh sai ngày giờ.
+            </div>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {/* Calendar answered in another zone, or in none: nothing is shown */}
+      {zoneProblem && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <div>{zoneProblem}</div>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {zoneState.kind === 'zone' && zoneState.fallback && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+        >
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <div>Tài khoản chưa có múi giờ hợp lệ, đang dùng {zoneState.zone}.</div>
+        </div>
+      )}
+
+      {/* Partial load failures: the rest of the page stays usable */}
+      {[
+        schedule.calendar.status === 'error' ? schedule.calendar.message : null,
+        schedule.proposalError,
+      ].map(
+        (message) =>
+          message && (
+            <div
+              key={message}
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+            >
+              <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <div>{message}</div>
+            </div>
+          ),
+      )}
+
+      {/* FE-SC-03: Active Proposal Review & Conflict Resolution Bar */}
+      {activeProposal && (
+        <ProposalReviewBar
+          proposal={activeProposal}
+          conflicts={schedule.conflicts}
+          isBusy={schedule.isBusy}
+          recovery={schedule.staleRecovery}
+          onRetryRecovery={() => controller.retryStaleRecovery()}
+          onConfirm={async () => {
+            await controller.confirm()
+          }}
+          onDiscard={async () => {
+            await controller.discard()
+          }}
+        />
+      )}
+
+      {/* FE-CAL Toolbar: Date Navigation, View Switcher & Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Kỳ trước"
+            disabled={zone === null}
+            onClick={() => handleNavigate(-1)}
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={zone === null}
+            onClick={() => handleNavigate(0)}
+          >
+            Hôm nay
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Kỳ sau"
+            disabled={zone === null}
+            onClick={() => handleNavigate(1)}
+          >
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </Button>
+          {days.length > 0 && zone !== null && (
+            <span className="text-sm font-semibold text-foreground sm:ml-2">
+              {formatDay(days[0])} – {formatDay(days[days.length - 1])}{' '}
+              <span className="text-xs font-normal text-muted-foreground">
+                ({zoneLabel} · {zone})
+              </span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="hidden items-center gap-2 sm:flex" aria-label="Chú giải">
+            <Badge variant="neutral">Sự kiện cố định</Badge>
+            <Badge variant="proposed">Đề xuất</Badge>
+            <Badge variant="confirmed">Đã chốt</Badge>
+          </div>
+
+          {/* View switcher — aria-pressed marks the active view */}
+          <div
+            role="group"
+            aria-label="Chế độ xem"
+            className="inline-flex rounded-lg border border-border bg-muted p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              aria-pressed={viewMode === 'week'}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                viewMode === 'week'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Tuần
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('day')}
+              aria-pressed={viewMode === 'day'}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                viewMode === 'day'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Ngày
+            </button>
           </div>
         </div>
-      </header>
+      </div>
 
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
-        {/* Global Error State */}
-        {schedule.pageError && (
-          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-            <div>{schedule.pageError}</div>
+      {/* Waiting for the profile / Loading State / Calendar Grid */}
+      {zoneState.kind === 'wait' ? (
+        <div
+          role="status"
+          className="flex h-96 items-center justify-center rounded-xl border border-border bg-card"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+            <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-primary" />
+            <span>Đang tải múi giờ tài khoản…</span>
           </div>
-        )}
-
-        {/* The profile failed: no zone, so no Calendar request and no default zone */}
-        {zoneState.kind === 'profile-error' && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-              <div>
-                Không tải được thông tin tài khoản nên chưa biết múi giờ ({zoneState.message}). Lịch
-                chưa được hiển thị để tránh sai ngày giờ.
-              </div>
+        </div>
+      ) : zoneState.kind === 'profile-error' || zoneProblem ? null : view.showSpinner ? (
+        <div
+          role="status"
+          className="flex h-96 items-center justify-center rounded-xl border border-border bg-card"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+            <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-primary" />
+            <span>Đang tải lịch và đề xuất…</span>
+          </div>
+        </div>
+      ) : (
+        <>
+          {view.pendingNote && (
+            <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-primary" />
+              <span>{view.pendingNote}</span>
             </div>
-            <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
-              Thử lại
-            </Button>
-          </div>
-        )}
-
-        {/* Calendar answered in another zone, or in none: nothing is shown */}
-        {zoneProblem && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-              <div>{zoneProblem}</div>
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
-              Thử lại
-            </Button>
-          </div>
-        )}
-
-        {zoneState.kind === 'zone' && zoneState.fallback && (
-          <div
-            role="status"
-            className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-            <div>Tài khoản chưa có múi giờ hợp lệ, đang dùng {zoneState.zone}.</div>
-          </div>
-        )}
-
-        {/* Partial load failures: the rest of the page stays usable */}
-        {[
-          schedule.calendar.status === 'error' ? schedule.calendar.message : null,
-          schedule.proposalError,
-        ].map(
-          (message) =>
-            message && (
-              <div
-                key={message}
-                role="status"
-                className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                <div>{message}</div>
-              </div>
-            ),
-        )}
-
-        {/* FE-SC-03: Active Proposal Review & Conflict Resolution Bar */}
-        {activeProposal && (
-          <ProposalReviewBar
-            proposal={activeProposal}
-            conflicts={schedule.conflicts}
-            isBusy={schedule.isBusy}
-            recovery={schedule.staleRecovery}
-            onRetryRecovery={() => controller.retryStaleRecovery()}
-            onConfirm={async () => {
-              await controller.confirm()
-            }}
-            onDiscard={async () => {
-              await controller.discard()
+          )}
+          <CalendarGrid
+            viewMode={viewMode}
+            layouts={layouts}
+            todayDay={todayDay}
+            zoneLabel={zoneLabel}
+            showEmptyState={view.showEmptyState}
+            conflictSessionIds={conflictSessionIds}
+            onSelectSession={(s) => {
+              controller.dismiss('sessionError')
+              setSelectedSession(s)
             }}
           />
-        )}
-
-        {/* FE-CAL Toolbar: Date Navigation, View Switcher & Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Kỳ trước"
-              disabled={zone === null}
-              onClick={() => handleNavigate(-1)}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={zone === null}
-              onClick={() => handleNavigate(0)}
-            >
-              Today
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Kỳ sau"
-              disabled={zone === null}
-              onClick={() => handleNavigate(1)}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-            {days.length > 0 && zone !== null && (
-              <span className="ml-2 text-sm font-semibold text-slate-800">
-                {formatDay(days[0])} – {formatDay(days[days.length - 1])}{' '}
-                <span className="text-xs font-normal text-slate-500">
-                  ({zoneLabel} · {zone})
-                </span>
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="hidden items-center gap-2 sm:flex">
-              <Badge variant="neutral">Sự kiện cố định</Badge>
-              <Badge variant="proposed">Đề xuất</Badge>
-              <Badge variant="confirmed">Đã chốt</Badge>
-            </div>
-
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode('week')}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                  viewMode === 'week'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Week
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('day')}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                  viewMode === 'day'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Day
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Waiting for the profile / Loading State / Calendar Grid */}
-        {zoneState.kind === 'wait' ? (
-          <div
-            role="status"
-            className="flex h-96 items-center justify-center rounded-xl border border-slate-200 bg-white"
-          >
-            <div className="flex items-center gap-2.5 text-sm font-medium text-slate-500">
-              <RefreshCw className="h-5 w-5 animate-spin text-indigo-600" />
-              <span>Đang tải múi giờ tài khoản…</span>
-            </div>
-          </div>
-        ) : zoneState.kind === 'profile-error' || zoneProblem ? null : view.showSpinner ? (
-          <div className="flex h-96 items-center justify-center rounded-xl border border-slate-200 bg-white">
-            <div className="flex items-center gap-2.5 text-sm font-medium text-slate-500">
-              <RefreshCw className="h-5 w-5 animate-spin text-indigo-600" />
-              <span>Loading calendar & schedule proposals...</span>
-            </div>
-          </div>
-        ) : (
-          <>
-            {view.pendingNote && (
-              <div role="status" className="flex items-center gap-2 text-xs text-slate-500">
-                <RefreshCw className="h-3.5 w-3.5 animate-spin text-indigo-600" />
-                <span>{view.pendingNote}</span>
-              </div>
-            )}
-            <CalendarGrid
-              viewMode={viewMode}
-              layouts={layouts}
-              todayDay={todayDay}
-              zoneLabel={zoneLabel}
-              showEmptyState={view.showEmptyState}
-              conflictSessionIds={conflictSessionIds}
-              onSelectSession={(s) => {
-                controller.dismiss('sessionError')
-                setSelectedSession(s)
-              }}
-            />
-            <CalendarAgenda
-              layouts={layouts}
-              conflictSessionIds={conflictSessionIds}
-              onSelectSession={(s) => {
-                controller.dismiss('sessionError')
-                setSelectedSession(s)
-              }}
-            />
-          </>
-        )}
-      </main>
+          <CalendarAgenda
+            layouts={layouts}
+            conflictSessionIds={conflictSessionIds}
+            onSelectSession={(s) => {
+              controller.dismiss('sessionError')
+              setSelectedSession(s)
+            }}
+          />
+        </>
+      )}
 
       {/* FE-SC-01: Generate Schedule Modal (remounted per opening so its defaults are fresh, and per zone) */}
       {zone !== null && (
@@ -439,6 +449,7 @@ export function SchedulePage() {
           isSubmitting={schedule.isBusy}
           errorMessage={schedule.generateError}
           timeZone={zone}
+          focusFallback={() => pageSectionRef.current}
           onSubmit={handleGenerate}
         />
       )}
@@ -446,17 +457,18 @@ export function SchedulePage() {
       {/* FE-SC-02: Edit / Remove Session Modal */}
       {zone !== null && (
         <EditSessionModal
-          key={`${zone}:${selectedSession?.sessionId ?? 'closed'}`}
+          key={zone}
           session={selectedSession}
           batchVersion={activeProposal?.version ?? null}
           isBusy={schedule.isBusy}
           errorMessage={schedule.sessionError}
           timeZone={zone}
+          focusFallback={() => pageSectionRef.current}
           onClose={() => setSelectedSession(null)}
           onSave={handleEditSession}
           onDelete={handleDeleteSession}
         />
       )}
-    </div>
+    </section>
   )
 }
