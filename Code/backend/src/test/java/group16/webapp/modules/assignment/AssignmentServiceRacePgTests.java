@@ -49,7 +49,10 @@ class AssignmentServiceRacePgTests extends PostgresContainerTest {
 			jdbc.update("DELETE FROM group_members WHERE group_id = ?", groupId);
 			jdbc.update("DELETE FROM team_groups WHERE id = ?", groupId);
 		}
-		userIds.forEach(id -> jdbc.update("DELETE FROM users WHERE id = ?", id));
+		userIds.forEach(id -> {
+			jdbc.update("DELETE FROM notifications WHERE user_id = ?", id);
+			jdbc.update("DELETE FROM users WHERE id = ?", id);
+		});
 		userIds.clear();
 		groupId = null;
 	}

@@ -156,6 +156,7 @@ class ScheduleServiceConcurrencyPgTests extends PostgresContainerTest {
             jdbc.update("DELETE FROM schedule_sessions WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM schedule_proposals WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM tasks WHERE owner_user_id = ?", userId);
+            jdbc.update("DELETE FROM notifications WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM users WHERE id = ?", userId);
         }
     }

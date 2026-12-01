@@ -14,6 +14,8 @@ import group16.webapp.modules.assignment.service.AssignmentService;
 import group16.webapp.modules.auth.api.UserApi;
 import group16.webapp.modules.auth.api.UserSummary;
 import group16.webapp.modules.group.api.GroupAccessApi;
+import group16.webapp.modules.notification.api.NotificationApi;
+import group16.webapp.modules.notification.api.NotificationType;
 import group16.webapp.modules.task.api.NewGroupTaskCommand;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskCategory;
@@ -55,20 +57,23 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
     private final TaskApi taskApi;
     private final GroupAccessApi groupAccessApi;
     private final UserApi userApi;
+    private final NotificationApi notificationApi;
     private final Clock clock;
 
     @Autowired
     public AssignmentServiceImpl(TaskAssignmentRepository repository, TaskApi taskApi,
-                                 GroupAccessApi groupAccessApi, UserApi userApi) {
-        this(repository, taskApi, groupAccessApi, userApi, Clock.systemUTC());
+                                 GroupAccessApi groupAccessApi, UserApi userApi, NotificationApi notificationApi) {
+        this(repository, taskApi, groupAccessApi, userApi, notificationApi, Clock.systemUTC());
     }
 
     public AssignmentServiceImpl(TaskAssignmentRepository repository, TaskApi taskApi,
-                                 GroupAccessApi groupAccessApi, UserApi userApi, Clock clock) {
+                                 GroupAccessApi groupAccessApi, UserApi userApi, NotificationApi notificationApi,
+                                 Clock clock) {
         this.repository = repository;
         this.taskApi = taskApi;
         this.groupAccessApi = groupAccessApi;
         this.userApi = userApi;
+        this.notificationApi = notificationApi;
         this.clock = clock;
     }
 
@@ -145,6 +150,12 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi {
             // A concurrent create won the V8 partial unique index (BR-04).
             throw new AppException(ErrorCode.ASSIGNMENT_ALREADY_ACTIVE);
         }
+        // Same transaction as the assignment (WP-1): a failed write rolls the assignment back, a repeat is a no-op.
+        // The text carries no task description and no reasons.
+        notificationApi.notify(saved.getAssigneeUserId(), NotificationType.TASK_ASSIGNED,
+                "Bạn có công việc mới được giao",
+                "Một công việc nhóm vừa được giao cho bạn. Hãy mở hộp thư giao việc để chấp nhận hoặc từ chối.",
+                "TASK_ASSIGNMENT", saved.getId());
         return toResponse(saved, summaryOf(taskId));
     }
 
