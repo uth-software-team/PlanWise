@@ -32,18 +32,18 @@ export function ProposalReviewBar({
       <div className="flex flex-col justify-between gap-4 rounded-xl border border-warning-border bg-warning-soft p-4 shadow-xs sm:flex-row sm:items-center">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="proposed">Draft Proposal #{proposal.proposalId}</Badge>
+            <Badge variant="proposed">Đề xuất #{proposal.proposalId}</Badge>
             <span className="text-xs font-medium text-warning-soft-foreground">
-              Batch v{proposal.version} • {proposal.sessions.length} suggested session(s)
+              Phiên bản {proposal.version} · {proposal.sessions.length} phiên được đề xuất
             </span>
           </div>
           <p className="text-sm text-warning-soft-foreground">
-            Review the dashed amber blocks on your calendar. Click any suggested session to adjust
-            its time or remove it before confirming.
+            Xem lại các ô kẻ sọc cam trên lịch. Bấm vào phiên đề xuất để điều chỉnh giờ hoặc xoá
+            trước khi xác nhận.
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
@@ -51,8 +51,8 @@ export function ProposalReviewBar({
             disabled={isBusy}
             className="border-warning-border bg-card text-warning-soft-foreground hover:bg-warning-border/30"
           >
-            <Trash2 className="h-4 w-4" />
-            Discard
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+            Bỏ đề xuất
           </Button>
           <Button
             type="button"
@@ -60,8 +60,8 @@ export function ProposalReviewBar({
             disabled={isBusy || confirmLocked || proposal.sessions.length === 0}
             className="bg-success text-success-foreground hover:bg-success/90"
           >
-            <CheckCircle2 className="h-4 w-4" />
-            {isBusy ? 'Confirming...' : 'Confirm Schedule'}
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+            {isBusy ? 'Đang xác nhận…' : 'Xác nhận lịch'}
           </Button>
         </div>
       </div>
@@ -71,8 +71,8 @@ export function ProposalReviewBar({
           role="status"
           className="rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
         >
-          This proposal was changed elsewhere. Loading the latest version... Confirm is disabled
-          until it is loaded.
+          Đề xuất này đã được thay đổi ở nơi khác. Đang tải phiên bản mới nhất… Xác nhận bị tạm khoá
+          cho đến khi tải xong.
         </div>
       )}
       {recovery?.phase === 'failed' && (
@@ -81,11 +81,11 @@ export function ProposalReviewBar({
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
         >
           <span>
-            This proposal was changed elsewhere and the latest version could not be loaded (
-            {recovery.message}). Confirm is disabled.
+            Đề xuất này đã được thay đổi ở nơi khác và không tải được phiên bản mới nhất (
+            {recovery.message}). Xác nhận bị tạm khoá.
           </span>
           <Button type="button" variant="outline" size="sm" onClick={onRetryRecovery}>
-            Retry loading
+            Thử tải lại
           </Button>
         </div>
       )}
@@ -94,8 +94,9 @@ export function ProposalReviewBar({
           role="status"
           className="rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
         >
-          This proposal was changed elsewhere. The latest version (v{proposal.version}) is shown
-          below. Review the changes, then click Confirm Schedule again.
+          Đề xuất này đã được thay đổi ở nơi khác. Phiên bản mới nhất (v{proposal.version}) đang
+          hiển thị bên dưới. Hãy xem lại thay đổi rồi bấm{' '}
+          <span className="font-semibold">Xác nhận lịch</span> một lần nữa.
         </div>
       )}
 
@@ -103,24 +104,25 @@ export function ProposalReviewBar({
       {proposal.unscheduledTasks.length > 0 && (
         <div className="rounded-xl border border-warning-border bg-warning-soft p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-warning-soft-foreground">
-            <Clock className="h-4 w-4 text-warning" />
+            <Clock aria-hidden="true" className="h-4 w-4 text-warning" />
             <span>
-              {proposal.unscheduledTasks.length} task(s) could not be fully scheduled in this window
+              {proposal.unscheduledTasks.length} công việc không thể xếp đủ trong khoảng thời gian
+              này
             </span>
           </div>
           <ul className="mt-2 space-y-1.5 text-xs text-warning-soft-foreground">
             {proposal.unscheduledTasks.map((u) => (
               <li
                 key={u.taskId}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card/80 px-3 py-1.5 border border-warning-border/70"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning-border/70 bg-card/80 px-3 py-1.5"
               >
                 <span className="font-medium">
                   #{u.taskId} — {u.taskTitle}
                 </span>
                 <span className="text-warning-soft-foreground">
                   {u.reason === 'DEADLINE_PASSED'
-                    ? 'Deadline already passed'
-                    : `Insufficient available time (${u.missingMinutes} min unscheduled)`}
+                    ? 'Hạn chót đã qua'
+                    : `Không đủ thời gian rảnh (còn thiếu ${u.missingMinutes} phút)`}
                 </span>
               </li>
             ))}
@@ -132,18 +134,18 @@ export function ProposalReviewBar({
       {conflicts.length > 0 && (
         <div className="rounded-xl border border-destructive-border bg-destructive-soft p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-destructive-soft-foreground">
-            <AlertTriangle className="h-4 w-4 text-destructive" />
-            <span>Cannot confirm batch — {conflicts.length} constraint conflict(s) detected:</span>
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 text-destructive" />
+            <span>Không thể xác nhận — phát hiện {conflicts.length} xung đột ràng buộc:</span>
           </div>
           <ul className="mt-2 space-y-1.5 text-xs text-destructive-soft-foreground">
             {conflicts.map((c, idx) => (
               <li
                 key={`${c.code}-${c.sessionId ?? idx}`}
-                className="flex items-center justify-between gap-2 rounded-lg border border-destructive-border bg-card px-3 py-1.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-card px-3 py-1.5"
               >
                 <span>
                   {c.sessionId !== null && (
-                    <strong className="mr-1.5 font-semibold">[Session #{c.sessionId}]</strong>
+                    <strong className="mr-1.5 font-semibold">[Phiên #{c.sessionId}]</strong>
                   )}
                   {c.message}
                 </span>

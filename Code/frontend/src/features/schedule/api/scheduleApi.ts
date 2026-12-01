@@ -282,8 +282,7 @@ export function createScheduleController(
         proposalError: null,
         proposalRestoring: false,
         staleRecovery: null,
-        pageError:
-          'This proposal is no longer available. Generate a new schedule if you still need one.',
+        pageError: 'Đề xuất này không còn khả dụng. Hãy tạo lịch mới nếu cần.',
       })
     }
     const failed = (message: string): void => {
@@ -300,7 +299,7 @@ export function createScheduleController(
           typeof batch.version !== 'number' ||
           batch.version <= rejectedVersion
         ) {
-          return failed('The latest version of this proposal could not be loaded yet.')
+          return failed('Chưa tải được phiên bản mới nhất của đề xuất này.')
         }
         proposalTicket++
         activeProposalStore.write(proposalId)
@@ -316,7 +315,7 @@ export function createScheduleController(
       (err: unknown) => {
         if (run !== recoveryTicket || !isCurrent(owner)) return
         if (err instanceof ApiError && err.status === 404) return gone()
-        failed(describeError(err, 'Unable to reach the server.'))
+        failed(describeError(err, 'Không kết nối được máy chủ.'))
       },
     )
   }
@@ -352,7 +351,7 @@ export function createScheduleController(
         set({
           calendar: {
             status: 'error',
-            message: `Calendar unavailable. ${describeError(err, 'Unable to reach the server.')}`,
+            message: `Lịch không khả dụng. ${describeError(err, 'Không kết nối được máy chủ.')}`,
           },
         })
       },
@@ -382,7 +381,7 @@ export function createScheduleController(
                 // Keep the saved ID so a later reload can retry.
                 set({
                   proposalRestoring: false,
-                  proposalError: `Could not restore the open proposal. ${describeError(err, 'Unable to reach the server.')}`,
+                  proposalError: `Không thể khôi phục đề xuất đang mở. ${describeError(err, 'Không kết nối được máy chủ.')}`,
                 })
               }
             },
@@ -463,8 +462,8 @@ export function createScheduleController(
         (err) => ({
           generateError:
             err instanceof ApiError && err.code === 'NO_AVAILABILITY_RULE'
-              ? 'No active availability rules found. Please configure your weekly study/work hours first.'
-              : describeError(err, 'Failed to generate schedule proposal.'),
+              ? 'Chưa có quy tắc thời gian rảnh nào. Hãy cấu hình khung giờ học/làm việc hàng tuần trước.'
+              : describeError(err, 'Không tạo được đề xuất lịch.'),
         }),
       ),
 
@@ -485,7 +484,7 @@ export function createScheduleController(
         rememberProposal,
         (err) => {
           if (err instanceof ApiError && err.code === 'STALE_VERSION') void load()
-          return { sessionError: describeError(err, 'Failed to update session.') }
+          return { sessionError: describeError(err, 'Không cập nhật được phiên.') }
         },
       ),
 
@@ -494,7 +493,7 @@ export function createScheduleController(
         { sessionError: null },
         () => scheduleApi.deleteSession(sessionId, batchVersion),
         rememberProposal,
-        (err) => ({ sessionError: describeError(err, 'Failed to remove session.') }),
+        (err) => ({ sessionError: describeError(err, 'Không xoá được phiên.') }),
       ),
 
     /** Reloads the proposal again after a failed stale-Confirm recovery. Never sends a Confirm. */
@@ -527,7 +526,7 @@ export function createScheduleController(
           }
           return err instanceof ApiError && err.conflicts.length > 0
             ? { conflicts: err.conflicts }
-            : { pageError: describeError(err, 'Failed to confirm schedule.') }
+            : { pageError: describeError(err, 'Không xác nhận được lịch.') }
         },
       )
     },
@@ -539,7 +538,7 @@ export function createScheduleController(
         { pageError: null },
         () => scheduleApi.discardProposal(proposal.proposalId, proposal.version),
         () => rememberProposal(null),
-        (err) => ({ pageError: describeError(err, 'Failed to discard proposal.') }),
+        (err) => ({ pageError: describeError(err, 'Không huỷ được đề xuất.') }),
       )
     },
   }
@@ -567,8 +566,8 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   const loading = state.calendar.status === 'loading'
   const showSpinner = loading && sessions.length === 0
   let pendingNote: string | null = null
-  if (!showSpinner && loading) pendingNote = 'Loading confirmed sessions...'
-  else if (!showSpinner && state.proposalRestoring) pendingNote = 'Restoring your open proposal...'
+  if (!showSpinner && loading) pendingNote = 'Đang tải phiên đã xác nhận…'
+  else if (!showSpinner && state.proposalRestoring) pendingNote = 'Đang khôi phục đề xuất đang mở…'
   return {
     sessions,
     fixedEvents,
