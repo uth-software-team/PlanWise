@@ -440,6 +440,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["markAllRead"];
+        trace?: never;
+    };
+    "/v1/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["unreadCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["markRead"];
+        trace?: never;
+    };
     "/v1/schedules/generate": {
         parameters: {
             query?: never;
@@ -693,6 +757,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponsePageResponseNotificationResponse: {
+            code?: string;
+            data?: components["schemas"]["PageResponseNotificationResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponsePageResponseTaskResponse: {
             code?: string;
             data?: components["schemas"]["PageResponseTaskResponse"];
@@ -720,6 +792,14 @@ export interface components {
         ApiResponseTaskResponse: {
             code?: string;
             data?: components["schemas"]["TaskResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponseUnreadNotificationCountResponse: {
+            code?: string;
+            data?: components["schemas"]["UnreadNotificationCountResponse"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -1040,8 +1120,36 @@ export interface components {
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             title: string;
         };
+        NotificationResponse: {
+            content?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: int64 */
+            id?: number;
+            isRead?: boolean;
+            /** Format: date-time */
+            readAt?: string;
+            /** Format: int64 */
+            referenceId?: number;
+            referenceType?: string;
+            title?: string;
+            /** @enum {string} */
+            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT";
+        };
         PageResponseGroupTaskResponse: {
             content?: components["schemas"]["GroupTaskResponse"][];
+            last?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseNotificationResponse: {
+            content?: components["schemas"]["NotificationResponse"][];
             last?: boolean;
             /** Format: int32 */
             page?: number;
@@ -1207,6 +1315,10 @@ export interface components {
             title: string;
             /** Format: int32 */
             version: number;
+        };
+        UnreadNotificationCountResponse: {
+            /** Format: int64 */
+            count?: number;
         };
         UnscheduledTask: {
             /** Format: int32 */
@@ -2054,6 +2166,87 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseGroupResponse"];
                 };
+            };
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseNotificationResponse"];
+                };
+            };
+        };
+    };
+    markAllRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unreadCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseUnreadNotificationCountResponse"];
+                };
+            };
+        };
+    };
+    markRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -88,6 +88,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 	@AfterEach
 	void cleanUp() {
+		jdbc.update("DELETE FROM notifications");
 		jdbc.update("DELETE FROM task_assignments");
 		jdbc.update("DELETE FROM tasks");
 		memberRepository.deleteAllInBatch();
@@ -117,6 +118,41 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 		assertThat(jdbc.queryForList("SELECT group_id FROM tasks", Long.class)).containsExactly(group.getId());
 		assertThat(jdbc.queryForList("SELECT owner_user_id FROM tasks", Long.class)).containsExactly(leader.getId());
+	}
+
+	@Test
+	void createNotifiesOnlyTheAssigneeOnceAndOthersCannotSeeIt() throws Exception {
+		String response = callAuthenticated(HttpMethod.POST, "/v1/assignments",
+				newTaskBody(group.getId(), memberB.getId()))
+				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+		long assignmentId = ((Number) JsonPath.read(response, "$.data.id")).longValue();
+
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Long.class)).isEqualTo(1L);
+		assertThat(jdbc.queryForObject("SELECT user_id FROM notifications", Long.class)).isEqualTo(memberB.getId());
+		assertThat(jdbc.queryForObject("SELECT type FROM notifications", String.class)).isEqualTo("TASK_ASSIGNED");
+		assertThat(jdbc.queryForObject("SELECT reference_type FROM notifications", String.class))
+				.isEqualTo("TASK_ASSIGNMENT");
+		assertThat(jdbc.queryForObject("SELECT reference_id FROM notifications", Long.class)).isEqualTo(assignmentId);
+
+		callAs(memberB, HttpMethod.GET, "/v1/notifications", null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.content", hasSize(1)))
+				.andExpect(jsonPath("$.data.content[0].type").value("TASK_ASSIGNED"))
+				.andExpect(jsonPath("$.data.content[0].referenceId").value(assignmentId))
+				.andExpect(jsonPath("$.data.content[0].isRead").value(false));
+		callAs(memberB, HttpMethod.GET, "/v1/notifications/unread-count", null)
+				.andExpect(jsonPath("$.data.count").value(1));
+		callAs(leader, HttpMethod.GET, "/v1/notifications", null)
+				.andExpect(jsonPath("$.data.content", hasSize(0)));
+		callAs(memberC, HttpMethod.GET, "/v1/notifications", null)
+				.andExpect(jsonPath("$.data.content", hasSize(0)));
+	}
+
+	@Test
+	void rejectedCreateLeavesNoNotification() throws Exception {
+		callAs(memberB, HttpMethod.POST, "/v1/assignments", newTaskBody(group.getId(), memberC.getId()))
+				.andExpect(status().isForbidden());
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notifications", Long.class)).isZero();
 	}
 
 	@Test
