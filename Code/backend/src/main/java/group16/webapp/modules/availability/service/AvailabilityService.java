@@ -7,6 +7,7 @@ import group16.webapp.modules.auth.api.UserApi;
 import group16.webapp.modules.auth.api.UserSummary;
 import group16.webapp.modules.availability.api.AvailabilityApi;
 import group16.webapp.modules.availability.api.TimeRange;
+import group16.webapp.modules.schedule.api.ConflictCause;
 import group16.webapp.modules.availability.dto.AvailabilityRuleRequest;
 import group16.webapp.modules.availability.dto.AvailabilityRuleResponse;
 import group16.webapp.modules.availability.entity.AvailabilityRuleEntity;
@@ -49,6 +50,7 @@ public class AvailabilityService implements AvailabilityApi {
     @Transactional
     public AvailabilityRuleResponse createRule(Long userId, AvailabilityRuleRequest request) {
         validateTimeRange(request.startTime(), request.endTime());
+        fixedEventService.lockOwnerForSourceWrite(userId);
 
         AvailabilityRuleEntity entity = new AvailabilityRuleEntity();
         entity.setUserId(userId);
@@ -58,12 +60,14 @@ public class AvailabilityService implements AvailabilityApi {
         entity.setActive(request.active() != null ? request.active() : true);
 
         AvailabilityRuleEntity saved = ruleRepository.saveAndFlush(entity);
+        fixedEventService.sourcesChanged(userId, ConflictCause.AVAILABILITY);
         return toResponse(saved);
     }
 
     @Transactional
     public AvailabilityRuleResponse updateRule(Long userId, Long ruleId, AvailabilityRuleRequest request) {
         validateTimeRange(request.startTime(), request.endTime());
+        fixedEventService.lockOwnerForSourceWrite(userId);
 
         AvailabilityRuleEntity entity = ruleRepository.findByIdAndUserId(ruleId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
@@ -77,14 +81,18 @@ public class AvailabilityService implements AvailabilityApi {
         }
 
         AvailabilityRuleEntity saved = ruleRepository.saveAndFlush(entity);
+        fixedEventService.sourcesChanged(userId, ConflictCause.AVAILABILITY);
         return toResponse(saved);
     }
 
     @Transactional
     public void deleteRule(Long userId, Long ruleId) {
+        fixedEventService.lockOwnerForSourceWrite(userId);
         AvailabilityRuleEntity entity = ruleRepository.findByIdAndUserId(ruleId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
         ruleRepository.delete(entity);
+        ruleRepository.flush();
+        fixedEventService.sourcesChanged(userId, ConflictCause.AVAILABILITY);
     }
 
     @Override

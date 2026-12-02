@@ -16,8 +16,30 @@ public record CalendarResponse(
         Instant end,
         String timezone,
         List<CalendarFixedEvent> fixedEvents,
-        List<CalendarSession> sessions
+        List<CalendarSession> sessions,
+        /** ACTIVE conflicts (WP-5) of the sessions listed above; only the caller's own, never another user's. */
+        List<CalendarConflict> conflicts
 ) {
+
+    /** Without conflicts (callers that do not know the schedule module). */
+    public CalendarResponse(Instant start, Instant end, String timezone, List<CalendarFixedEvent> fixedEvents,
+                            List<CalendarSession> sessions) {
+        this(start, end, timezone, fixedEvents, sessions, List.of());
+    }
+
+    /**
+     * An ACTIVE conflict of one listed session. {@code conflictId} is the id of
+     * GET /v1/schedules/conflicts/{id}; {@code reasonCode} is a ConflictCode name; {@code cause} is what changed.
+     */
+    public record CalendarConflict(
+            Long conflictId,
+            Long sessionId,
+            Long taskId,
+            String reasonCode,
+            String cause,
+            Instant detectedAt
+    ) {
+    }
 
     /** One occurrence of a fixed event. */
     public record CalendarFixedEvent(

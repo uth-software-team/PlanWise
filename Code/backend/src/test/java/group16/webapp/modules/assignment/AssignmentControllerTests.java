@@ -45,6 +45,8 @@ import java.util.List;
 class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 	private static final String CALLER_EMAIL = "caller@example.com";
+	/** Accept now needs the task version the assignee viewed (WP-5); a new task is at version 0. */
+	private static final String ACCEPT_V0 = "{\"taskVersion\":0}";
 
 	@Autowired
 	private UserRepository userRepository;
@@ -206,7 +208,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.code").value("ASSIGNMENT_ALREADY_ACTIVE"));
 
 		// ACCEPTED -> 409
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + first + "/accept", null).andExpect(status().isOk());
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + first + "/accept", ACCEPT_V0).andExpect(status().isOk());
 		callAuthenticated(HttpMethod.POST, "/v1/assignments", reassignBody(taskId, memberB.getId()))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("ASSIGNMENT_ALREADY_ACTIVE"));
@@ -253,7 +255,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		long toC = createAssignment(memberC);
 		long toB = createAssignment(memberB);
 		long toC2 = createAssignment(memberC);
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + toC + "/accept", null).andExpect(status().isOk());
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + toC + "/accept", ACCEPT_V0).andExpect(status().isOk());
 
 		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
 				.andExpect(status().isOk())
@@ -289,21 +291,21 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 	void assigneeAcceptsOnceAndOthersCannot() throws Exception {
 		long id = createAssignment(memberC);
 
-		callAs(memberB, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null)
+		callAs(memberB, HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0)
 				.andExpect(status().isForbidden());
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/accept", null)
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0)
 				.andExpect(status().isForbidden());
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.assignmentStatus").value("ACCEPTED"))
 				.andExpect(jsonPath("$.data.respondedAt").isNotEmpty());
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0)
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/decline", "{\"reason\":\"Late\"}")
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + (id + 1000) + "/accept", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + (id + 1000) + "/accept", ACCEPT_V0)
 				.andExpect(status().isNotFound());
 	}
 
@@ -316,7 +318,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.data.assignmentStatus").value("DECLINED"))
 				.andExpect(jsonPath("$.data.declineReason").value("Busy this week"))
 				.andExpect(jsonPath("$.data.respondedAt").isNotEmpty());
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0)
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
 	}
@@ -328,7 +330,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		long pending = createAssignment(memberC);
 		long accepted = createAssignment(memberB);
 		String acceptedAt = JsonPath.read(callAs(memberB, HttpMethod.POST, "/v1/assignments/" + accepted + "/accept",
-				null).andReturn().getResponse().getContentAsString(), "$.data.respondedAt");
+				ACCEPT_V0).andReturn().getResponse().getContentAsString(), "$.data.respondedAt");
 
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isForbidden());
@@ -605,7 +607,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data", hasSize(0)));
 		// A former member can no longer answer (membership is checked before the assignment status).
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", ACCEPT_V0)
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/decline", "{\"reason\":\"No\"}")
@@ -629,7 +631,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				"/v1/group-invitations/" + ((Number) JsonPath.read(invited, "$.data.id")).longValue() + "/accept", null)
 				.andExpect(status().isOk());
 		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).isEmpty();
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", ACCEPT_V0)
 				.andExpect(status().isConflict());
 		callAuthenticated(HttpMethod.POST, "/v1/assignments",
 				"{\"assigneeUserId\":" + memberC.getId() + ",\"taskId\":" + acceptedTask + "}")
@@ -647,7 +649,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		String body = callAuthenticated(HttpMethod.POST, "/v1/assignments", newTaskBody(other.getId(), memberC.getId()))
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		long inOther = ((Number) JsonPath.read(body, "$.data.id")).longValue();
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + inOther + "/accept", null).andExpect(status().isOk());
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + inOther + "/accept", ACCEPT_V0).andExpect(status().isOk());
 
 		callAuthenticated(HttpMethod.DELETE, "/v1/groups/" + group.getId() + "/members/" + memberC.getId(), null)
 				.andExpect(status().is2xxSuccessful());
@@ -674,7 +676,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		long accepted = createAssignment(memberC);
 		long pending = createAssignment(memberC);
 		long declined = createAssignment(memberC);
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + accepted + "/accept", null).andExpect(status().isOk());
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + accepted + "/accept", ACCEPT_V0).andExpect(status().isOk());
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + declined + "/decline", "{\"reason\":\"No\"}")
 				.andExpect(status().isOk());
 
@@ -691,6 +693,121 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 	// ---------- helpers ----------
 
+	// ---------- WP-5: task.groupId in the assignee lists ----------
+
+	private String inboxItem(User user, String query, long assignmentId, String path) throws Exception {
+		String body = callAs(user, HttpMethod.GET, "/v1/assignments" + query, null)
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		List<Object> found = JsonPath.read(body, "$.data[?(@.id == " + assignmentId + ")]" + path);
+		assertThat(found).hasSize(1);
+		return String.valueOf(found.get(0));
+	}
+
+	@Test
+	void theInboxCarriesTheTasksActualGroupIdForPendingAndAcceptedAndItOpensTheGroupTaskDetail() throws Exception {
+		// A second group: the group id is the task's own, not the first group the caller belongs to.
+		TeamGroup second = groupRepository.save(new TeamGroup(leader.getId(), "Team B", ""));
+		addMember(second, leader, GroupRole.LEADER);
+		addMember(second, memberC, GroupRole.MEMBER);
+		long inFirst = createAssignment(memberC);
+		String createdInSecond = callAuthenticated(HttpMethod.POST, "/v1/assignments",
+				newTaskBody(second.getId(), memberC.getId()))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.task.groupId").value(second.getId()))
+				.andReturn().getResponse().getContentAsString();
+		long inSecond = ((Number) JsonPath.read(createdInSecond, "$.data.id")).longValue();
+
+		// PENDING: the assignee can use the id to open the authorized Group Task detail.
+		assertThat(inboxItem(memberC, "", inFirst, ".task.groupId")).isEqualTo(String.valueOf(group.getId()));
+		assertThat(inboxItem(memberC, "", inSecond, ".task.groupId")).isEqualTo(String.valueOf(second.getId()));
+		long pendingTask = taskIdOf(inFirst);
+		callAs(memberC, HttpMethod.GET, "/v1/groups/" + group.getId() + "/tasks/" + pendingTask, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.id").value(pendingTask))
+				.andExpect(jsonPath("$.data.assignee.assignmentStatus").value("PENDING"))
+				.andExpect(jsonPath("$.data.taskVersion").value(0))
+				.andExpect(jsonPath("$.data.reassign").value(nullValue()));
+
+		// ACCEPTED: the same id, through the status filter.
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + inFirst + "/accept", ACCEPT_V0).andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.task.groupId").value(group.getId()));
+		assertThat(inboxItem(memberC, "?status=ACCEPTED", inFirst, ".task.groupId"))
+				.isEqualTo(String.valueOf(group.getId()));
+		callAs(memberC, HttpMethod.GET, "/v1/groups/" + group.getId() + "/tasks/" + pendingTask, null)
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data.assignee.assignmentStatus").value("ACCEPTED"));
+
+		// The Leader's group list carries it too, and the detail of the other group's task is not the same URL.
+		assertThat(inboxItem(leader, "?groupId=" + group.getId(), inFirst, ".task.groupId"))
+				.isEqualTo(String.valueOf(group.getId()));
+		callAs(memberC, HttpMethod.GET, "/v1/groups/" + second.getId() + "/tasks/" + pendingTask, null)
+				.andExpect(status().isNotFound());
+		jdbc.update("DELETE FROM task_assignments WHERE id = ?", inSecond);
+		jdbc.update("DELETE FROM tasks WHERE group_id = ?", second.getId());
+		memberRepository.deleteAll(memberRepository.findAll().stream()
+				.filter(m -> m.getGroupId().equals(second.getId())).toList());
+		groupRepository.delete(second);
+	}
+
+	@Test
+	void theAssigneeLosesTheListAndTheDetailWhenTheMembershipEnds() throws Exception {
+		long pending = createAssignment(memberC);
+		long accepted = acceptedAssignment(memberB);
+		long pendingTask = taskIdOf(pending);
+		long acceptedTask = taskIdOf(accepted);
+
+		jdbc.update("UPDATE group_members SET status = 'INACTIVE', left_at = CURRENT_TIMESTAMP WHERE user_id IN (?, ?)",
+				memberC.getId(), memberB.getId());
+
+		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(0)));
+		callAs(memberB, HttpMethod.GET, "/v1/assignments?status=ACCEPTED", null)
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(0)));
+		callAs(memberC, HttpMethod.GET, "/v1/groups/" + group.getId() + "/tasks/" + pendingTask, null)
+				.andExpect(status().isForbidden());
+		callAs(memberB, HttpMethod.GET, "/v1/groups/" + group.getId() + "/tasks/" + acceptedTask, null)
+				.andExpect(status().isForbidden());
+	}
+
+	@Test
+	void theDestinationLookupStaysLeaderOnlyAndAStaleAcceptanceStillFailsWithTheListedVersion() throws Exception {
+		long id = createAssignment(memberC);
+		long taskId = taskIdOf(id);
+
+		// GET /v1/assignments/{id} is unchanged: the assignee is forbidden, the Leader gets only {groupId, taskId}.
+		callAs(memberC, HttpMethod.GET, "/v1/assignments/" + id, null).andExpect(status().isForbidden());
+		callAuthenticated(HttpMethod.GET, "/v1/assignments/" + id, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.groupId").value(group.getId()))
+				.andExpect(jsonPath("$.data.taskId").value(taskId))
+				.andExpect(jsonPath("$.data.task").doesNotExist());
+
+		// The assignee views version 0 (list), the Leader edits, accepting the viewed version is stale.
+		assertThat(inboxItem(memberC, "", id, ".task.taskVersion")).isEqualTo("0");
+		callAuthenticated(HttpMethod.PUT, "/v1/groups/" + group.getId() + "/tasks/" + taskId,
+				"{\"taskVersion\":0,\"title\":\"Edited\",\"description\":\"\",\"deadline\":null,\"priority\":\"HIGH\","
+						+ "\"category\":\"PROJECT\",\"estimatedDurationMinutes\":90,\"referenceLinks\":[]}")
+				.andExpect(status().isOk());
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0)
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, id))
+				.isEqualTo("PENDING");
+
+		// Reading the list again shows the new version and the same group id; accepting that version works.
+		assertThat(inboxItem(memberC, "", id, ".task.taskVersion")).isEqualTo("1");
+		assertThat(inboxItem(memberC, "", id, ".task.groupId")).isEqualTo(String.valueOf(group.getId()));
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/accept", "{\"taskVersion\":1}")
+				.andExpect(status().isOk());
+	}
+
+	@Test
+	void anotherMembersInboxNeverShowsSomeoneElsesAssignmentOrItsGroupId() throws Exception {
+		long id = createAssignment(memberC);
+
+		callAs(memberB, HttpMethod.GET, "/v1/assignments", null)
+				.andExpect(status().isOk()).andExpect(jsonPath("$.data", hasSize(0)));
+		assertThat(inboxItem(memberC, "", id, ".declineReason")).isEqualTo("null");
+	}
+
 	private long createAssignment(User assignee) throws Exception {
 		String body = callAuthenticated(HttpMethod.POST, "/v1/assignments",
 				newTaskBody(group.getId(), assignee.getId()))
@@ -700,7 +817,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 	private long acceptedAssignment(User assignee) throws Exception {
 		long id = createAssignment(assignee);
-		callAs(assignee, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null).andExpect(status().isOk());
+		callAs(assignee, HttpMethod.POST, "/v1/assignments/" + id + "/accept", ACCEPT_V0).andExpect(status().isOk());
 		return id;
 	}
 

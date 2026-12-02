@@ -1,6 +1,8 @@
 export type ProposalStatus = 'PROPOSED' | 'CONFIRMED' | 'CANCELLED'
 export type SessionStatus = 'PROPOSED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED'
 export type UnscheduledReason = 'DEADLINE_PASSED' | 'INSUFFICIENT_TIME'
+export type ConflictCause = 'TASK_UPDATE' | 'FIXED_EVENT' | 'AVAILABILITY' | 'TIMEZONE'
+export type ConflictStatus = 'ACTIVE' | 'RESOLVED'
 
 export interface ProposedSession {
   sessionId: number
@@ -40,6 +42,32 @@ export interface CalendarFixedEvent {
   endAt: string
 }
 
+/** One active schedule conflict attached to a committed session on GET /v1/calendar (WP-5). */
+export interface CalendarConflict {
+  conflictId: number
+  sessionId: number
+  taskId: number
+  reasonCode: string
+  cause: string
+  detectedAt: string
+}
+
+/** Detail of one conflict occurrence from GET /v1/schedules/conflicts/{id} (WP-5). */
+export interface ScheduleConflictDetail {
+  id: number
+  status: ConflictStatus
+  reasonCode: string
+  cause: ConflictCause | string
+  sessionId: number
+  taskId: number
+  taskTitle: string | null
+  sessionStartAt: string | null
+  sessionEndAt: string | null
+  sessionStatus: SessionStatus | null
+  detectedAt: string | null
+  resolvedAt: string | null
+}
+
 /** `data` of GET /v1/calendar. Every field is checked on read: the generated response types have no `required`. */
 export interface CalendarResponse {
   start?: string
@@ -47,12 +75,14 @@ export interface CalendarResponse {
   timezone?: string
   sessions?: Array<Omit<CommittedSession, 'status'> & { status: string }>
   fixedEvents?: unknown[]
+  conflicts?: unknown[]
 }
 
 /** What the schedule page keeps from GET /v1/calendar for one range. */
 export interface CalendarData {
   sessions: CommittedSession[]
   fixedEvents: CalendarFixedEvent[]
+  conflicts: CalendarConflict[]
   /** The zone the server expanded the fixed events in; null when it sent none. */
   timezone: string | null
 }

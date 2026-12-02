@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Ban, RefreshCw, RotateCcw, Undo2, UserPlus } from 'lucide-react'
+import { Ban, MoreHorizontal, RefreshCw, RotateCcw, Undo2, UserPlus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { useCurrentUser } from '@/features/auth/session'
 import type { GroupMember } from '@/features/groups/api/groupsApi'
+import { openTaskDetail } from '@/features/groups/groupTasksStore'
 import { memberName } from '@/features/groups/labels'
+import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
 
 import {
@@ -12,6 +21,7 @@ import {
   canReassignTask,
   canReopen,
   canRevoke,
+  isValidAssignmentId,
   labelOf,
   PRIORITY_LABEL,
   TASK_STATUS_LABEL,
@@ -73,12 +83,6 @@ function lifecycleMessage(
   return LIFECYCLE_TEXT[result.kind]
 }
 
-function formatDeadline(iso: string | undefined): string {
-  if (!iso) return 'Không có hạn chót'
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? 'Không có hạn chót' : date.toLocaleString('vi-VN')
-}
-
 type PanelProps = {
   /** The loaded group's id. The panel is mounted for the LEADER only, so it closes with the role. */
   groupId: number
@@ -91,7 +95,57 @@ type PanelProps = {
 
 type ActiveAction = 'revoke' | 'reopen' | 'cancel' | 'reassign' | null
 
-/** LEADER only (FE-AS-01): the group's assignments and lifecycle actions (revoke, reopen, cancel, reassign). */
+type RowAction = {
+  kind: Exclude<ActiveAction, null>
+  label: string
+  ariaLabel: string
+  destructive?: boolean
+  icon: typeof RotateCcw
+}
+
+function eligibleActionsFor(
+  assignment: Assignment,
+  allAssignments: readonly Assignment[],
+  title: string,
+): RowAction[] {
+  const actions: RowAction[] = []
+  if (canReassignTask(assignment, allAssignments)) {
+    actions.push({
+      kind: 'reassign',
+      label: 'Giao lại',
+      ariaLabel: `Giao lại công việc ${title}`.trim(),
+      icon: UserPlus,
+    })
+  }
+  if (canReopen(assignment)) {
+    actions.push({
+      kind: 'reopen',
+      label: 'Mở lại',
+      ariaLabel: `Mở lại công việc ${title}`.trim(),
+      icon: RotateCcw,
+    })
+  }
+  if (canRevoke(assignment)) {
+    actions.push({
+      kind: 'revoke',
+      label: 'Thu hồi',
+      ariaLabel: `Thu hồi giao việc ${title}`.trim(),
+      icon: Undo2,
+    })
+  }
+  if (canCancelTask(assignment)) {
+    actions.push({
+      kind: 'cancel',
+      label: 'Hủy việc',
+      ariaLabel: `Hủy công việc ${title}`.trim(),
+      destructive: true,
+      icon: Ban,
+    })
+  }
+  return actions
+}
+
+/** LEADER only (FE-AS-01 + WP-5): the group's assignments, task-detail trigger, and lifecycle actions. */
 export function GroupAssignmentsPanel({
   groupId,
   members,
@@ -100,6 +154,10 @@ export function GroupAssignmentsPanel({
   onAssignOpenChange,
 }: PanelProps) {
   const { list, pendingWrite, listPending } = useGroupAssignments()
+  const currentUser = useCurrentUser()
+  const timeZone = resolveTaskTimeZone(
+    currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
+  )
   // The last chosen row stays set while its dialog closes, so Radix can return focus before unmount.
   const [target, setTarget] = useState<Assignment | null>(null)
   const [activeAction, setActiveAction] = useState<ActiveAction>(null)
@@ -117,24 +175,35 @@ export function GroupAssignmentsPanel({
 
   useEffect(() => openAssignments(groupId, myUserId), [groupId, myUserId])
 
-  const handleCreated = useCallback((listRefresh: Promise<RefreshResult>) => {
-    setNotice('created')
-    void listRefresh.then((result) => {
-      if (result === 'error' || result === 'lost') setNotice('created-list-failed')
-    })
-  }, [])
+  const handleCreated = useCallback(
+    (listRefresh: Promise<RefreshResult>) => {
+      setNotice('created')
+      void listRefresh.then((result) => {
+        if (result === 'error' || result === 'lost') setNotice('created-list-failed')
+      })
+    },
+    [setNotice],
+  )
 
-  const handleReassigned = useCallback((listRefresh: Promise<RefreshResult>) => {
-    setNotice('reassigned')
-    void listRefresh.then((result) => {
-      if (result === 'error' || result === 'lost') setNotice('created-list-failed')
-    })
-  }, [])
+  const handleReassigned = useCallback(
+    (listRefresh: Promise<RefreshResult>) => {
+      setNotice('reassigned')
+      void listRefresh.then((result) => {
+        if (result === 'error' || result === 'lost') setNotice('created-list-failed')
+      })
+    },
+    [setNotice],
+  )
 
   function nameOf(userId: number | undefined): string {
     const member = members.find((item) => item.userId === userId)
     const name = memberName(member, 'Thành viên')
     return userId === myUserId ? `${name} (bạn)` : name
+  }
+
+  function triggerAction(assignment: Assignment, kind: Exclude<ActiveAction, null>) {
+    setTarget(assignment)
+    setActiveAction(kind)
   }
 
   const loading = list.status === 'idle' || (list.status === 'loading' && list.items.length === 0)
@@ -240,30 +309,41 @@ export function GroupAssignmentsPanel({
         <ul className="mt-4 divide-y divide-border">
           {list.items.map((assignment) => {
             const title = assignment.task?.title ?? 'Công việc không có tiêu đề'
-            const showRevoke = canRevoke(assignment)
-            const showReopen = canReopen(assignment)
-            const showCancel = canCancelTask(assignment)
-            const showReassign = canReassignTask(assignment, list.items)
+            const taskId = assignment.task?.taskId
+            const actions = eligibleActionsFor(assignment, list.items, title)
+            const primary = actions[0]
+            const secondary = actions.slice(1)
+            const PrimaryIcon = primary?.icon
             return (
               <li
                 key={assignment.id}
                 className="flex flex-wrap items-start justify-between gap-3 py-4"
               >
-                <div className="min-w-0 space-y-1">
-                  <p className="font-medium text-foreground">{title}</p>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {isValidAssignmentId(taskId) ? (
+                    <button
+                      type="button"
+                      onClick={() => openTaskDetail(taskId)}
+                      className="min-h-11 max-w-full truncate rounded text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {title}
+                    </button>
+                  ) : (
+                    <p className="font-medium text-foreground">{title}</p>
+                  )}
                   <p className="text-sm text-muted-foreground">
                     Giao cho {nameOf(assignment.assigneeUserId)} · Ưu tiên{' '}
                     {labelOf(PRIORITY_LABEL, assignment.task?.priority)} ·{' '}
-                    {formatDeadline(assignment.task?.deadline)}
+                    {formatTaskDateTime(assignment.task?.deadline, timeZone, 'Không có hạn chót')}
                   </p>
-                  <p className="flex flex-wrap gap-2 text-xs">
+                  <div className="flex flex-wrap gap-2 text-xs">
                     <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
                       Giao việc: {labelOf(ASSIGNMENT_STATUS_LABEL, assignment.assignmentStatus)}
                     </span>
                     <span className="rounded-full bg-muted px-2.5 py-0.5 font-semibold text-foreground">
                       Công việc: {labelOf(TASK_STATUS_LABEL, assignment.task?.taskStatus)}
                     </span>
-                  </p>
+                  </div>
                   {assignment.declineReason && (
                     <p className="text-sm text-foreground">
                       Lý do từ chối: {assignment.declineReason}
@@ -275,71 +355,55 @@ export function GroupAssignmentsPanel({
                     </p>
                   )}
                 </div>
-                {(showRevoke || showReopen || showReassign || showCancel) && (
-                  <div className="flex flex-wrap gap-2">
-                    {showReopen && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11"
-                        disabled={pendingWrite}
-                        aria-label={`Mở lại công việc ${title}`.trim()}
-                        onClick={() => {
-                          setTarget(assignment)
-                          setActiveAction('reopen')
-                        }}
-                      >
-                        <RotateCcw aria-hidden="true" />
-                        Mở lại
-                      </Button>
-                    )}
-                    {showReassign && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11"
-                        disabled={pendingWrite}
-                        aria-label={`Giao lại công việc ${title}`.trim()}
-                        onClick={() => {
-                          setTarget(assignment)
-                          setActiveAction('reassign')
-                        }}
-                      >
-                        <UserPlus aria-hidden="true" />
-                        Giao lại
-                      </Button>
-                    )}
-                    {showRevoke && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11"
-                        disabled={pendingWrite}
-                        aria-label={`Thu hồi giao việc ${title}`.trim()}
-                        onClick={() => {
-                          setTarget(assignment)
-                          setActiveAction('revoke')
-                        }}
-                      >
-                        <Undo2 aria-hidden="true" />
-                        Thu hồi
-                      </Button>
-                    )}
-                    {showCancel && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-11 text-destructive hover:text-destructive"
-                        disabled={pendingWrite}
-                        aria-label={`Hủy công việc ${title}`.trim()}
-                        onClick={() => {
-                          setTarget(assignment)
-                          setActiveAction('cancel')
-                        }}
-                      >
-                        <Ban aria-hidden="true" />
-                        Hủy việc
-                      </Button>
+
+                {primary && PrimaryIcon && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className={
+                        primary.destructive
+                          ? 'h-11 text-destructive hover:text-destructive'
+                          : 'h-11'
+                      }
+                      disabled={pendingWrite}
+                      aria-label={primary.ariaLabel}
+                      onClick={() => triggerAction(assignment, primary.kind)}
+                    >
+                      <PrimaryIcon aria-hidden="true" />
+                      {primary.label}
+                    </Button>
+
+                    {secondary.length > 0 && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="size-11"
+                            disabled={pendingWrite}
+                            aria-label={`Thao tác khác cho ${title}`.trim()}
+                          >
+                            <MoreHorizontal aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {secondary.map((item) => {
+                            const Icon = item.icon
+                            return (
+                              <DropdownMenuItem
+                                key={item.kind}
+                                variant={item.destructive ? 'destructive' : 'default'}
+                                onSelect={() => triggerAction(assignment, item.kind)}
+                              >
+                                <Icon aria-hidden="true" />
+                                <span>{item.label}</span>
+                              </DropdownMenuItem>
+                            )
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
                   </div>
                 )}
@@ -450,6 +514,7 @@ export function GroupAssignmentsPanel({
             onOpenChange={(open) => {
               if (!open) setActiveAction(null)
             }}
+            groupId={groupId}
             target={target}
             members={members}
             myUserId={myUserId}

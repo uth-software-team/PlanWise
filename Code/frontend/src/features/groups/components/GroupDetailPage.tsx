@@ -5,7 +5,10 @@ import { ChevronLeft, Crown, LogOut, Plus, RefreshCw, UserMinus } from 'lucide-r
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { GroupAssignmentsPanel } from '@/features/assignments/components/GroupAssignmentsPanel'
-import { useGroupAssignments } from '@/features/assignments/groupAssignmentsStore'
+import {
+  refreshAssignments,
+  useGroupAssignments,
+} from '@/features/assignments/groupAssignmentsStore'
 import { useCurrentUser } from '@/features/auth/session'
 import { cn } from '@/lib/utils'
 
@@ -285,12 +288,20 @@ function GroupDetailView() {
         </div>
       </div>
 
-      {/* WP-2b: read-only group tasks for every ACTIVE member (backend requireMember on both routes). */}
+      {/* WP-2b / WP-5: group tasks for every ACTIVE member; Leader can edit from the shared detail dialog. */}
       {group.id !== undefined && (
         <GroupTasksPanel
           groupId={group.id}
+          isLeader={isLeader}
           initialTaskId={isLeader ? requestedTaskId : null}
           onClearInitialTaskId={clearRequestedTaskId}
+          onTaskUpdated={
+            isLeader
+              ? () => {
+                  void refreshAssignments()
+                }
+              : undefined
+          }
         />
       )}
 

@@ -83,7 +83,7 @@ class AssignmentLifecyclePrivacyTests extends AuthenticatedMvcTest {
 						+ "\"estimatedDurationMinutes\":60}}")
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		long id = ((Number) JsonPath.read(body, "$.data.id")).longValue();
-		callAs(assignee, HttpMethod.POST, "/v1/assignments/" + id + "/accept", null).andExpect(status().isOk());
+		callAs(assignee, HttpMethod.POST, "/v1/assignments/" + id + "/accept", "{\"taskVersion\":0}").andExpect(status().isOk());
 		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/revoke", "{\"reason\":\"" + SECRET_REASON + "\"}")
 				.andExpect(status().isOk());
 		return id;

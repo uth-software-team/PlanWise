@@ -6,15 +6,17 @@ import { getToken, subscribeToken } from '@/lib/auth-token'
 import {
   getGroupTask,
   listGroupTasks,
+  updateGroupTask,
   type GroupTask,
   type GroupTaskDetail,
+  type GroupTaskUpdateRequest,
 } from './api/groupTasksApi'
 
 /**
- * Read-only group tasks of the open group (WP-2b), with the rules of the group detail store (B2): each request
+ * Group tasks of the open group (WP-2b + WP-5), with the rules of the group detail store (B2): each request
  * carries `{token, groupId, epoch}` and is applied only while that context is current. The epoch changes on open,
- * on a token change and on close, so a late list or detail response of another group or account changes nothing.
- * The list and the detail also carry counters, so only the newest GET of each is applied.
+ * on a token change and on close, so a late list, detail, or update response of another group or account changes
+ * nothing. The list and the detail also carry counters, so only the newest GET of each is applied.
  */
 export type TaskErrorCode = 'FORBIDDEN' | 'RESOURCE_NOT_FOUND' | 'OTHER'
 
@@ -35,6 +37,12 @@ export type GroupTasksState = {
   error?: unknown
   detail: GroupTasksDetailState
 }
+
+export type SaveDetailResult =
+  | { status: 'ok'; task: GroupTaskDetail }
+  | { status: 'stale-version'; error: unknown }
+  | { status: 'error'; error: unknown }
+  | { status: 'stale' }
 
 type Context = { token: string | null; groupId: number; epoch: number }
 
@@ -198,6 +206,54 @@ export function reloadTaskDetail(): void {
   const taskId = state.detail.taskId
   setState({ ...state, detail: { status: 'loading', taskId } })
   void loadDetail(currentContext(groupId), taskId)
+}
+
+/** Fetches the latest detail of `taskId` without wiping the caller's edit draft (for STALE_VERSION compare). */
+export async function fetchLatestTaskDetail(taskId: number): Promise<GroupTaskDetail | null> {
+  const groupId = openGroupId
+  if (groupId === null) return null
+  const ctx = currentContext(groupId)
+  const id = ++latestDetail
+  const latest = await getGroupTask(ctx.groupId, taskId)
+  if (!isCurrent(ctx) || id !== latestDetail) return null
+  setState({
+    ...state,
+    tasks: state.tasks.map((item) => (item.id === latest.id ? latest : item)),
+    detail: { status: 'ready', taskId, task: latest },
+  })
+  return latest
+}
+
+/**
+ * LEADER updates `taskId` via `PUT /groups/{groupId}/tasks/{taskId}`.
+ * On `STALE_VERSION`, returns `{ status: 'stale-version' }` without overwriting the open detail so the dialog
+ * can keep the user's draft and let them load & compare the latest server version.
+ */
+export async function saveTaskDetail(
+  taskId: number,
+  body: GroupTaskUpdateRequest,
+): Promise<SaveDetailResult> {
+  const groupId = openGroupId
+  if (groupId === null) return { status: 'stale' }
+  const ctx = currentContext(groupId)
+  try {
+    const updated = await updateGroupTask(ctx.groupId, taskId, body)
+    if (!isCurrent(ctx)) return { status: 'stale' }
+    latestDetail += 1
+    setState({
+      ...state,
+      tasks: state.tasks.map((item) => (item.id === updated.id ? updated : item)),
+      detail: { status: 'ready', taskId, task: updated },
+    })
+    void loadList(ctx, state.page)
+    return { status: 'ok', task: updated }
+  } catch (error) {
+    if (!isCurrent(ctx)) return { status: 'stale' }
+    if (error instanceof ApiError && error.code === 'STALE_VERSION') {
+      return { status: 'stale-version', error }
+    }
+    return { status: 'error', error }
+  }
 }
 
 /** Closes the dialog; a detail response still in flight is dropped. */

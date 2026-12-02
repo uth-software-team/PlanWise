@@ -1,0 +1,89 @@
+# Schedule lock order and writer coverage (WP-5)
+
+Status: implemented on `feature/task-update-conflicts` (V19). Evidence is the PostgreSQL tests named below
+(`./gradlew pgTest`, real Testcontainers PostgreSQL 16, deterministic coordination through `PgLockCoordinator`).
+
+## Final lock order
+
+```
+1  group row               FOR SHARE (FOR UPDATE: membership mutations, task cancel, Group Task update)
+2  assignment rows         id ascending; FOR UPDATE (FOR SHARE for Confirm)
+3  owner schedule lock     schedule_owner_locks row, user id ascending, FOR UPDATE            <- new in WP-5
+4  the owner's proposal    FOR UPDATE
+5  session rows            written by the lifecycle commands before the task row
+6  task row                FOR UPDATE
+```
+
+A command never takes an earlier-ranked lock while it holds a later-ranked one. Not every command takes every rank:
+
+| Path | Locks it takes, in order |
+|---|---|
+| Confirm | group S, assignments S, owner lock, proposal; reads the task rows without a lock; writes sessions last |
+| Complete / Cancel / Revoke / membership end (`invalidateForEndedAssignment`) | group, assignment, owner lock, proposal, session rows, task row |
+| Complete Session | group S, assignment, owner lock, session row |
+| Group Task update (PUT) | group **X**, effective assignment, owner lock of the current eligible recipient, task row; reads sessions without a lock |
+| Accept | group S, assignment, task row (compares `taskVersion`) |
+| Reassign / create | group S, assignment, (task row only for an IN_PROGRESS task) |
+| Fixed Event, availability, timezone | owner lock only (then reads; conflict rows and one notification) |
+| Personal task update (deadline or estimate) | owner lock, task row |
+
+### The owner lock
+
+* One row per owner in `schedule_owner_locks` (V19 backfills every user). First use of a missing row:
+  `INSERT ... ON CONFLICT DO NOTHING` followed by `SELECT ... FOR UPDATE`, in the caller's transaction (PostgreSQL, and
+  H2 in PostgreSQL mode: verified on H2 2.4.240). A concurrent first use waits for the other inserter's commit or
+  rollback, like any lock of this rank; it cannot form a cycle because every taker acquires it after ranks 1-2 and
+  before ranks 4-6.
+* It works whether or not the owner has a draft. Locking only the draft row cannot close the race: a writer that
+  sees no draft locks nothing, a draft created and confirmed meanwhile validated the old inputs.
+* A caller takes it before it writes any column of the owner's `users` row (`ProfileServiceImpl`), so the foreign key
+  check of a first-use insert never waits on the caller's own locks.
+* Generate, edit session and discard do not take it: they only produce or discard a PROPOSED draft, and Confirm reads
+  the inputs again under the lock.
+* More than one owner: `ScheduleOwnerLockService.lock` sorts ascending. No current writer locks more than one.
+
+### Why the Group Task update can use `owner -> task` while completion uses `owner -> proposal -> sessions -> task`
+
+Both end on the task row, and the update never takes the proposal or session rows, so they never hold crossing
+locks. The update additionally holds the group `FOR UPDATE`, which excludes every command that takes the group
+`SHARE` (Accept, Decline, Revoke, Reassign, Complete, membership changes), so the effective assignment cannot change
+under it. Proved in `GroupTaskUpdatePgTests` (Update vs Accept, Reassign and Completion, both commit orders).
+
+## Writer coverage and evidence
+
+| Writer | Takes the owner lock | Revalidates / records conflicts | Evidence (`pgTest`) |
+|---|---|---|---|
+| Confirm | yes | rejects an invalid batch (409 `CONSTRAINT_VIOLATION`) | `ConfirmVsSourceWritersPgTests`, `ConfirmEligibilityRacePgTests` |
+| Fixed Event create / update / delete | yes | yes (`FIXED_EVENT`) | `ConfirmVsSourceWritersPgTests` (both orders), `ScheduleConflictLifecyclePgTests` |
+| Availability create / update / delete | yes | yes (`AVAILABILITY`) | `ConfirmVsSourceWritersPgTests` (both orders) |
+| Timezone (profile update) | yes | yes (`TIMEZONE`, HC-04) | `ConfirmVsSourceWritersPgTests` (both orders) |
+| Personal Task deadline or estimate | yes | yes (`TASK_UPDATE`) | `ConfirmVsSourceWritersPgTests` (both orders) |
+| Group Task deadline or estimate (PUT) | yes (recipient) | yes (`TASK_UPDATE`), ACCEPTED recipient only | `GroupTaskUpdatePgTests` |
+| `invalidateForEndedAssignment`, Complete Session | yes | resolves the conflicts of the ended sessions | `ConfirmEligibilityRacePgTests`, `ScheduleConflictLifecyclePgTests` |
+| First use of the lock row | n/a | n/a | `ConfirmVsSourceWritersPgTests` (two concurrent first users, rollback of the first, no draft, caller holding other locks) |
+
+Not covered on purpose (WP-5 does not change them): status change and soft delete of a personal Task.
+
+## Conflict lifecycle
+
+* `schedule_conflicts`: one row per (session, reason) occurrence, `ACTIVE` until a revalidation no longer finds it
+  (or the session was cancelled / completed / ended), then `RESOLVED`; a recurrence is a new row. Unique partial index
+  `(session_id, reason_code) WHERE status = 'ACTIVE'`.
+* A revalidation (`ScheduleImpactService.revalidate`) validates the owner's CONFIRMED sessions with `end_at > now`, one
+  session at a time through `ConstraintValidator` (no self overlap, HC-05 not applied to a session that started), and
+  HC-07 per task over the committed sessions in start order. The limit is the assignment `budget_minutes` when it has
+  one (never rewritten by a task edit), otherwise the task estimate. Sessions are never moved.
+* One `SCHEDULE_CONFLICT` notification per revalidation that creates at least one occurrence; event key
+  `SCHEDULE_CONFLICT:SCHEDULE_CONFLICT:<first new conflict id>`. Repeated validation of existing conflicts sends
+  nothing; reading a notification never touches a conflict.
+* Read: `GET /v1/schedules/conflicts/{id}` (owner only, 404 otherwise, RESOLVED stays readable) and
+  `conflicts[]` (ACTIVE only) in `GET /v1/calendar`.
+
+## Javadoc alignment
+
+The Javadocs of `AssignmentService`, `AssignmentServiceImpl`, `AssignmentApi`/`ScheduleApi`, `TaskApi` and
+`ScheduleService` said `proposal -> task -> session rows`. The code of every lifecycle command takes the session rows
+before the task row (`invalidateForEndedAssignment`, then `transitionGroupTask`), Confirm reads the task unlocked and
+the update takes neither proposal nor sessions. The Javadocs now describe the code; no acquisition order was changed
+and no lock cycle was found. **`Code/backend/CLAUDE.md` D17 still says `proposal -> task row -> session rows` and
+lists Fixed Event, availability and profile/timezone writes as excluded: TV1 to update it (team decision file).**

@@ -66,12 +66,22 @@ public class CalendarService implements CalendarApi {
                 ))
                 .toList();
 
+        ScheduleApi scheduleApi = scheduleApiProvider.getIfAvailable();
+        List<CalendarResponse.CalendarConflict> conflicts = scheduleApi == null || sessions.isEmpty()
+                ? List.of()
+                : scheduleApi.activeConflicts(userId, sessions.stream().map(CalendarSession::sessionId).toList())
+                .stream()
+                .map(c -> new CalendarResponse.CalendarConflict(c.conflictId(), c.sessionId(), c.taskId(),
+                        c.reasonCode(), c.cause(), c.detectedAt()))
+                .toList();
+
         return new CalendarResponse(
                 start,
                 end,
                 userZone.getId(),
                 fixedEvents,
-                sessions
+                sessions,
+                conflicts
         );
     }
 

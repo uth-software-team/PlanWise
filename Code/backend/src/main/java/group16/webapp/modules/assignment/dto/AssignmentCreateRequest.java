@@ -10,7 +10,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
+import group16.webapp.modules.task.api.ReferenceLink;
+
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Leader assigns a group task (TV1 decision 2026-11-19): {@code assigneeUserId} plus exactly one of
@@ -62,7 +65,18 @@ public record AssignmentCreateRequest(
             @Schema(allowableValues = {"LOW", "MEDIUM", "HIGH", "URGENT"}) String priority,
             @NotNull @Pattern(regexp = "STUDY|WORK|PERSONAL|PROJECT|OTHER")
             @Schema(allowableValues = {"STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER"}) String category,
-            @NotNull @Positive Integer estimatedDurationMinutes
+            @NotNull @Positive Integer estimatedDurationMinutes,
+            @Schema(description = "Required, nonblank and at most 80 characters when category is OTHER; "
+                    + "not allowed for any other category (400 fieldErrors['newTask.categoryOtherLabel'])")
+            String categoryOtherLabel,
+            @Schema(description = "Ordered reference links, at most 10 (absolute http(s) URL up to 2048 characters, "
+                    + "optional label up to 120); errors are keyed 'newTask.referenceLinks[i].url|label'")
+            List<ReferenceLink> referenceLinks
     ) {
+        /** Without a label and links: every existing caller. */
+        public NewGroupTask(Long groupId, String title, String description, Instant deadline, String priority,
+                            String category, Integer estimatedDurationMinutes) {
+            this(groupId, title, description, deadline, priority, category, estimatedDurationMinutes, null, null);
+        }
     }
 }

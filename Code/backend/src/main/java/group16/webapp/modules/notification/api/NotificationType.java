@@ -17,5 +17,7 @@ public enum NotificationType {
     TASK_COMPLETED,
     TASK_REOPENED,
     TASK_CANCELLED,
-    ASSIGNMENT_MEMBERSHIP_ENDED
+    ASSIGNMENT_MEMBERSHIP_ENDED,
+    /** WP-5: the content of a group task assigned to the recipient changed. */
+    TASK_UPDATED
 }

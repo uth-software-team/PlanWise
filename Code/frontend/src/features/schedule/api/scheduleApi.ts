@@ -1,6 +1,7 @@
 import { ApiError, apiRequest, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
 import { checkServerZone, isBeforePlannedEnd, type CompletableSession } from '../calendarTime'
 import type {
+  CalendarConflict,
   CalendarData,
   CalendarFixedEvent,
   CalendarResponse,
@@ -9,6 +10,7 @@ import type {
   GenerateScheduleRequest,
   ProposalBatchResponse,
   ProposedSession,
+  ScheduleConflictDetail,
   ScheduleGridSession,
   SessionCompleteRequest,
   SessionEditRequest,
@@ -18,6 +20,91 @@ const COMMITTED_STATUSES: ReadonlySet<string> = new Set<CommittedSession['status
   'CONFIRMED',
   'COMPLETED',
 ])
+
+const CONFLICT_REASON_LABEL: Record<string, string> = {
+  SESSION_OVERLAP: 'Trùng giờ với phiên lịch khác',
+  FIXED_EVENT_OVERLAP: 'Trùng giờ với sự kiện cố định',
+  OUTSIDE_AVAILABILITY: 'Nằm ngoài khung giờ rảnh',
+  PAST_TIME: 'Thời gian phiên đã qua hoặc không còn hợp lệ',
+  DEADLINE_EXCEEDED: 'Vượt quá hạn chót của công việc',
+  DURATION_EXCEEDED: 'Tổng thời lượng vượt quá ước tính công việc',
+  TASK_NOT_SCHEDULABLE: 'Công việc không còn đủ điều kiện xếp lịch',
+  INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ',
+}
+
+const CONFLICT_CAUSE_LABEL: Record<string, string> = {
+  TASK_UPDATE: 'Do công việc được cập nhật',
+  FIXED_EVENT: 'Do sự kiện cố định thay đổi',
+  AVAILABILITY: 'Do khung giờ rảnh thay đổi',
+  TIMEZONE: 'Do múi giờ tài khoản thay đổi',
+}
+
+export function formatConflictReason(reasonCode: string | undefined, cause?: string): string {
+  const reason = reasonCode ? (CONFLICT_REASON_LABEL[reasonCode] ?? reasonCode) : 'Xung đột lịch'
+  const causeLabel = cause ? CONFLICT_CAUSE_LABEL[cause] : undefined
+  return causeLabel ? `${reason} (${causeLabel})` : reason
+}
+
+function readCalendarConflict(raw: unknown): CalendarConflict | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const c = raw as Record<string, unknown>
+  if (
+    typeof c.conflictId !== 'number' ||
+    !Number.isSafeInteger(c.conflictId) ||
+    typeof c.sessionId !== 'number' ||
+    !Number.isSafeInteger(c.sessionId) ||
+    typeof c.taskId !== 'number' ||
+    !Number.isSafeInteger(c.taskId) ||
+    typeof c.reasonCode !== 'string'
+  ) {
+    return null
+  }
+  return {
+    conflictId: c.conflictId,
+    sessionId: c.sessionId,
+    taskId: c.taskId,
+    reasonCode: c.reasonCode,
+    cause: typeof c.cause === 'string' ? c.cause : '',
+    detectedAt: typeof c.detectedAt === 'string' ? c.detectedAt : '',
+  }
+}
+
+function readConflictDetail(raw: unknown): ScheduleConflictDetail {
+  if (typeof raw !== 'object' || raw === null) throw new Error('Unreadable schedule conflict')
+  const c = raw as Record<string, unknown>
+  if (
+    typeof c.id !== 'number' ||
+    !Number.isSafeInteger(c.id) ||
+    (c.status !== 'ACTIVE' && c.status !== 'RESOLVED') ||
+    typeof c.reasonCode !== 'string' ||
+    typeof c.sessionId !== 'number' ||
+    !Number.isSafeInteger(c.sessionId) ||
+    typeof c.taskId !== 'number' ||
+    !Number.isSafeInteger(c.taskId)
+  ) {
+    throw new Error('Unreadable schedule conflict')
+  }
+  return {
+    id: c.id,
+    status: c.status,
+    reasonCode: c.reasonCode,
+    cause: typeof c.cause === 'string' ? c.cause : '',
+    sessionId: c.sessionId,
+    taskId: c.taskId,
+    taskTitle: typeof c.taskTitle === 'string' ? c.taskTitle : null,
+    sessionStartAt: typeof c.sessionStartAt === 'string' ? c.sessionStartAt : null,
+    sessionEndAt: typeof c.sessionEndAt === 'string' ? c.sessionEndAt : null,
+    sessionStatus:
+      c.sessionStatus === 'PROPOSED' ||
+      c.sessionStatus === 'CONFIRMED' ||
+      c.sessionStatus === 'COMPLETED' ||
+      c.sessionStatus === 'CANCELLED'
+        ? c.sessionStatus
+        : null,
+    detectedAt: typeof c.detectedAt === 'string' ? c.detectedAt : null,
+    resolvedAt: typeof c.resolvedAt === 'string' ? c.resolvedAt : null,
+  }
+}
 
 function readFixedEvent(raw: unknown): CalendarFixedEvent | null {
   if (typeof raw !== 'object' || raw === null) return null
@@ -86,11 +173,15 @@ export const scheduleApi = {
     })
   },
 
+  /** GET /v1/schedules/conflicts/{id} (200): owner-only conflict detail (ACTIVE or RESOLVED); 404 otherwise. */
+  async getScheduleConflict(conflictId: number): Promise<ScheduleConflictDetail> {
+    const raw = await apiRequest<unknown>(`/schedules/conflicts/${conflictId}`)
+    return readConflictDetail(raw)
+  },
+
   /**
    * GET /v1/calendar for [start, end): the fixed-event occurrences (ONCE and WEEKLY, already expanded by the
-   * backend), the CONFIRMED and COMPLETED sessions, and the zone the server used. PROPOSED sessions come from the
-   * active proposal instead, so any other status is dropped. A fixed event without an ID, a title, a known
-   * recurrence or a readable non-empty range is dropped too.
+   * backend), the CONFIRMED and COMPLETED sessions, active conflicts, and the zone the server used.
    */
   async getCalendar(startIso: string, endIso: string): Promise<CalendarData> {
     const params = new URLSearchParams({ start: startIso, end: endIso })
@@ -113,8 +204,12 @@ export const scheduleApi = {
       const event = readFixedEvent(raw)
       return event ? [event] : []
     })
+    const conflicts = (calendar?.conflicts ?? []).flatMap((raw) => {
+      const conflict = readCalendarConflict(raw)
+      return conflict ? [conflict] : []
+    })
     const timezone = typeof calendar?.timezone === 'string' ? calendar.timezone : null
-    return { sessions, fixedEvents, timezone }
+    return { sessions, fixedEvents, conflicts, timezone }
   },
 }
 
@@ -148,7 +243,12 @@ export const activeProposalStore = {
 
 export type CalendarState =
   | { status: 'loading' }
-  | { status: 'ready'; sessions: CommittedSession[]; fixedEvents: CalendarFixedEvent[] }
+  | {
+      status: 'ready'
+      sessions: CommittedSession[]
+      fixedEvents: CalendarFixedEvent[]
+      conflicts: CalendarConflict[]
+    }
   | { status: 'error'; message: string }
   /** The server expanded the calendar in another zone than the range was computed for: nothing is shown. */
   | { status: 'zone-mismatch'; requested: string; server: string }
@@ -371,7 +471,12 @@ export function createScheduleController(
         const verdict = checkServerZone(zone, data.timezone)
         if (verdict === 'ok') {
           set({
-            calendar: { status: 'ready', sessions: data.sessions, fixedEvents: data.fixedEvents },
+            calendar: {
+              status: 'ready',
+              sessions: data.sessions,
+              fixedEvents: data.fixedEvents,
+              conflicts: data.conflicts,
+            },
           })
         } else if (verdict === 'mismatch' && data.timezone !== null) {
           set({ calendar: { status: 'zone-mismatch', requested: zone, server: data.timezone } })
@@ -675,6 +780,7 @@ export function createScheduleController(
 export interface ScheduleView {
   sessions: ScheduleGridSession[]
   fixedEvents: CalendarFixedEvent[]
+  calendarConflicts: CalendarConflict[]
   /** Full-area spinner: calendar still loading and nothing else to show yet. */
   showSpinner: boolean
   /** Small note next to a grid that is still waiting for the calendar or a saved proposal. */
@@ -690,6 +796,7 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   const ready = state.calendar.status === 'ready' ? state.calendar : null
   const committed = ready ? ready.sessions : []
   const fixedEvents = ready ? ready.fixedEvents : []
+  const calendarConflicts = ready ? ready.conflicts : []
   const sessions: ScheduleGridSession[] = [...committed, ...(state.proposal?.sessions ?? [])]
   const loading = state.calendar.status === 'loading'
   const showSpinner = loading && sessions.length === 0
@@ -699,6 +806,7 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   return {
     sessions,
     fixedEvents,
+    calendarConflicts,
     showSpinner,
     pendingNote,
     showEmptyState:

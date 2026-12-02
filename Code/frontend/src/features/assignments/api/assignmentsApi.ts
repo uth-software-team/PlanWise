@@ -1,4 +1,16 @@
 import type { components } from '@/api/schema'
+import {
+  codePointCount,
+  GROUP_TASK_DESCRIPTION_MAX,
+  GROUP_TASK_TITLE_MAX,
+  MAX_INT32,
+  normalizeCategorySelection,
+  normalizeDescriptionText,
+  normalizeReferenceLinks,
+  type LinkDraft,
+  type LinkRowError,
+} from '@/features/groups/groupTaskContent'
+import type { PageResponse } from '@/features/tasks/types'
 import { apiRequest } from '@/lib/apiClient'
 
 export type Assignment = components['schemas']['AssignmentResponse']
@@ -6,6 +18,7 @@ export type AssignmentDestination = components['schemas']['AssignmentDestination
 export type AssignmentTaskSummary = components['schemas']['AssignmentTaskSummary']
 export type NewGroupTask = components['schemas']['NewGroupTask']
 export type AssignmentCreateRequest = components['schemas']['AssignmentCreateRequest']
+export type AssignmentAcceptRequest = components['schemas']['AssignmentAcceptRequest']
 export type AssignmentStatus = NonNullable<Assignment['assignmentStatus']>
 export type TaskPriority = NonNullable<NewGroupTask['priority']>
 export type TaskCategory = NonNullable<NewGroupTask['category']>
@@ -99,9 +112,16 @@ export function listPendingAssignments(): Promise<Assignment[]> {
   return apiRequest<Assignment[]>('/assignments?status=PENDING')
 }
 
-/** POST /assignments/{id}/accept (200). `id` is the assignment id, never the task id. 409 = no longer PENDING. */
-export function acceptAssignment(assignmentId: number): Promise<Assignment> {
-  return apiRequest<Assignment>(`/assignments/${assignmentId}/accept`, { method: 'POST' })
+/**
+ * POST /assignments/{id}/accept (200) with `{ taskVersion }` (WP-5). `id` is the assignment id, never the task id.
+ * 409 STALE_VERSION = task content changed since the assignee viewed it; 409 DATA_CONFLICT = no longer PENDING.
+ */
+export function acceptAssignment(assignmentId: number, taskVersion: number): Promise<Assignment> {
+  const body: AssignmentAcceptRequest = { taskVersion }
+  return apiRequest<Assignment>(`/assignments/${assignmentId}/accept`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
 
 /** POST /assignments/{id}/decline (200) with `{ reason }`. The reason must be non-blank (see `normalizeDeclineReason`). */
@@ -226,14 +246,23 @@ export function canReassignTask(
   return allAssignments.find((item) => item.task?.taskId === taskId)?.id === assignment.id
 }
 
-/** Validates optional `remainingMinutes` (positive 32-bit integer) when shown/required. */
+/** Validates `remainingMinutes` (positive 32-bit integer, optionally within `[min, max]`) when required. */
 export function parseRemainingMinutes(
   raw: string,
+  bounds?: { min?: number; max?: number },
 ): { ok: true; value: number } | { ok: false; error: string } {
   const trimmed = raw.trim()
   const value = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN
+  const min = bounds?.min ?? 1
+  const max = bounds?.max ?? MAX_INT32
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_INT32) {
     return { ok: false, error: 'Nhập thời lượng còn lại là số nguyên dương (phút).' }
+  }
+  if (value < min || value > max) {
+    return {
+      ok: false,
+      error: `Thời lượng còn lại phải từ ${min} đến ${max} phút.`,
+    }
   }
   return { ok: true, value }
 }
@@ -243,6 +272,48 @@ export function assignableMembers(members: readonly Member[] | undefined): Membe
   return (members ?? []).filter(
     (member) => member.status === 'ACTIVE' && isValidAssignmentId(member.userId),
   )
+}
+
+/**
+ * Loads all eligible ACTIVE members from either an array or a paginated fetcher (reading every page beyond the first).
+ * Deduplicates by `userId` while preserving order.
+ */
+export async function loadAllAssignableMembers(
+  source: readonly Member[] | ((page: number) => Promise<PageResponse<Member>>),
+): Promise<Member[]> {
+  if (typeof source !== 'function') {
+    return assignableMembers(source)
+  }
+  const seen = new Set<number>()
+  const collected: Member[] = []
+  let pageIndex = 0
+  // Guard against a broken pagination response looping forever.
+  for (let guard = 0; guard < 100; guard += 1) {
+    const page = await source(pageIndex)
+    for (const member of assignableMembers(page.content)) {
+      const uid = member.userId as number
+      if (!seen.has(uid)) {
+        seen.add(uid)
+        collected.push(member)
+      }
+    }
+    const lastPage = page.last || page.page + 1 >= page.totalPages
+    if (lastPage) break
+    pageIndex += 1
+  }
+  return collected
+}
+
+/** Case-insensitive search by display name or partial email across eligible members. */
+export function filterAssignableMembers(members: readonly Member[], query: string): Member[] {
+  const needle = query.trim().toLowerCase()
+  const eligible = assignableMembers(members)
+  if (!needle) return eligible
+  return eligible.filter((member) => {
+    const name = (member.fullName ?? '').toLowerCase()
+    const email = (member.email ?? '').toLowerCase()
+    return name.includes(needle) || email.includes(needle)
+  })
 }
 
 // ---------- vocabulary (Vietnamese UI text) ----------
@@ -283,62 +354,107 @@ export function labelOf(labels: Record<string, string>, value: string | undefine
 
 // ---------- create form validation ----------
 
-const MAX_TITLE_LENGTH = 255
-const MAX_INT32 = 2_147_483_647
-
 export type NewTaskForm = {
   title: string
+  description?: string
   priority: string
   category: string
+  categoryOtherLabel?: string
   /** Raw text of the duration input (minutes). */
   duration: string
-  /** Raw `datetime-local` value ("YYYY-MM-DDTHH:mm", local time) or empty. */
+  /** Raw `datetime-local` value ("YYYY-MM-DDTHH:mm", account/local time) or empty. */
   deadline: string
+  referenceLinks?: LinkDraft[]
 }
 
-export type NewTaskErrors = Partial<Record<keyof NewTaskForm, string>>
+export type NewTaskErrors = Partial<
+  Record<
+    | 'title'
+    | 'description'
+    | 'priority'
+    | 'category'
+    | 'categoryOtherLabel'
+    | 'duration'
+    | 'deadline'
+    | 'referenceLinks',
+    string
+  >
+> & {
+  linkRows?: Record<number, LinkRowError>
+}
 
 /**
  * Validates the form and builds the `newTask` payload with the loaded group id. A valid deadline is sent as an ISO
- * timestamp; an empty one is left out. Nothing is sent when any field is invalid.
+ * timestamp; an empty one is left out. Custom category labels and ordered reference links follow the WP-5 contract.
  */
 export function buildNewTask(
   form: NewTaskForm,
   groupId: number,
+  deadlineResolver?: (local: string) => string | null,
 ): { ok: true; task: NewGroupTask } | { ok: false; errors: NewTaskErrors } {
   const errors: NewTaskErrors = {}
   const title = form.title.trim()
   if (!title) errors.title = 'Nhập tiêu đề công việc.'
-  else if (title.length > MAX_TITLE_LENGTH) {
-    errors.title = `Tiêu đề tối đa ${MAX_TITLE_LENGTH} ký tự.`
+  else if (codePointCount(title) > GROUP_TASK_TITLE_MAX) {
+    errors.title = `Tiêu đề tối đa ${GROUP_TASK_TITLE_MAX} ký tự.`
   }
+
+  const normalizedDescription = normalizeDescriptionText(form.description ?? '')
+  if (codePointCount(normalizedDescription) > GROUP_TASK_DESCRIPTION_MAX) {
+    errors.description = `Mô tả tối đa ${GROUP_TASK_DESCRIPTION_MAX} ký tự.`
+  }
+
   if (!(PRIORITIES as readonly string[]).includes(form.priority)) {
     errors.priority = 'Chọn mức ưu tiên.'
   }
-  if (!(CATEGORIES as readonly string[]).includes(form.category)) {
-    errors.category = 'Chọn loại công việc.'
+
+  const catResult = normalizeCategorySelection(form.category, form.categoryOtherLabel, {
+    allowUnlabeledLegacyOther: false,
+  })
+  if (!catResult.ok) {
+    if (catResult.categoryError) errors.category = catResult.categoryError
+    if (catResult.otherLabelError) errors.categoryOtherLabel = catResult.otherLabelError
   }
+
   const durationText = form.duration.trim()
   const duration = /^\d+$/.test(durationText) ? Number(durationText) : NaN
   if (!Number.isSafeInteger(duration) || duration < 1 || duration > MAX_INT32) {
     errors.duration = 'Nhập thời lượng là số nguyên dương (phút).'
   }
+
   let deadline: string | undefined
   if (form.deadline.trim()) {
-    const parsed = new Date(form.deadline)
-    if (Number.isNaN(parsed.getTime())) errors.deadline = 'Hạn chót không hợp lệ.'
-    else deadline = parsed.toISOString()
+    if (deadlineResolver) {
+      const resolved = deadlineResolver(form.deadline)
+      if (!resolved) errors.deadline = 'Hạn chót không hợp lệ.'
+      else deadline = resolved
+    } else {
+      const parsed = new Date(form.deadline)
+      if (Number.isNaN(parsed.getTime())) errors.deadline = 'Hạn chót không hợp lệ.'
+      else deadline = parsed.toISOString()
+    }
   }
-  if (Object.keys(errors).length > 0) return { ok: false, errors }
+
+  const linkCheck = normalizeReferenceLinks(form.referenceLinks ?? [])
+  if (linkCheck.listError) errors.referenceLinks = linkCheck.listError
+  if (Object.keys(linkCheck.rowErrors).length > 0) errors.linkRows = linkCheck.rowErrors
+
+  if (Object.keys(errors).length > 0 || !catResult.ok) return { ok: false, errors }
+
   return {
     ok: true,
     task: {
       title,
+      ...(normalizedDescription ? { description: normalizedDescription } : {}),
       priority: form.priority as TaskPriority,
-      category: form.category as TaskCategory,
+      category: catResult.category,
+      ...(catResult.category === 'OTHER' && catResult.categoryOtherLabel
+        ? { categoryOtherLabel: catResult.categoryOtherLabel }
+        : {}),
       estimatedDurationMinutes: Number(durationText),
       groupId,
       ...(deadline === undefined ? {} : { deadline }),
+      ...(linkCheck.links.length > 0 ? { referenceLinks: linkCheck.links } : {}),
     },
   }
 }

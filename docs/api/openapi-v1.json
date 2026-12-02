@@ -496,6 +496,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseScheduleConflictResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScheduleConflictResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseTaskDraftResponse" : {
         "properties" : {
           "code" : {
@@ -597,6 +618,18 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "AssignmentAcceptRequest" : {
+        "properties" : {
+          "taskVersion" : {
+            "description" : "Task version the assignee viewed; 409 STALE_VERSION if it is not current",
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "taskVersion" ],
         "type" : "object"
       },
       "AssignmentCreateRequest" : {
@@ -741,6 +774,10 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "priority" : {
             "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
             "type" : "string"
@@ -845,6 +882,33 @@
         },
         "type" : "object"
       },
+      "CalendarConflict" : {
+        "properties" : {
+          "cause" : {
+            "type" : "string"
+          },
+          "conflictId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "detectedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "reasonCode" : {
+            "type" : "string"
+          },
+          "sessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "CalendarFixedEvent" : {
         "properties" : {
           "endAt" : {
@@ -871,6 +935,12 @@
       },
       "CalendarResponse" : {
         "properties" : {
+          "conflicts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CalendarConflict"
+            },
+            "type" : "array"
+          },
           "end" : {
             "format" : "date-time",
             "type" : "string"
@@ -1284,6 +1354,13 @@
           "assignee" : {
             "$ref" : "#/components/schemas/GroupTaskAssigneeResponse"
           },
+          "category" : {
+            "enum" : [ "STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER" ],
+            "type" : "string"
+          },
+          "categoryOtherLabel" : {
+            "type" : "string"
+          },
           "deadline" : {
             "format" : "date-time",
             "type" : "string"
@@ -1303,9 +1380,22 @@
             "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
             "type" : "string"
           },
+          "reassign" : {
+            "$ref" : "#/components/schemas/Reassign"
+          },
+          "referenceLinks" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReferenceLink"
+            },
+            "type" : "array"
+          },
           "status" : {
             "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
             "type" : "string"
+          },
+          "taskVersion" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "title" : {
             "type" : "string"
@@ -1342,6 +1432,56 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "GroupTaskUpdateRequest" : {
+        "properties" : {
+          "category" : {
+            "enum" : [ "STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER" ],
+            "type" : "string"
+          },
+          "categoryOtherLabel" : {
+            "description" : "At most 80 characters; see the class description",
+            "type" : [ "string", "null" ]
+          },
+          "deadline" : {
+            "description" : "Required field; null clears the deadline",
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          },
+          "description" : {
+            "description" : "May be empty; at most 5000 characters when it changes",
+            "type" : "string"
+          },
+          "estimatedDurationMinutes" : {
+            "exclusiveMinimum" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "priority" : {
+            "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
+            "type" : "string"
+          },
+          "referenceLinks" : {
+            "description" : "Complete ordered set of links, at most 10; [] clears it",
+            "items" : {
+              "$ref" : "#/components/schemas/ReferenceLink"
+            },
+            "type" : "array"
+          },
+          "taskVersion" : {
+            "description" : "Task version the editor loaded; 409 STALE_VERSION if it is not current",
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "title" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "category", "description", "estimatedDurationMinutes", "priority", "referenceLinks", "taskVersion", "title" ],
         "type" : "object"
       },
       "LeaderTransferRequest" : {
@@ -1419,6 +1559,10 @@
             "pattern" : "STUDY|WORK|PERSONAL|PROJECT|OTHER",
             "type" : "string"
           },
+          "categoryOtherLabel" : {
+            "description" : "Required, nonblank and at most 80 characters when category is OTHER; not allowed for any other category (400 fieldErrors['newTask.categoryOtherLabel'])",
+            "type" : "string"
+          },
           "deadline" : {
             "format" : "date-time",
             "type" : "string"
@@ -1439,6 +1583,13 @@
             "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
             "pattern" : "LOW|MEDIUM|HIGH|URGENT",
             "type" : "string"
+          },
+          "referenceLinks" : {
+            "description" : "Ordered reference links, at most 10 (absolute http(s) URL up to 2048 characters, optional label up to 120); errors are keyed 'newTask.referenceLinks[i].url|label'",
+            "items" : {
+              "$ref" : "#/components/schemas/ReferenceLink"
+            },
+            "type" : "array"
           },
           "title" : {
             "maxLength" : 255,
@@ -1480,7 +1631,7 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED", "TASK_COMPLETED", "TASK_REOPENED", "TASK_CANCELLED", "ASSIGNMENT_MEMBERSHIP_ENDED" ],
+            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED", "TASK_COMPLETED", "TASK_REOPENED", "TASK_CANCELLED", "ASSIGNMENT_MEMBERSHIP_ENDED", "TASK_UPDATED" ],
             "type" : "string"
           }
         },
@@ -1707,6 +1858,33 @@
         },
         "type" : "object"
       },
+      "Reassign" : {
+        "properties" : {
+          "remainingMinutesMax" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "remainingMinutesMin" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "required" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ReferenceLink" : {
+        "properties" : {
+          "label" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RegisterRequest" : {
         "properties" : {
           "email" : {
@@ -1772,6 +1950,57 @@
           }
         },
         "required" : [ "role" ],
+        "type" : "object"
+      },
+      "ScheduleConflictResponse" : {
+        "properties" : {
+          "cause" : {
+            "enum" : [ "TASK_UPDATE", "FIXED_EVENT", "AVAILABILITY", "TIMEZONE" ],
+            "type" : "string"
+          },
+          "detectedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reasonCode" : {
+            "type" : "string"
+          },
+          "resolvedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "sessionEndAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "sessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sessionStartAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "sessionStatus" : {
+            "enum" : [ "PROPOSED", "CONFIRMED", "COMPLETED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "RESOLVED" ],
+            "type" : "string"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "taskTitle" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "SessionCompleteRequest" : {
@@ -2238,6 +2467,16 @@
             "type" : "integer"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignmentAcceptRequest"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -3212,6 +3451,49 @@
           }
         },
         "tags" : [ "group-task-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateTask_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "path",
+          "name" : "taskId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupTaskUpdateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupTaskDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-task-controller" ]
       }
     },
     "/v1/groups/{id}" : {
@@ -3526,6 +3808,33 @@
           }
         },
         "tags" : [ "notification-controller" ]
+      }
+    },
+    "/v1/schedules/conflicts/{id}" : {
+      "get" : {
+        "operationId" : "getConflict",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseScheduleConflictResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
       }
     },
     "/v1/schedules/generate" : {

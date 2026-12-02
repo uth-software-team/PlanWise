@@ -1,5 +1,7 @@
 import type { components } from '@/api/schema'
 import { getAssignmentDestination } from '@/features/assignments/api/assignmentsApi'
+import { scheduleApi } from '@/features/schedule/api/scheduleApi'
+import type { ScheduleConflictDetail } from '@/features/schedule/types'
 import { ApiError, apiRequest } from '@/lib/apiClient'
 import { getToken } from '@/lib/auth-token'
 
@@ -62,9 +64,12 @@ const INVITATION_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /**
- * In-app destination of a notification (the destination page enforces its own authorization). The four group
- * invitation types link to the shared detail route by invitation id (`referenceType` GROUP_INVITATION); the page
- * resolves the viewer (recipient or current LEADER) and shows "unavailable" to anyone else.
+ * In-app destination of a notification (the destination page enforces its own authorization).
+ * - Group invitation types link to `/groups/invitations/{id}`.
+ * - `TASK_ASSIGNED`, `TASK_REOPENED` link to `/groups/inbox`.
+ * - `TASK_UPDATED` carries the `TASK_ASSIGNMENT` reference id into `/groups/inbox?assignmentId={id}` so the
+ *   assignee inbox resolves it against the caller's authorized Pending/Accepted data (never using the
+ *   Leader-only `GET /assignments/{id}` endpoint).
  */
 export function notificationLink(
   type: NotificationType | undefined,
@@ -80,6 +85,12 @@ export function notificationLink(
     case 'TASK_ASSIGNED':
     case 'TASK_REOPENED':
       return '/groups/inbox'
+    case 'TASK_UPDATED': {
+      const id = reference?.referenceId
+      return reference?.referenceType === 'TASK_ASSIGNMENT' && isValidNotificationId(id)
+        ? `/groups/inbox?assignmentId=${id}`
+        : '/groups/inbox'
+    }
     case 'SCHEDULE_PROPOSAL_READY':
       return '/schedule'
     default:
@@ -90,6 +101,7 @@ export function notificationLink(
 export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
   TASK_ASSIGNED: 'Mở việc được giao',
   TASK_REOPENED: 'Mở việc được giao',
+  TASK_UPDATED: 'Mở hộp thư việc được giao',
   SCHEDULE_PROPOSAL_READY: 'Mở lịch đề xuất',
   GROUP_INVITED: 'Xem lời mời',
   GROUP_INVITE_REVOKED: 'Xem lời mời',
@@ -105,6 +117,17 @@ export function completedTaskReferenceId(
   item: Pick<AppNotification, 'type' | 'referenceType' | 'referenceId'>,
 ): number | null {
   if (item.type !== 'TASK_COMPLETED' || item.referenceType !== 'TASK_ASSIGNMENT') return null
+  return isValidNotificationId(item.referenceId) ? item.referenceId : null
+}
+
+/**
+ * Returns the `SCHEDULE_CONFLICT` reference id when a `SCHEDULE_CONFLICT` notification can resolve its
+ * detail via `GET /v1/schedules/conflicts/{id}`; otherwise null.
+ */
+export function scheduleConflictReferenceId(
+  item: Pick<AppNotification, 'type' | 'referenceType' | 'referenceId'>,
+): number | null {
+  if (item.type !== 'SCHEDULE_CONFLICT' || item.referenceType !== 'SCHEDULE_CONFLICT') return null
   return isValidNotificationId(item.referenceId) ? item.referenceId : null
 }
 
@@ -135,6 +158,39 @@ export async function resolveCompletedTaskDestination(
       taskId: dest.taskId,
       url: `/groups/${dest.groupId}?taskId=${dest.taskId}`,
     }
+  } catch (error) {
+    if (getToken() !== token) return { status: 'stale' }
+    if (error instanceof ApiError) {
+      if (error.status === 403 || error.code === 'FORBIDDEN') {
+        return { status: 'error', kind: 'forbidden', error }
+      }
+      if (error.status === 404 || error.code === 'RESOURCE_NOT_FOUND') {
+        return { status: 'error', kind: 'not-found', error }
+      }
+    }
+    return { status: 'error', kind: 'other', error }
+  }
+}
+
+export type ScheduleConflictLookupResult =
+  | { status: 'ok'; conflict: ScheduleConflictDetail }
+  | { status: 'stale' }
+  | { status: 'error'; kind: 'forbidden' | 'not-found' | 'invalid' | 'other'; error?: unknown }
+
+/**
+ * Resolves a `SCHEDULE_CONFLICT` notification reference via `GET /v1/schedules/conflicts/{id}`.
+ * Drops the result as `stale` if the signed-in account changes while the request is in flight.
+ */
+export async function resolveScheduleConflict(
+  conflictId: number,
+): Promise<ScheduleConflictLookupResult> {
+  if (!isValidNotificationId(conflictId)) return { status: 'error', kind: 'invalid' }
+  const token = getToken()
+  if (!token) return { status: 'stale' }
+  try {
+    const conflict = await scheduleApi.getScheduleConflict(conflictId)
+    if (getToken() !== token) return { status: 'stale' }
+    return { status: 'ok', conflict }
   } catch (error) {
     if (getToken() !== token) return { status: 'stale' }
     if (error instanceof ApiError) {

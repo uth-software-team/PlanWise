@@ -12,6 +12,7 @@ import group16.webapp.modules.availability.dto.FixedEventRequest;
 import group16.webapp.modules.availability.dto.FixedEventResponse;
 import group16.webapp.modules.availability.entity.FixedEventEntity;
 import group16.webapp.modules.availability.repository.FixedEventRepository;
+import group16.webapp.modules.schedule.api.ConflictCause;
 import group16.webapp.modules.schedule.api.ScheduleApi;
 import group16.webapp.modules.schedule.api.ScheduledSession;
 import org.springframework.beans.factory.ObjectProvider;
@@ -49,15 +50,36 @@ public class FixedEventService {
                 .toList();
     }
 
+    /**
+     * WP-5: takes the owner's schedule lock before the write (lock order: owner lock, then everything else). Shared
+     * with {@link AvailabilityService}, which writes the same owner's scheduling inputs.
+     */
+    void lockOwnerForSourceWrite(Long userId) {
+        ScheduleApi scheduleApi = scheduleApiProvider.getIfAvailable();
+        if (scheduleApi != null) {
+            scheduleApi.lockOwnersForSourceWrite(List.of(userId));
+        }
+    }
+
+    /** WP-5: revalidates the owner's CONFIRMED sessions after the write (same transaction, owner lock held). */
+    void sourcesChanged(Long userId, ConflictCause cause) {
+        ScheduleApi scheduleApi = scheduleApiProvider.getIfAvailable();
+        if (scheduleApi != null) {
+            scheduleApi.sourcesChanged(userId, cause);
+        }
+    }
+
     @Transactional
     public FixedEventResponse createFixedEvent(Long userId, FixedEventRequest request) {
         validateRequest(request);
+        lockOwnerForSourceWrite(userId);
 
         FixedEventEntity entity = new FixedEventEntity();
         entity.setUserId(userId);
         applyRequest(entity, request);
 
         FixedEventEntity saved = fixedEventRepository.saveAndFlush(entity);
+        sourcesChanged(userId, ConflictCause.FIXED_EVENT);
         List<String> warnings = detectSessionAffectedWarnings(userId, saved);
         return toResponse(saved, warnings);
     }
@@ -65,6 +87,7 @@ public class FixedEventService {
     @Transactional
     public FixedEventResponse updateFixedEvent(Long userId, Long eventId, FixedEventRequest request) {
         validateRequest(request);
+        lockOwnerForSourceWrite(userId);
 
         FixedEventEntity entity = fixedEventRepository.findByIdAndUserId(eventId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
@@ -72,15 +95,19 @@ public class FixedEventService {
         applyRequest(entity, request);
 
         FixedEventEntity saved = fixedEventRepository.saveAndFlush(entity);
+        sourcesChanged(userId, ConflictCause.FIXED_EVENT);
         List<String> warnings = detectSessionAffectedWarnings(userId, saved);
         return toResponse(saved, warnings);
     }
 
     @Transactional
     public void deleteFixedEvent(Long userId, Long eventId) {
+        lockOwnerForSourceWrite(userId);
         FixedEventEntity entity = fixedEventRepository.findByIdAndUserId(eventId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
         fixedEventRepository.delete(entity);
+        fixedEventRepository.flush();
+        sourcesChanged(userId, ConflictCause.FIXED_EVENT);
     }
 
     @Transactional(readOnly = true)

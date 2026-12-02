@@ -47,6 +47,10 @@ public interface ScheduleSessionRepository extends JpaRepository<ScheduleSession
             + "from ScheduleSession s where s.id = :id and s.userId = :userId")
     Optional<SessionScope> findScopeByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
 
+    /** The owner's sessions in {@code status} that end after {@code instant} (future and in progress), by start. */
+    List<ScheduleSession> findByUserIdAndStatusAndEndAtGreaterThanOrderByStartAtAscIdAsc(
+            Long userId, SessionStatus status, Instant instant);
+
     /** Sessions generated for one assignment (exact provenance only) in the given statuses. */
     List<ScheduleSession> findByAssignmentIdAndStatusIn(Long assignmentId, Collection<SessionStatus> statuses);
 

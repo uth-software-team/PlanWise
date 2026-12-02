@@ -1,16 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, RefreshCw, Sparkles, AlertCircle } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Sparkles,
+  AlertCircle,
+  AlertTriangle,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
 import { addDays, civilDateOf, type CivilDate } from '@/features/groups/availability'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { formatTaskDateTime } from '@/features/tasks/taskTime'
 import {
   INITIAL_SCHEDULE_STATE,
   createScheduleController,
   deriveScheduleView,
+  formatConflictReason,
   type ScheduleState,
 } from '../api/scheduleApi'
 import {
@@ -114,8 +123,25 @@ export function SchedulePage() {
     for (const c of schedule.conflicts) {
       if (c.sessionId !== null) ids.add(c.sessionId)
     }
+    for (const c of view.calendarConflicts) {
+      ids.add(c.sessionId)
+    }
     return ids
-  }, [schedule.conflicts])
+  }, [schedule.conflicts, view.calendarConflicts])
+
+  const committedSessionById = useMemo(() => {
+    const map = new Map<number, { taskTitle: string; startAt: string; endAt: string }>()
+    if (schedule.calendar.status === 'ready') {
+      for (const session of schedule.calendar.sessions) {
+        map.set(session.sessionId, {
+          taskTitle: session.taskTitle,
+          startAt: session.startAt,
+          endAt: session.endAt,
+        })
+      }
+    }
+    return map
+  }, [schedule.calendar])
 
   function handleNavigate(direction: -1 | 0 | 1) {
     if (direction === 0) {
@@ -292,6 +318,49 @@ export function SchedulePage() {
               <div>{message}</div>
             </div>
           ),
+      )}
+
+      {/* Active Calendar Conflicts from CalendarResponse.conflicts (WP-5) */}
+      {zone !== null && view.calendarConflicts.length > 0 && (
+        <div
+          role="region"
+          aria-label="Xung đột lịch đang hoạt động"
+          className="rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-destructive" />
+            <span>
+              Phát hiện {view.calendarConflicts.length} xung đột trên các phiên lịch đã xác nhận
+            </span>
+          </div>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {view.calendarConflicts.map((c) => {
+              const session = committedSessionById.get(c.sessionId)
+              return (
+                <li
+                  key={c.conflictId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-card px-3 py-2 text-foreground"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-medium">
+                      {session ? session.taskTitle : `Phiên #${c.sessionId}`}
+                      {session && (
+                        <span className="ml-2 font-normal text-muted-foreground">
+                          ({formatTaskDateTime(session.startAt, zone, '')} –{' '}
+                          {formatTaskDateTime(session.endAt, zone, '')})
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {formatConflictReason(c.reasonCode, c.cause)}
+                    </p>
+                  </div>
+                  <Badge variant="danger">{c.reasonCode}</Badge>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
 
       {/* FE-SC-03: Active Proposal Review & Conflict Resolution Bar */}

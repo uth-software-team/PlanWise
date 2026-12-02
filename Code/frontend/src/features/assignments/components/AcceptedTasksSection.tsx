@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react'
+import { Eye } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { CONTROL_CLASS } from '@/features/ai/fieldStyles'
+import { useCurrentUser } from '@/features/auth/session'
+import { GroupTaskDetailDialog } from '@/features/groups/components/GroupTaskDetailDialog'
+import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
 
 import {
   ASSIGNEE_TASK_STATUSES,
   isAssigneeTaskStatus,
+  isValidAssignmentId,
   labelOf,
   PRIORITY_LABEL,
   TASK_STATUS_LABEL,
@@ -15,19 +21,16 @@ import {
 import {
   canChangeTaskStatus,
   changeTaskStatus,
+  closeAcceptedDetail,
   openAccepted,
+  openAcceptedDetail,
+  reloadAcceptedDetail,
   useAcceptedTasks,
   type ChangeResult,
 } from '../acceptedTasksStore'
 
 export const ACCEPTED_HEADING_ID = 'accepted-heading'
 const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
-
-function formatDeadline(iso: string | undefined): string {
-  if (!iso) return 'Không có hạn chót'
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? 'Không có hạn chót' : date.toLocaleString('vi-VN')
-}
 
 function listErrorText(error: unknown): string {
   if (error instanceof ApiError) {
@@ -63,12 +66,15 @@ function resultMessage(result: ChangeResult, title: string): string | null {
 }
 
 /**
- * "Đã nhận" (FE-3, demo 4.9/4.12): the signed-in user's ACCEPTED assignments. The assignee sets the task status
- * (Cần làm / Đang thực hiện / Hoàn thành) and the change is saved at once (AS-03). The select always shows the
- * stored status, so a rejected change snaps back by itself.
+ * "Đã nhận" (FE-3, demo 4.9/4.12 + WP-5): the signed-in user's ACCEPTED assignments.
+ * Clicking a title or "Xem chi tiết" opens the shared Group Task detail via `task.groupId` and `task.taskId`.
  */
 export function AcceptedTasksSection() {
-  const { status, items, error, busyIds, lockedIds } = useAcceptedTasks()
+  const { status, items, error, busyIds, lockedIds, detail } = useAcceptedTasks()
+  const currentUser = useCurrentUser()
+  const timeZone = resolveTaskTimeZone(
+    currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
+  )
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => openAccepted(), [])
@@ -86,10 +92,11 @@ export function AcceptedTasksSection() {
   return (
     <section aria-labelledby={ACCEPTED_HEADING_ID} className="mt-10">
       <h2 id={ACCEPTED_HEADING_ID} className="text-xl font-semibold text-foreground">
-        Đã nhận
+        Việc nhóm đã nhận
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Các việc bạn đã nhận. Cập nhật trạng thái khi bạn bắt đầu hoặc hoàn thành.
+        Các việc nhóm bạn đã nhận. Mở chi tiết hoặc cập nhật trạng thái khi bạn bắt đầu hoặc hoàn
+        thành.
       </p>
 
       <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm text-foreground">
@@ -114,7 +121,7 @@ export function AcceptedTasksSection() {
 
         {status === 'ready' && items.length === 0 && (
           <p className="rounded-xl border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
-            Bạn chưa nhận việc nào.
+            Bạn chưa nhận việc nhóm nào.
           </p>
         )}
 
@@ -126,15 +133,27 @@ export function AcceptedTasksSection() {
               const locked = lockedIds.includes(id)
               const changeable = canChangeTaskStatus(item)
               const title = item.task?.title ?? 'Công việc không có tiêu đề'
+              const canOpenDetail =
+                isValidAssignmentId(item.task?.groupId) && isValidAssignmentId(item.task?.taskId)
               const selectId = `task-status-${id}`
               const taskStatus = item.task?.taskStatus
               return (
                 <li key={id} className="flex flex-wrap items-start justify-between gap-3 p-5">
-                  <div className="min-w-0 space-y-1">
-                    <p className="font-medium text-foreground">{title}</p>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {canOpenDetail ? (
+                      <button
+                        type="button"
+                        onClick={() => void openAcceptedDetail(id)}
+                        className="min-h-11 max-w-full truncate rounded text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {title}
+                      </button>
+                    ) : (
+                      <p className="font-medium text-foreground">{title}</p>
+                    )}
                     <p className="text-sm text-muted-foreground">
                       Ưu tiên {labelOf(PRIORITY_LABEL, item.task?.priority)} ·{' '}
-                      {formatDeadline(item.task?.deadline)}
+                      {formatTaskDateTime(item.task?.deadline, timeZone, 'Không có hạn chót')}
                     </p>
                     {locked && (
                       <p className="text-sm text-foreground">
@@ -142,37 +161,52 @@ export function AcceptedTasksSection() {
                       </p>
                     )}
                   </div>
-                  <div className="w-full space-y-1 sm:w-48">
-                    {changeable ? (
-                      <Label htmlFor={selectId}>Trạng thái</Label>
-                    ) : (
-                      <p className="text-sm font-medium text-foreground">Trạng thái</p>
-                    )}
-                    {changeable ? (
-                      <select
-                        id={selectId}
-                        className={`${CONTROL_CLASS} h-11`}
-                        value={taskStatus}
-                        disabled={busy || locked}
-                        aria-describedby={busy ? `${selectId}-saving` : undefined}
-                        onChange={(event) => void change(item, event.target.value)}
+                  <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+                    {canOpenDetail && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={busy}
+                        aria-label={`Xem chi tiết ${title}`}
+                        onClick={() => void openAcceptedDetail(id)}
                       >
-                        {ASSIGNEE_TASK_STATUSES.map((value) => (
-                          <option key={value} value={value}>
-                            {labelOf(TASK_STATUS_LABEL, value)}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <p className="flex h-11 items-center text-sm text-muted-foreground">
-                        {labelOf(TASK_STATUS_LABEL, taskStatus)}
-                      </p>
+                        <Eye aria-hidden="true" />
+                        Chi tiết
+                      </Button>
                     )}
-                    {busy && (
-                      <p id={`${selectId}-saving`} className="text-xs text-muted-foreground">
-                        Đang lưu…
-                      </p>
-                    )}
+                    <div className="w-full space-y-1 sm:w-48">
+                      {changeable ? (
+                        <Label htmlFor={selectId}>Trạng thái</Label>
+                      ) : (
+                        <p className="text-sm font-medium text-foreground">Trạng thái</p>
+                      )}
+                      {changeable ? (
+                        <select
+                          id={selectId}
+                          className={`${CONTROL_CLASS} h-11`}
+                          value={taskStatus}
+                          disabled={busy || locked}
+                          aria-describedby={busy ? `${selectId}-saving` : undefined}
+                          onChange={(event) => void change(item, event.target.value)}
+                        >
+                          {ASSIGNEE_TASK_STATUSES.map((value) => (
+                            <option key={value} value={value}>
+                              {labelOf(TASK_STATUS_LABEL, value)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <p className="flex h-11 items-center text-sm text-muted-foreground">
+                          {labelOf(TASK_STATUS_LABEL, taskStatus)}
+                        </p>
+                      )}
+                      {busy && (
+                        <p id={`${selectId}-saving`} className="text-xs text-muted-foreground">
+                          Đang lưu…
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </li>
               )
@@ -180,6 +214,14 @@ export function AcceptedTasksSection() {
           </ul>
         )}
       </div>
+
+      <GroupTaskDetailDialog
+        detail={detail}
+        timeZone={timeZone}
+        canEdit={false}
+        onRequestClose={closeAcceptedDetail}
+        onReload={() => void reloadAcceptedDetail()}
+      />
     </section>
   )
 }

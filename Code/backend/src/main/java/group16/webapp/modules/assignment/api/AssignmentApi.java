@@ -62,6 +62,19 @@ public interface AssignmentApi {
         throw new UnsupportedOperationException("lockForSessionCompletion");
     }
 
+    /**
+     * WP-5: the Leader's versioned update of a Group Task (PUT /v1/groups/{groupId}/tasks/{taskId}). Lock order:
+     * group FOR UPDATE, effective assignment, the recipient's owner schedule lock, task row. 403 for anyone but the
+     * current LEADER of {@code groupId}; 404 for a task that is missing, deleted, personal or of another group;
+     * 409 DATA_CONFLICT for a COMPLETED or CANCELLED task; 409 STALE_VERSION for an old version; 400 INVALID_INPUT
+     * with fieldErrors for invalid content. Notifies only the current eligible recipient, only on a real change.
+     */
+    default group16.webapp.modules.task.api.GroupTaskUpdateResult updateGroupTask(
+            Long callerId, Long groupId, Long taskId,
+            group16.webapp.modules.task.api.GroupTaskUpdateCommand command) {
+        throw new UnsupportedOperationException("updateGroupTask");
+    }
+
     /** Complete Session, write part: appends the SESSION_COMPLETED history row (assignment already locked). */
     default void recordSessionCompleted(Long assignmentId, Long sessionId, int sessionMinutes, Long actorUserId,
                                         Instant now) {

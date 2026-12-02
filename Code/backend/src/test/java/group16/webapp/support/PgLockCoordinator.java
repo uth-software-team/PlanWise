@@ -234,6 +234,7 @@ public final class PgLockCoordinator {
             jdbc.update("DELETE FROM schedule_sessions WHERE user_id IN " + users);
             jdbc.update("DELETE FROM schedule_proposals WHERE user_id IN " + users);
             jdbc.update("DELETE FROM availability_rules WHERE user_id IN " + users);
+            jdbc.update("DELETE FROM fixed_events WHERE user_id IN " + users);
             jdbc.update("DELETE FROM notifications WHERE user_id IN " + users);
             jdbc.update("DELETE FROM task_assignments WHERE assignee_user_id IN " + users);
             jdbc.update("DELETE FROM tasks WHERE owner_user_id IN " + users);

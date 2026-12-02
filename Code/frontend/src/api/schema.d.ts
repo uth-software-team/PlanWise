@@ -499,7 +499,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getTask_1"];
-        put?: never;
+        put: operations["updateTask_1"];
         post?: never;
         delete?: never;
         options?: never;
@@ -637,6 +637,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["markRead"];
+        trace?: never;
+    };
+    "/v1/schedules/conflicts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getConflict"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/schedules/generate": {
@@ -972,6 +988,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseScheduleConflictResponse: {
+            code?: string;
+            data?: components["schemas"]["ScheduleConflictResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseTaskDraftResponse: {
             code?: string;
             data?: components["schemas"]["TaskDraftResponse"];
@@ -1011,6 +1035,13 @@ export interface components {
             success?: boolean;
             /** Format: date-time */
             timestamp?: string;
+        };
+        AssignmentAcceptRequest: {
+            /**
+             * Format: int32
+             * @description Task version the assignee viewed; 409 STALE_VERSION if it is not current
+             */
+            taskVersion: number;
         };
         /** @description assigneeUserId plus exactly one of newTask (first assignment) or taskId (reassignment of an existing group task). Omit the unused field. */
         AssignmentCreateRequest: {
@@ -1067,6 +1098,8 @@ export interface components {
         AssignmentTaskSummary: {
             /** Format: date-time */
             deadline?: string;
+            /** Format: int64 */
+            groupId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             /** Format: int64 */
@@ -1112,6 +1145,18 @@ export interface components {
             /** Format: date-time */
             startAt?: string;
         };
+        CalendarConflict: {
+            cause?: string;
+            /** Format: int64 */
+            conflictId?: number;
+            /** Format: date-time */
+            detectedAt?: string;
+            reasonCode?: string;
+            /** Format: int64 */
+            sessionId?: number;
+            /** Format: int64 */
+            taskId?: number;
+        };
         CalendarFixedEvent: {
             /** Format: date-time */
             endAt?: string;
@@ -1124,6 +1169,7 @@ export interface components {
             title?: string;
         };
         CalendarResponse: {
+            conflicts?: components["schemas"]["CalendarConflict"][];
             /** Format: date-time */
             end?: string;
             fixedEvents?: components["schemas"]["CalendarFixedEvent"][];
@@ -1289,6 +1335,9 @@ export interface components {
         };
         GroupTaskDetailResponse: {
             assignee?: components["schemas"]["GroupTaskAssigneeResponse"];
+            /** @enum {string} */
+            category?: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
+            categoryOtherLabel?: string;
             /** Format: date-time */
             deadline?: string;
             description?: string;
@@ -1298,8 +1347,12 @@ export interface components {
             id?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            reassign?: components["schemas"]["Reassign"];
+            referenceLinks?: components["schemas"]["ReferenceLink"][];
             /** @enum {string} */
             status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            /** Format: int32 */
+            taskVersion?: number;
             title?: string;
         };
         GroupTaskResponse: {
@@ -1315,6 +1368,31 @@ export interface components {
             /** @enum {string} */
             status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
             title?: string;
+        };
+        GroupTaskUpdateRequest: {
+            /** @enum {string} */
+            category: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
+            /** @description At most 80 characters; see the class description */
+            categoryOtherLabel?: string | null;
+            /**
+             * Format: date-time
+             * @description Required field; null clears the deadline
+             */
+            deadline?: string | null;
+            /** @description May be empty; at most 5000 characters when it changes */
+            description: string;
+            /** Format: int32 */
+            estimatedDurationMinutes: number;
+            /** @enum {string} */
+            priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            /** @description Complete ordered set of links, at most 10; [] clears it */
+            referenceLinks: components["schemas"]["ReferenceLink"][];
+            /**
+             * Format: int32
+             * @description Task version the editor loaded; 409 STALE_VERSION if it is not current
+             */
+            taskVersion: number;
+            title: string;
         };
         LeaderTransferRequest: {
             /** Format: int64 */
@@ -1344,6 +1422,8 @@ export interface components {
         NewGroupTask: {
             /** @enum {string} */
             category: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
+            /** @description Required, nonblank and at most 80 characters when category is OTHER; not allowed for any other category (400 fieldErrors['newTask.categoryOtherLabel']) */
+            categoryOtherLabel?: string;
             /** Format: date-time */
             deadline?: string;
             description?: string;
@@ -1353,6 +1433,8 @@ export interface components {
             groupId: number;
             /** @enum {string} */
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            /** @description Ordered reference links, at most 10 (absolute http(s) URL up to 2048 characters, optional label up to 120); errors are keyed 'newTask.referenceLinks[i].url|label' */
+            referenceLinks?: components["schemas"]["ReferenceLink"][];
             title: string;
         };
         NotificationResponse: {
@@ -1369,7 +1451,7 @@ export interface components {
             referenceType?: string;
             title?: string;
             /** @enum {string} */
-            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT" | "GROUP_INVITED" | "GROUP_INVITE_ACCEPTED" | "GROUP_INVITE_DECLINED" | "GROUP_INVITE_REVOKED" | "TASK_COMPLETED" | "TASK_REOPENED" | "TASK_CANCELLED" | "ASSIGNMENT_MEMBERSHIP_ENDED";
+            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT" | "GROUP_INVITED" | "GROUP_INVITE_ACCEPTED" | "GROUP_INVITE_DECLINED" | "GROUP_INVITE_REVOKED" | "TASK_COMPLETED" | "TASK_REOPENED" | "TASK_CANCELLED" | "ASSIGNMENT_MEMBERSHIP_ENDED" | "TASK_UPDATED";
         };
         PageResponseGroupInvitationResponse: {
             content?: components["schemas"]["GroupInvitationResponse"][];
@@ -1460,6 +1542,17 @@ export interface components {
             /** Format: int32 */
             version?: number;
         };
+        Reassign: {
+            /** Format: int32 */
+            remainingMinutesMax?: number;
+            /** Format: int32 */
+            remainingMinutesMin?: number;
+            required?: boolean;
+        };
+        ReferenceLink: {
+            label?: string;
+            url?: string;
+        };
         RegisterRequest: {
             /** Format: email */
             email: string;
@@ -1478,6 +1571,30 @@ export interface components {
         RoleUpdateRequest: {
             /** @enum {string} */
             role: "LEADER" | "MEMBER";
+        };
+        ScheduleConflictResponse: {
+            /** @enum {string} */
+            cause?: "TASK_UPDATE" | "FIXED_EVENT" | "AVAILABILITY" | "TIMEZONE";
+            /** Format: date-time */
+            detectedAt?: string;
+            /** Format: int64 */
+            id?: number;
+            reasonCode?: string;
+            /** Format: date-time */
+            resolvedAt?: string;
+            /** Format: date-time */
+            sessionEndAt?: string;
+            /** Format: int64 */
+            sessionId?: number;
+            /** Format: date-time */
+            sessionStartAt?: string;
+            /** @enum {string} */
+            sessionStatus?: "PROPOSED" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
+            /** @enum {string} */
+            status?: "ACTIVE" | "RESOLVED";
+            /** Format: int64 */
+            taskId?: number;
+            taskTitle?: string;
         };
         SessionCompleteRequest: {
             /** Format: int32 */
@@ -1733,7 +1850,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentAcceptRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -2488,6 +2609,33 @@ export interface operations {
             };
         };
     };
+    updateTask_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: number;
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupTaskUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupTaskDetailResponse"];
+                };
+            };
+        };
+    };
     getGroup: {
         parameters: {
             query?: never;
@@ -2715,6 +2863,28 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getConflict: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseScheduleConflictResponse"];
+                };
             };
         };
     };

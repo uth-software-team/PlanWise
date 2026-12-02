@@ -525,6 +525,7 @@ export function outsideChips(layout: DayLayout): OutsideChip[] {
 
 export interface AgendaRow {
   key: string
+  sessionId: number | null
   kind: ItemKind
   label: string
   tag: string
@@ -542,6 +543,7 @@ export interface AgendaRow {
 export function agendaRows(layout: DayLayout): AgendaRow[] {
   return layout.slices.map((slice) => ({
     key: slice.key,
+    sessionId: slice.item.sessionId,
     kind: slice.item.kind,
     label: KIND_LABELS[slice.item.kind],
     tag: slice.item.tag,

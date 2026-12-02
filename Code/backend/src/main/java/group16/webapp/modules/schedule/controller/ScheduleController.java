@@ -9,6 +9,8 @@ import group16.webapp.modules.schedule.dto.GenerateScheduleRequest;
 import group16.webapp.modules.schedule.dto.ProposalBatchResponse;
 import group16.webapp.modules.schedule.dto.SessionCompleteRequest;
 import group16.webapp.modules.schedule.dto.SessionEditRequest;
+import group16.webapp.modules.schedule.dto.ScheduleConflictResponse;
+import group16.webapp.modules.schedule.service.ScheduleConflictService;
 import group16.webapp.modules.schedule.service.ScheduleService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -37,9 +39,21 @@ import java.time.Instant;
 public class ScheduleController {
 
     private final ScheduleService scheduleService;
+    private final ScheduleConflictService conflictService;
 
-    public ScheduleController(ScheduleService scheduleService) {
+    public ScheduleController(ScheduleService scheduleService, ScheduleConflictService conflictService) {
         this.scheduleService = scheduleService;
+        this.conflictService = conflictService;
+    }
+
+    /**
+     * WP-5: one conflict occurrence of the caller, ACTIVE or RESOLVED (the target of a SCHEDULE_CONFLICT notification).
+     * A RESOLVED conflict stays readable after its session left the Calendar. 404 for a missing conflict and for
+     * another user's conflict (no 403: its existence is not revealed).
+     */
+    @GetMapping("/conflicts/{id}")
+    public ApiResponse<ScheduleConflictResponse> getConflict(@PathVariable Long id) {
+        return ApiResponse.ok(conflictService.get(SecurityUtils.requireCurrentUserId(), id));
     }
 
     /**

@@ -88,6 +88,32 @@ public class ScheduleService implements ScheduleApi {
         this.constraintValidator = constraintValidator;
     }
 
+    // WP-5 collaborators, set by Spring after construction (optional, so hand-built instances in unit tests work).
+    private ScheduleOwnerLockService ownerLockService;
+    private ScheduleConflictService conflictService;
+    private ScheduleImpactService impactService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConflictSupport(ScheduleOwnerLockService ownerLockService,
+                                   ScheduleConflictService conflictService,
+                                   ScheduleImpactService impactService) {
+        this.ownerLockService = ownerLockService;
+        this.conflictService = conflictService;
+        this.impactService = impactService;
+    }
+
+    private void lockOwner(Long ownerUserId) {
+        if (ownerLockService != null) {
+            ownerLockService.lock(List.of(ownerUserId));
+        }
+    }
+
+    private void resolveConflicts(Collection<Long> sessionIds, Instant now) {
+        if (conflictService != null) {
+            conflictService.resolveForSessions(sessionIds, now);
+        }
+    }
+
     /**
      * Runs in a fresh transaction per attempt (see {@link ScheduleRestartCoordinator}): two Generates for an owner
      * with no draft serialize on the single-active-draft unique index and the loser is retried once it can see the
@@ -383,7 +409,8 @@ public class ScheduleService implements ScheduleApi {
     }
 
     /**
-     * Confirm under the WP-3 lock protocol (group, assignment, proposal, task, session), restarted by
+     * Confirm under the WP-3/WP-5 lock protocol (group, assignments, owner schedule lock, proposal; the task row is read
+     * without a lock and the session rows are written at the end), restarted by
      * {@link ScheduleRestartCoordinator} when its lock set must grow. Sessions are read once without locks only to
      * discover the immutable scope (task group, session assignment_id); everything that decides the outcome
      * (status, version, eligibility, inputs, remaining minutes) is read again under the locks.
@@ -408,6 +435,11 @@ public class ScheduleService implements ScheduleApi {
                 && (!scope.groupIds().isEmpty() || !scope.assignmentIds().isEmpty())
                 ? assignmentApi.lockForConfirm(userId, scope.groupIds(), scope.assignmentIds())
                 : Map.of();
+
+        // Rank 2b (WP-5): the owner schedule lock, after the group and assignment locks and before the proposal. A
+        // Fixed Event, availability, timezone or deadline/estimate write of this owner holds it while it writes and
+        // revalidates, so the two commit orders are decided here, with or without a draft.
+        lockOwner(userId);
 
         // Everything read so far (task rows of the discovery) may predate the locks just taken: drop it, so every
         // read below hits the database again and sees what the writers that held the locks committed.
@@ -506,6 +538,8 @@ public class ScheduleService implements ScheduleApi {
                     "The assignment of this session cannot be established");
         }
 
+        // Owner lock before the session row (WP-5), so a revalidation of this owner never sees it half completed.
+        lockOwner(userId);
         ScheduleSession session = sessionRepository.findByIdAndUserIdForUpdate(sessionId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
         Instant now = Instant.now();
@@ -519,6 +553,7 @@ public class ScheduleService implements ScheduleApi {
         session.complete(now);
         session.setVersion(session.getVersion() + 1);
         ScheduleSession saved = sessionRepository.saveAndFlush(session);
+        resolveConflicts(List.of(saved.getId()), now);
         if (saved.getAssignmentId() != null) {
             assignmentApi.recordSessionCompleted(saved.getAssignmentId(), saved.getId(),
                     SlotCalculator.minutesBetween(saved.getStartAt(), saved.getEndAt()), userId, now);
@@ -533,16 +568,20 @@ public class ScheduleService implements ScheduleApi {
     @Transactional(propagation = Propagation.MANDATORY)
     public SessionInvalidation invalidateForEndedAssignment(Long assignmentId, Long taskId, Long ownerUserId,
                                                             boolean legacyScopeVerifiable, Instant now, String reason) {
-        // Rank 3: the owner's draft, then the session rows (the caller holds the group and assignment locks).
+        // Owner lock (WP-5) first, then the owner's draft and the session rows (the caller holds the group and
+        // assignment locks).
+        lockOwner(ownerUserId);
         Optional<ScheduleProposal> draft = proposalRepository.findActiveForUpdate(ownerUserId);
         int cancelled = 0;
         int legacyCancelled = 0;
         int legacySkipped = 0;
+        List<Long> cancelledIds = new ArrayList<>();
 
         for (ScheduleSession s : sessionRepository.findByAssignmentIdAndStatusAndEndAtGreaterThan(
                 assignmentId, SessionStatus.CONFIRMED, now)) {
             s.cancel(reason, now);
             sessionRepository.save(s);
+            cancelledIds.add(s.getId());
             cancelled++;
         }
 
@@ -553,6 +592,7 @@ public class ScheduleService implements ScheduleApi {
             for (ScheduleSession s : legacy) {
                 s.cancel(reason, now);
                 sessionRepository.save(s);
+                cancelledIds.add(s.getId());
                 legacyCancelled++;
             }
         } else {
@@ -579,7 +619,30 @@ public class ScheduleService implements ScheduleApi {
             }
         }
         sessionRepository.flush();
+        resolveConflicts(cancelledIds, now);
         return new SessionInvalidation(cancelled, legacyCancelled, legacySkipped);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockOwnersForSourceWrite(Collection<Long> ownerUserIds) {
+        if (ownerLockService != null) {
+            ownerLockService.lock(ownerUserIds);
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void sourcesChanged(Long ownerUserId, ConflictCause cause) {
+        if (impactService != null) {
+            impactService.revalidate(ownerUserId, cause);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ActiveConflict> activeConflicts(Long userId, Collection<Long> sessionIds) {
+        return conflictService == null ? List.of() : conflictService.activeFor(userId, sessionIds);
     }
 
     @Override

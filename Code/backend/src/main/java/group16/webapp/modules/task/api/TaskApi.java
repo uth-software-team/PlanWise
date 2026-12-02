@@ -43,8 +43,10 @@ public interface TaskApi {
     TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion);
 
     /**
-     * WP-3 lock order, rank 4: loads the non-deleted group task FOR UPDATE and returns its summary. The caller already
-     * holds the group (SHARE), assignment and proposal locks. Default body only so existing test stand-ins compile.
+     * Last rank of the lock order (after group, assignment, owner schedule lock, proposal and session rows): loads the
+     * non-deleted group task FOR UPDATE and returns its summary. The caller already
+     * holds the group (SHARE), assignment and, where it takes them, the owner and proposal locks. Default body only so
+     * existing test stand-ins compile.
      *
      * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND for a personal, deleted or missing task
      */
@@ -63,6 +65,20 @@ public interface TaskApi {
     default TaskSummary transitionGroupTask(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
                                             Integer expectedVersion) {
         throw new UnsupportedOperationException("transitionGroupTask");
+    }
+
+    /**
+     * WP-5: replaces the editable content of a non-deleted group task under the task row lock (last rank of the lock
+     * order; the caller holds the group, assignment and owner locks). Validates and normalizes the content, compares
+     * {@code expectedVersion} with the locked row and writes nothing when the normalized content is unchanged.
+     *
+     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND for a personal, deleted or missing task;
+     *                                                      DATA_CONFLICT for a COMPLETED or CANCELLED task;
+     *                                                      STALE_VERSION if {@code expectedVersion} is not current;
+     *                                                      INVALID_INPUT with fieldErrors for invalid content
+     */
+    default GroupTaskUpdateResult updateGroupTask(Long taskId, GroupTaskUpdateCommand command) {
+        throw new UnsupportedOperationException("updateGroupTask");
     }
 
     /** Summaries of the user's non-deleted personal tasks ({@code groupId == null}) for dashboard aggregation (BR-15). */

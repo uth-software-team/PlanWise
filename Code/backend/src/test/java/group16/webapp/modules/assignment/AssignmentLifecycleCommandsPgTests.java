@@ -62,7 +62,7 @@ class AssignmentLifecycleCommandsPgTests extends PostgresContainerTest {
         AssignmentResponse created = assignmentService.create(f.leader, new AssignmentCreateRequest(assignee,
                 new AssignmentCreateRequest.NewGroupTask(f.groupId, "Service task", "", null, "HIGH", "PROJECT", 120),
                 null));
-        return assignmentService.accept(assignee, created.id());
+        return assignmentService.accept(assignee, created.id(), created.task().taskVersion());
     }
 
     private AssignmentTaskStatusRequest status(TaskStatus status, int version) {
@@ -339,7 +339,7 @@ class AssignmentLifecycleCommandsPgTests extends PostgresContainerTest {
     void leavingEndsPendingAndAcceptedAssignmentsAndRejoiningNeedsANewOne() {
         AssignmentResponse accepted = acceptedByService(f.member);
         AssignmentResponse pending = assignmentService.create(f.leader, new AssignmentCreateRequest(f.member,
-                new AssignmentCreateRequest.NewGroupTask(f.groupId, "Pending one", "", null, "LOW", "OTHER", 30),
+                new AssignmentCreateRequest.NewGroupTask(f.groupId, "Pending one", "", null, "LOW", "PROJECT", 30),
                 null));
         long acceptedTask = accepted.task().taskId();
 
@@ -357,7 +357,7 @@ class AssignmentLifecycleCommandsPgTests extends PostgresContainerTest {
         // Rejoin (admission reset) does not revive the ended assignment.
         jdbc.update("UPDATE group_members SET status = 'ACTIVE', left_at = NULL, joined_at = CURRENT_TIMESTAMP "
                 + "WHERE group_id = ? AND user_id = ?", f.groupId, f.member);
-        assertThat(outcome(() -> assignmentService.accept(f.member, pending.id())))
+        assertThat(outcome(() -> assignmentService.accept(f.member, pending.id(), pending.task().taskVersion())))
                 .isEqualTo(ErrorCode.DATA_CONFLICT.name());
 
         // Same assignee again: a new assignment on the same task; a different assignee works too.
