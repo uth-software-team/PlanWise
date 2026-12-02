@@ -8,6 +8,7 @@ import group16.webapp.modules.group.dto.GroupTaskResponse;
 import group16.webapp.modules.group.dto.GroupTaskUpdateRequest;
 import group16.webapp.modules.group.service.GroupTaskReadService;
 import group16.webapp.modules.group.service.GroupTaskUpdateService;
+import group16.webapp.modules.task.api.TaskStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -47,12 +48,14 @@ public class GroupTaskController {
         return ApiResponse.ok(updateService.update(SecurityUtils.requireCurrentUserId(), groupId, taskId, request));
     }
 
+    /** Optional {@code status} narrows the list to one TaskStatus (dashboard drill-down); omitted lists all. */
     @GetMapping
     public ApiResponse<PageResponse<GroupTaskResponse>> listTasks(
             @PathVariable Long groupId,
+            @RequestParam(required = false) TaskStatus status,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ApiResponse.ok(readService.listTasks(SecurityUtils.requireCurrentUserId(), groupId, page, size));
+        return ApiResponse.ok(readService.listTasks(SecurityUtils.requireCurrentUserId(), groupId, status, page, size));
     }
 
     @GetMapping("/{taskId}")

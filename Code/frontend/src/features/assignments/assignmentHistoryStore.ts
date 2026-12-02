@@ -1,0 +1,352 @@
+import { useSyncExternalStore } from 'react'
+
+import { ApiError } from '@/lib/apiClient'
+import { getToken, subscribeToken } from '@/lib/auth-token'
+
+import {
+  HISTORY_PAGE_SIZE,
+  isValidAssignmentId,
+  listGroupAssignmentHistory,
+  listMyAssignmentHistory,
+  type AssignmentHistoryItem,
+  type AssignmentHistoryPage,
+} from './api/assignmentsApi'
+
+export const HISTORY_MISSING_SNAPSHOT_LABEL = 'Không có dữ liệu'
+
+export type HistoryErrorCode = 'FORBIDDEN' | 'RESOURCE_NOT_FOUND' | 'OTHER'
+
+export type HistoryState = {
+  status: 'idle' | 'loading' | 'ready' | 'error'
+  items: AssignmentHistoryItem[]
+  page: number
+  size: number
+  totalPages: number
+  totalElements: number
+  errorCode?: HistoryErrorCode
+  error?: unknown
+}
+
+const INITIAL_STATE: HistoryState = {
+  status: 'idle',
+  items: [],
+  page: 0,
+  size: HISTORY_PAGE_SIZE,
+  totalPages: 0,
+  totalElements: 0,
+}
+
+function errorCodeOf(error: unknown): HistoryErrorCode {
+  if (error instanceof ApiError) {
+    if (error.status === 403 || error.code === 'FORBIDDEN') return 'FORBIDDEN'
+    if (error.status === 404 || error.code === 'RESOURCE_NOT_FOUND') return 'RESOURCE_NOT_FOUND'
+  }
+  return 'OTHER'
+}
+
+// ---------- Personal history store (GET /v1/assignments/history) ----------
+
+type MyContext = { token: string; epoch: number }
+
+let myOpen = false
+let myBoundToken: string | null = null
+let myEpoch = 0
+let myLatestGet = 0
+let mySnapshot: HistoryState = INITIAL_STATE
+let myUnsubscribeToken: (() => void) | null = null
+const myListeners = new Set<() => void>()
+
+function setMySnapshot(next: HistoryState): void {
+  mySnapshot = next
+  myListeners.forEach((listener) => listener())
+}
+
+function currentMyContext(): MyContext | null {
+  const token = getToken()
+  return myOpen && token ? { token, epoch: myEpoch } : null
+}
+
+function isMyCurrent(ctx: MyContext): boolean {
+  return myOpen && getToken() === ctx.token && myEpoch === ctx.epoch
+}
+
+async function loadMyPage(ctx: MyContext, page: number, size: number): Promise<void> {
+  const id = ++myLatestGet
+  setMySnapshot({
+    ...mySnapshot,
+    status: 'loading',
+    page,
+    size,
+    errorCode: undefined,
+    error: undefined,
+  })
+  try {
+    const data: AssignmentHistoryPage = await listMyAssignmentHistory(page, size)
+    if (!isMyCurrent(ctx) || id !== myLatestGet) return
+    if (!data || !Array.isArray(data.content)) throw new Error('Unreadable assignment history')
+    setMySnapshot({
+      status: 'ready',
+      items: data.content,
+      page: Number.isSafeInteger(data.page) ? (data.page as number) : page,
+      size: Number.isSafeInteger(data.size) ? (data.size as number) : size,
+      totalPages: Number.isSafeInteger(data.totalPages) ? (data.totalPages as number) : 0,
+      totalElements: Number.isSafeInteger(data.totalElements) ? (data.totalElements as number) : 0,
+    })
+  } catch (error) {
+    if (!isMyCurrent(ctx) || id !== myLatestGet) return
+    const errorCode = errorCodeOf(error)
+    setMySnapshot({
+      ...mySnapshot,
+      status: 'error',
+      items: errorCode === 'FORBIDDEN' ? [] : mySnapshot.items,
+      errorCode,
+      error,
+    })
+  }
+}
+
+function resetMyHistory(): void {
+  myEpoch += 1
+  myBoundToken = getToken()
+  setMySnapshot(INITIAL_STATE)
+  const ctx = currentMyContext()
+  if (ctx) void loadMyPage(ctx, 0, HISTORY_PAGE_SIZE)
+}
+
+export function openMyHistory(size = HISTORY_PAGE_SIZE): () => void {
+  myOpen = true
+  if (!myUnsubscribeToken) {
+    myUnsubscribeToken = subscribeToken(() => {
+      if (myOpen && getToken() !== myBoundToken) resetMyHistory()
+    })
+  }
+  myEpoch += 1
+  myBoundToken = getToken()
+  setMySnapshot({ ...INITIAL_STATE, size })
+  const ctx = currentMyContext()
+  if (ctx) void loadMyPage(ctx, 0, size)
+  return closeMyHistory
+}
+
+export function closeMyHistory(): void {
+  myOpen = false
+  myEpoch += 1
+  if (myUnsubscribeToken) {
+    myUnsubscribeToken()
+    myUnsubscribeToken = null
+  }
+  setMySnapshot(INITIAL_STATE)
+}
+
+export function goToMyHistoryPage(page: number): void {
+  const ctx = currentMyContext()
+  if (!ctx || !Number.isSafeInteger(page) || page < 0) return
+  void loadMyPage(ctx, page, mySnapshot.size)
+}
+
+export function reloadMyHistory(): void {
+  const ctx = currentMyContext()
+  if (!ctx) return
+  void loadMyPage(ctx, mySnapshot.page, mySnapshot.size)
+}
+
+export function getMyHistorySnapshot(): HistoryState {
+  return mySnapshot
+}
+
+export function useMyHistory(): HistoryState {
+  return useSyncExternalStore((listener) => {
+    myListeners.add(listener)
+    return () => myListeners.delete(listener)
+  }, getMyHistorySnapshot)
+}
+
+// ---------- Group history store (GET /v1/groups/{groupId}/assignment-history, LEADER only) ----------
+
+type GroupContext = { token: string; groupId: number; epoch: number }
+
+let groupOpenId: number | null = null
+let groupBoundToken: string | null = null
+let groupEpoch = 0
+let groupLatestGet = 0
+let groupSnapshot: HistoryState = INITIAL_STATE
+let groupUnsubscribeToken: (() => void) | null = null
+const groupListeners = new Set<() => void>()
+
+function setGroupSnapshot(next: HistoryState): void {
+  groupSnapshot = next
+  groupListeners.forEach((listener) => listener())
+}
+
+function currentGroupContext(): GroupContext | null {
+  const token = getToken()
+  return groupOpenId !== null && token ? { token, groupId: groupOpenId, epoch: groupEpoch } : null
+}
+
+function isGroupCurrent(ctx: GroupContext): boolean {
+  return groupOpenId === ctx.groupId && getToken() === ctx.token && groupEpoch === ctx.epoch
+}
+
+async function loadGroupPage(ctx: GroupContext, page: number, size: number): Promise<void> {
+  const id = ++groupLatestGet
+  setGroupSnapshot({
+    ...groupSnapshot,
+    status: 'loading',
+    page,
+    size,
+    errorCode: undefined,
+    error: undefined,
+  })
+  try {
+    const data: AssignmentHistoryPage = await listGroupAssignmentHistory(ctx.groupId, page, size)
+    if (!isGroupCurrent(ctx) || id !== groupLatestGet) return
+    if (!data || !Array.isArray(data.content))
+      throw new Error('Unreadable group assignment history')
+    setGroupSnapshot({
+      status: 'ready',
+      items: data.content,
+      page: Number.isSafeInteger(data.page) ? (data.page as number) : page,
+      size: Number.isSafeInteger(data.size) ? (data.size as number) : size,
+      totalPages: Number.isSafeInteger(data.totalPages) ? (data.totalPages as number) : 0,
+      totalElements: Number.isSafeInteger(data.totalElements) ? (data.totalElements as number) : 0,
+    })
+  } catch (error) {
+    if (!isGroupCurrent(ctx) || id !== groupLatestGet) return
+    const errorCode = errorCodeOf(error)
+    const clear = errorCode === 'FORBIDDEN' || errorCode === 'RESOURCE_NOT_FOUND'
+    setGroupSnapshot({
+      ...groupSnapshot,
+      status: 'error',
+      items: clear ? [] : groupSnapshot.items,
+      errorCode,
+      error,
+    })
+  }
+}
+
+function resetGroupHistory(): void {
+  groupEpoch += 1
+  groupBoundToken = getToken()
+  setGroupSnapshot(INITIAL_STATE)
+  const ctx = currentGroupContext()
+  if (ctx) void loadGroupPage(ctx, 0, HISTORY_PAGE_SIZE)
+}
+
+export function openGroupHistory(groupId: number, size = HISTORY_PAGE_SIZE): () => void {
+  groupOpenId = groupId
+  if (!groupUnsubscribeToken) {
+    groupUnsubscribeToken = subscribeToken(() => {
+      if (groupOpenId !== null && getToken() !== groupBoundToken) resetGroupHistory()
+    })
+  }
+  groupEpoch += 1
+  groupBoundToken = getToken()
+  setGroupSnapshot({ ...INITIAL_STATE, size })
+  const ctx = currentGroupContext()
+  if (ctx) void loadGroupPage(ctx, 0, size)
+  return closeGroupHistory
+}
+
+export function closeGroupHistory(): void {
+  groupOpenId = null
+  groupEpoch += 1
+  if (groupUnsubscribeToken) {
+    groupUnsubscribeToken()
+    groupUnsubscribeToken = null
+  }
+  setGroupSnapshot(INITIAL_STATE)
+}
+
+export function goToGroupHistoryPage(page: number): void {
+  const ctx = currentGroupContext()
+  if (!ctx || !Number.isSafeInteger(page) || page < 0) return
+  void loadGroupPage(ctx, page, groupSnapshot.size)
+}
+
+export function reloadGroupHistory(): void {
+  const ctx = currentGroupContext()
+  if (!ctx) return
+  void loadGroupPage(ctx, groupSnapshot.page, groupSnapshot.size)
+}
+
+export function getGroupHistorySnapshot(): HistoryState {
+  return groupSnapshot
+}
+
+export function useGroupHistory(): HistoryState {
+  return useSyncExternalStore((listener) => {
+    groupListeners.add(listener)
+    return () => groupListeners.delete(listener)
+  }, getGroupHistorySnapshot)
+}
+
+// ---------- Pure display helpers ----------
+
+export const HISTORY_EVENT_LABEL: Record<string, string> = {
+  CREATED: 'Giao việc',
+  ACCEPTED: 'Đã nhận việc',
+  DECLINED: 'Từ chối việc',
+  REVOKED: 'Thu hồi phân công',
+  TASK_COMPLETED: 'Hoàn thành công việc',
+  TASK_REOPENED: 'Mở lại công việc',
+  TASK_CANCELLED: 'Hủy công việc',
+  SESSION_COMPLETED: 'Hoàn thành phiên làm việc',
+  MEMBERSHIP_ENDED: 'Kết thúc tư cách thành viên',
+}
+
+export const HISTORY_REASON_LABEL: Record<string, string> = {
+  LEADER_REVOKED: 'Trưởng nhóm thu hồi',
+  MEMBERSHIP_ENDED: 'Rời hoặc bị xóa khỏi nhóm',
+  TASK_CANCELLED: 'Công việc bị hủy',
+  TASK_REOPENED: 'Công việc được mở lại',
+  LEGACY_INELIGIBLE: 'Dữ liệu cũ không đủ điều kiện',
+  DECLINED: 'Người được giao từ chối',
+}
+
+export const HISTORY_ACTOR_LABEL: Record<string, string> = {
+  LEADER: 'Trưởng nhóm',
+  ASSIGNEE: 'Người được giao',
+  SYSTEM: 'Hệ thống',
+  UNKNOWN: 'Không rõ',
+}
+
+export function historyEventLabel(eventType: string | undefined): string {
+  return HISTORY_EVENT_LABEL[eventType ?? ''] ?? eventType ?? 'Sự kiện'
+}
+
+export function historyReasonLabel(reasonCode: string | undefined): string | null {
+  if (!reasonCode) return null
+  return HISTORY_REASON_LABEL[reasonCode] ?? reasonCode
+}
+
+export function historyActorLabel(actorType: string | undefined): string {
+  return HISTORY_ACTOR_LABEL[actorType ?? ''] ?? actorType ?? 'Không rõ'
+}
+
+export function historyTaskTitleOf(
+  item: Pick<AssignmentHistoryItem, 'snapshotAvailable' | 'taskTitle'>,
+): string {
+  if (item.snapshotAvailable === false) return HISTORY_MISSING_SNAPSHOT_LABEL
+  const title = item.taskTitle?.trim()
+  return title ? title : HISTORY_MISSING_SNAPSHOT_LABEL
+}
+
+export function historyGroupNameOf(
+  item: Pick<AssignmentHistoryItem, 'snapshotAvailable' | 'groupName'>,
+): string {
+  if (item.snapshotAvailable === false) return HISTORY_MISSING_SNAPSHOT_LABEL
+  const name = item.groupName?.trim()
+  return name ? name : HISTORY_MISSING_SNAPSHOT_LABEL
+}
+
+/**
+ * Returns a live Task link ONLY when the backend explicitly sets `canOpen: true`
+ * and both `groupId` and `taskId` are valid positive IDs.
+ */
+export function historyLiveTaskLink(
+  item: Pick<AssignmentHistoryItem, 'canOpen' | 'groupId' | 'taskId'>,
+): string | null {
+  if (item.canOpen !== true) return null
+  if (!isValidAssignmentId(item.groupId) || !isValidAssignmentId(item.taskId)) return null
+  return `/groups/${item.groupId}?taskId=${item.taskId}`
+}

@@ -1,4 +1,4 @@
-import type { components } from '@/api/schema'
+import type { components, operations } from '@/api/schema'
 import { apiRequest } from '@/lib/apiClient'
 import type { PageResponse, TaskCategory } from '@/features/tasks/types'
 
@@ -11,6 +11,9 @@ type DetailSchema = Schemas['GroupTaskDetailResponse']
 type PageSchema = Schemas['PageResponseGroupTaskResponse']
 type ReassignSchema = Schemas['Reassign']
 export type GroupTaskUpdateRequest = Schemas['GroupTaskUpdateRequest']
+export type GroupTaskStatusFilter = NonNullable<
+  NonNullable<operations['listTasks_1']['parameters']['query']>['status']
+>
 
 /*
  * WP-2b & WP-5 group tasks. Response types come from the generated OpenAPI schema. The snapshot has no
@@ -167,8 +170,11 @@ export async function listGroupTasks(
   groupId: number,
   page: number,
   size: number = GROUP_TASKS_PAGE_SIZE,
+  status?: GroupTaskStatusFilter,
 ): Promise<PageResponse<GroupTask>> {
-  const raw = await apiRequest<PageSchema>(`/groups/${groupId}/tasks?page=${page}&size=${size}`)
+  const params = new URLSearchParams({ page: String(page), size: String(size) })
+  if (status) params.set('status', status)
+  const raw = await apiRequest<PageSchema>(`/groups/${groupId}/tasks?${params.toString()}`)
   return toPage(raw)
 }
 

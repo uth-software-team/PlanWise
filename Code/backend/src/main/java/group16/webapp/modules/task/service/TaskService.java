@@ -41,8 +41,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -435,6 +437,34 @@ public class TaskService implements TaskApi {
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<DeadlineState> lockDeadlineState(Long taskId) {
+        if (taskId == null) {
+            return Optional.empty();
+        }
+        Optional<TaskEntity> locked = taskRepository.findActiveForShare(taskId);
+        if (locked.isPresent() && entityManager != null) {
+            // Re-read: a copy managed before the lock must not hide a change that committed while we waited.
+            entityManager.refresh(locked.get());
+        }
+        return locked.map(t -> new DeadlineState(t.getId(), t.getOwnerUserId(), t.getGroupId(), t.getTitle(),
+                t.getDeadline(), t.getDeadlineRevision(), t.getStatus()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<TaskStatus, Long> groupStatusCounts(Long groupId) {
+        if (groupId == null) {
+            return Map.of();
+        }
+        Map<TaskStatus, Long> counts = new EnumMap<>(TaskStatus.class);
+        for (Object[] row : taskRepository.countByStatusForGroup(groupId)) {
+            counts.put((TaskStatus) row[0], ((Number) row[1]).longValue());
+        }
+        return counts;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<Long> groupTaskIds(Long groupId) {
         if (groupId == null) {
@@ -464,6 +494,16 @@ public class TaskService implements TaskApi {
     @Transactional(readOnly = true)
     public Page<GroupTaskView> groupTasks(Long groupId, Pageable pageable) {
         return taskRepository.findByGroupIdAndDeletedAtIsNull(groupId, pageable).map(TaskService::toGroupView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Pageable pageable) {
+        if (status == null) {
+            return groupTasks(groupId, pageable);
+        }
+        return taskRepository.findByGroupIdAndStatusAndDeletedAtIsNull(groupId, status, pageable)
+                .map(TaskService::toGroupView);
     }
 
     @Override

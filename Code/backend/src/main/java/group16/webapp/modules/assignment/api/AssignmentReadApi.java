@@ -1,6 +1,7 @@
 package group16.webapp.modules.assignment.api;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -24,6 +25,22 @@ public interface AssignmentReadApi {
      */
     default Optional<ReassignRequirement> reassignRequirement(Long groupId, Long taskId) {
         return Optional.empty();
+    }
+
+    /** WP-6a: eligible open assignments per assignee of a group, split by status. Empty by default. */
+    default List<AssigneeWorkload> groupWorkloads(Long groupId) {
+        return List.of();
+    }
+
+    /**
+     * WP-6a: how many of the group's currently COMPLETED tasks each user completed, from the recorded
+     * TASK_COMPLETED events only. Tasks without such evidence are not counted here.
+     */
+    default Map<Long, Long> completionsByActor(Long groupId) {
+        return Map.of();
+    }
+
+    record AssigneeWorkload(Long assigneeUserId, long pending, long accepted) {
     }
 
     record ReassignRequirement(boolean required, int remainingMinutesMin, int remainingMinutesMax) {

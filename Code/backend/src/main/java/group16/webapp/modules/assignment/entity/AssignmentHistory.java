@@ -8,8 +8,9 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 
 /**
- * One transition of one assignment (V18 {@code assignment_history}). Append-only; the History read API and UI are a
- * later package, so nothing reads these rows yet except tests.
+ * One transition of one assignment (V18 {@code assignment_history}). Append-only; read by the WP-6a history
+ * endpoints and the group dashboard. {@code taskTitle} and {@code groupName} (V20) are the names when the event was
+ * written; rows written before V20 keep NULL.
  */
 @Entity
 @Table(name = "assignment_history")
@@ -83,6 +84,13 @@ public class AssignmentHistory extends BaseEntity {
 
     @Column(name = "source", nullable = false, updatable = false, length = 8)
     private String source = "LIVE";
+
+    /** Names when the event was written (V20); NULL for rows written before V20. */
+    @Column(name = "task_title", updatable = false, length = 255)
+    private String taskTitle;
+
+    @Column(name = "group_name", updatable = false, length = 100)
+    private String groupName;
 
     protected AssignmentHistory() {}
 
@@ -163,4 +171,12 @@ public class AssignmentHistory extends BaseEntity {
     public Integer getLegacySessionsCancelled() { return legacySessionsCancelled; }
     public Integer getLegacySessionsSkipped() { return legacySessionsSkipped; }
     public String getSource() { return source; }
+    public String getTaskTitle() { return taskTitle; }
+    public String getGroupName() { return groupName; }
+
+    public AssignmentHistory snapshot(String taskTitle, String groupName) {
+        this.taskTitle = taskTitle;
+        this.groupName = groupName;
+        return this;
+    }
 }

@@ -1,18 +1,23 @@
 package group16.webapp.modules.assignment.controller;
 
 import group16.webapp.common.dto.ApiResponse;
+import group16.webapp.common.dto.PageResponse;
 import group16.webapp.common.util.SecurityUtils;
 import group16.webapp.modules.assignment.api.AssignmentStatus;
 import group16.webapp.modules.assignment.dto.AssignmentAcceptRequest;
 import group16.webapp.modules.assignment.dto.AssignmentCreateRequest;
 import group16.webapp.modules.assignment.dto.AssignmentDestinationResponse;
+import group16.webapp.modules.assignment.dto.AssignmentHistoryItemResponse;
 import group16.webapp.modules.assignment.dto.AssignmentReasonRequest;
 import group16.webapp.modules.assignment.dto.AssignmentReopenRequest;
 import group16.webapp.modules.assignment.dto.AssignmentResponse;
 import group16.webapp.modules.assignment.dto.AssignmentTaskStatusRequest;
 import group16.webapp.modules.assignment.dto.AssignmentTaskSummary;
 import group16.webapp.modules.assignment.dto.DeclineRequest;
+import group16.webapp.modules.assignment.service.AssignmentHistoryService;
 import group16.webapp.modules.assignment.service.AssignmentService;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,9 +43,23 @@ import java.util.List;
 public class AssignmentController {
 
     private final AssignmentService assignmentService;
+    private final AssignmentHistoryService historyService;
 
-    public AssignmentController(AssignmentService assignmentService) {
+    public AssignmentController(AssignmentService assignmentService, AssignmentHistoryService historyService) {
         this.assignmentService = assignmentService;
+        this.historyService = historyService;
+    }
+
+    /**
+     * WP-6a: the caller's own assignment history (every transition of the assignments where the caller is or was the
+     * assignee), including groups the caller has left. Newest first, paged. Names are snapshots; legacy rows may
+     * lack them. Never returns another user's assignment, and grants no live access to a group the caller left.
+     */
+    @GetMapping("/history")
+    public ApiResponse<PageResponse<AssignmentHistoryItemResponse>> myHistory(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
+        return ApiResponse.ok(historyService.myHistory(SecurityUtils.requireCurrentUserId(), page, size));
     }
 
     /**

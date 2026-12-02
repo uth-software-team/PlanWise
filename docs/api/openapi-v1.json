@@ -190,6 +190,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseGroupDashboardResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupDashboardResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseGroupInvitationResponse" : {
         "properties" : {
           "code" : {
@@ -356,6 +377,48 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/MemberResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageResponseAssignmentHistoryItemResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseAssignmentHistoryItemResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageResponseDashboardTaskItemResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseDashboardTaskItemResponse"
           },
           "message" : {
             "type" : "string"
@@ -675,6 +738,94 @@
           "taskId" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AssignmentHistoryItemResponse" : {
+        "properties" : {
+          "actorType" : {
+            "type" : "string"
+          },
+          "actorUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "assigneeUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "assignmentId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "budgetMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "canOpen" : {
+            "type" : "boolean"
+          },
+          "completedMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eventType" : {
+            "type" : "string"
+          },
+          "fromStatus" : {
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "occurredAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "reasonCode" : {
+            "type" : "string"
+          },
+          "reasonText" : {
+            "type" : "string"
+          },
+          "seq" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sessionMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "snapshotAvailable" : {
+            "type" : "boolean"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "taskStatusAfter" : {
+            "type" : "string"
+          },
+          "taskStatusBefore" : {
+            "type" : "string"
+          },
+          "taskTitle" : {
+            "type" : "string"
+          },
+          "toStatus" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -999,6 +1150,19 @@
         },
         "type" : "object"
       },
+      "CompletedByItem" : {
+        "properties" : {
+          "completedTasks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ConfirmRequest" : {
         "properties" : {
           "version" : {
@@ -1031,6 +1195,30 @@
           "total" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DashboardTaskItemResponse" : {
+        "properties" : {
+          "deadline" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1209,6 +1397,63 @@
           "members" : {
             "items" : {
               "$ref" : "#/components/schemas/MemberBusy"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupDashboardResponse" : {
+        "properties" : {
+          "cancelled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completedBy" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CompletedByItem"
+            },
+            "type" : "array"
+          },
+          "completedByFormerMembers" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completedUnattributed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completionDenominator" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completionRate" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "inProgress" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "todo" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalTasks" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "workloads" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WorkloadItem"
             },
             "type" : "array"
           }
@@ -1633,6 +1878,66 @@
           "type" : {
             "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED", "TASK_COMPLETED", "TASK_REOPENED", "TASK_CANCELLED", "ASSIGNMENT_MEMBERSHIP_ENDED", "TASK_UPDATED" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseAssignmentHistoryItemResponse" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AssignmentHistoryItemResponse"
+            },
+            "type" : "array"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseDashboardTaskItemResponse" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DashboardTaskItemResponse"
+            },
+            "type" : "array"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2285,6 +2590,23 @@
         },
         "required" : [ "token" ],
         "type" : "object"
+      },
+      "WorkloadItem" : {
+        "properties" : {
+          "acceptedAssignments" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "assigneeUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "pendingAssignments" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
       }
     },
     "securitySchemes" : {
@@ -2386,6 +2708,46 @@
               }
             },
             "description" : "Created"
+          }
+        },
+        "tags" : [ "assignment-controller" ]
+      }
+    },
+    "/v1/assignments/history" : {
+      "get" : {
+        "operationId" : "myHistory",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseAssignmentHistoryItemResponse"
+                }
+              }
+            },
+            "description" : "OK"
           }
         },
         "tags" : [ "assignment-controller" ]
@@ -2963,6 +3325,54 @@
         "tags" : [ "dashboard-controller" ]
       }
     },
+    "/v1/dashboard/tasks" : {
+      "get" : {
+        "operationId" : "getTasks",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "metric",
+          "required" : true,
+          "schema" : {
+            "enum" : [ "TOTAL", "COMPLETED", "IN_PROGRESS", "DUE_SOON", "OVERDUE" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseDashboardTaskItemResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dashboard-controller" ]
+      }
+    },
     "/v1/fixed-events" : {
       "get" : {
         "operationId" : "listFixedEvents",
@@ -3240,6 +3650,81 @@
         "tags" : [ "group-controller" ]
       }
     },
+    "/v1/groups/{groupId}/assignment-history" : {
+      "get" : {
+        "operationId" : "groupHistory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseAssignmentHistoryItemResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-assignment-history-controller" ]
+      }
+    },
+    "/v1/groups/{groupId}/dashboard" : {
+      "get" : {
+        "operationId" : "getDashboard",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupDashboardResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-dashboard-controller" ]
+      }
+    },
     "/v1/groups/{groupId}/invitations" : {
       "get" : {
         "description" : "ACTIVE LEADER only. The group's invitations in one state (default PENDING), newest first, with the recipient's identity.",
@@ -3380,6 +3865,14 @@
           "schema" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
+            "type" : "string"
           }
         }, {
           "in" : "query",

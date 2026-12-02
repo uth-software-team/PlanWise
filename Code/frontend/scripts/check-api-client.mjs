@@ -137,7 +137,27 @@ async function load(server) {
   const invitationDetail = await server.ssrLoadModule(
     '/src/features/groups/invitationDetailStore.ts',
   )
+  const nav = await server.ssrLoadModule('/src/app/nav.ts')
+  const dashboardApi = await server.ssrLoadModule('/src/features/dashboard/api/dashboardApi.ts')
+  const dashboardTasksStore = await server.ssrLoadModule(
+    '/src/features/dashboard/dashboardTasksStore.ts',
+  )
+  const groupDashboardStore = await server.ssrLoadModule(
+    '/src/features/groups/groupDashboardStore.ts',
+  )
+  const groupDashboardTasksStore = await server.ssrLoadModule(
+    '/src/features/groups/groupDashboardTasksStore.ts',
+  )
+  const assignmentHistoryStore = await server.ssrLoadModule(
+    '/src/features/assignments/assignmentHistoryStore.ts',
+  )
   return {
+    nav,
+    dashboardApi,
+    dashboardTasksStore,
+    groupDashboardStore,
+    groupDashboardTasksStore,
+    assignmentHistoryStore,
     api,
     auth,
     session,
@@ -7506,6 +7526,886 @@ async function unitChecks() {
         } finally {
           m.inbox.closeInbox()
           m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T32a',
+      'WP-6a personal dashboard: nav exposes Tổng quan, default /tasks, summary totals & empty',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        expectEqual(m.nav.DEFAULT_APP_PATH, '/tasks', 'default path remains /tasks')
+        expectEqual(
+          m.nav.MAIN_NAV.some((item) => item.path === '/overview' && item.label === 'Tổng quan'),
+          true,
+          'Tổng quan exposed in sidebar',
+        )
+
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: { total: 7, completed: 3, inProgress: 2, overdue: 1, dueSoon: 4 },
+          }),
+        )
+        const summary = await m.dashboardApi.getDashboardSummary()
+        expectEqual(calls[0].url, '/api/v1/dashboard/summary', 'summary URL')
+        expectEqual(
+          JSON.stringify(summary),
+          JSON.stringify({ total: 7, completed: 3, inProgress: 2, overdue: 1, dueSoon: 4 }),
+          'totals',
+        )
+
+        const empty = m.dashboardApi.normalizeDashboardSummary({})
+        expectEqual(
+          JSON.stringify(empty),
+          JSON.stringify({ total: 0, completed: 0, inProgress: 0, overdue: 0, dueSoon: 0 }),
+          'empty',
+        )
+      },
+    )
+
+    await check(
+      'T32b',
+      'WP-6a group dashboard: cancelled, null completionRate, former/unattributed, 403 & account isolation',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        let pendingResolve = null
+        let mode = 'ready'
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/groups/10/dashboard' && req.auth === 'Bearer fake-a') {
+            if (mode === 'delayed') {
+              return new Promise((resolve) => {
+                pendingResolve = resolve
+              })
+            }
+            if (mode === 'forbidden') return json(403, { success: false, code: 'FORBIDDEN' })
+            if (mode === 'empty') {
+              return json(200, {
+                success: true,
+                data: {
+                  groupId: 10,
+                  totalTasks: 2,
+                  todo: 0,
+                  inProgress: 0,
+                  completed: 0,
+                  cancelled: 2,
+                  completionDenominator: 0,
+                  completionRate: null,
+                  workloads: [],
+                  completedBy: [],
+                  completedByFormerMembers: 0,
+                  completedUnattributed: 0,
+                },
+              })
+            }
+            return json(200, {
+              success: true,
+              data: {
+                groupId: 10,
+                totalTasks: 10,
+                todo: 2,
+                inProgress: 2,
+                completed: 5,
+                cancelled: 1,
+                completionDenominator: 9,
+                completionRate: 5 / 9,
+                workloads: [{ assigneeUserId: 1, pendingAssignments: 1, acceptedAssignments: 2 }],
+                completedBy: [{ userId: 1, completedTasks: 2 }],
+                completedByFormerMembers: 2,
+                completedUnattributed: 1,
+              },
+            })
+          }
+          return json(200, { success: true, data: { groupId: 10, totalTasks: 0, cancelled: 0 } })
+        })
+
+        const close = m.groupDashboardStore.openGroupDashboard(10)
+        try {
+          await settleMany()
+          const s1 = m.groupDashboardStore.getGroupDashboardSnapshot()
+          expectEqual(s1.status, 'ready', 'ready')
+          expectEqual(s1.data.cancelled, 1, 'cancelled separate')
+          expectEqual(s1.data.completed, 5, 'backend completion total')
+          expectEqual(s1.data.completedByFormerMembers, 2, 'former members anonymous count')
+          expectEqual(s1.data.completedUnattributed, 1, 'unattributed separate')
+          expectEqual(
+            m.groupDashboardStore.formatGroupCompletionRate(s1.data.completionRate),
+            '56%',
+            'rate %',
+          )
+
+          mode = 'empty'
+          m.groupDashboardStore.reloadGroupDashboard()
+          await settleMany()
+          const sEmpty = m.groupDashboardStore.getGroupDashboardSnapshot()
+          expectEqual(sEmpty.status, 'ready', 'empty ready')
+          expectEqual(sEmpty.data.completionRate, null, 'null completionRate')
+          expectEqual(
+            m.groupDashboardStore.formatGroupCompletionRate(sEmpty.data.completionRate),
+            'Chưa có công việc để tính tỷ lệ',
+            'null rate label',
+          )
+
+          mode = 'forbidden'
+          m.groupDashboardStore.reloadGroupDashboard()
+          await settleMany()
+          const sForb = m.groupDashboardStore.getGroupDashboardSnapshot()
+          expectEqual(sForb.status, 'error', '403 error')
+          expectEqual(sForb.code, 'FORBIDDEN', '403 code')
+          expectEqual(sForb.data, undefined, '403 clears data')
+
+          // Account switch drops in-flight response for account A
+          mode = 'delayed'
+          m.groupDashboardStore.reloadGroupDashboard()
+          m.auth.setToken('fake-b')
+          if (pendingResolve) {
+            pendingResolve(
+              json(200, {
+                success: true,
+                data: { groupId: 10, totalTasks: 99, completed: 99, cancelled: 0 },
+              }),
+            )
+          }
+          await settleMany()
+          const afterSwitch = m.groupDashboardStore.getGroupDashboardSnapshot()
+          expectEqual(
+            afterSwitch.status === 'ready' ? afterSwitch.data.totalTasks : -1,
+            0,
+            'account B never sees account A delayed data',
+          )
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T32c',
+      'WP-6b my assignment history: pagination, server order, snapshots, canOpen & account switch',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        let delayedResolve = null
+        useFakeFetch((req) => {
+          if (
+            req.url === '/api/v1/assignments/history?page=0&size=20' &&
+            req.auth === 'Bearer fake-a'
+          ) {
+            return json(200, {
+              success: true,
+              data: {
+                content: [
+                  {
+                    id: 201,
+                    assignmentId: 88,
+                    seq: 2,
+                    eventType: 'REVOKED',
+                    fromStatus: 'ACCEPTED',
+                    toStatus: 'REVOKED',
+                    groupId: 5,
+                    groupName: 'Nhóm cũ',
+                    taskId: 44,
+                    taskTitle: 'Task đã rời nhóm',
+                    snapshotAvailable: true,
+                    canOpen: false,
+                    reasonCode: 'MEMBERSHIP_ENDED',
+                    budgetMinutes: 60,
+                    completedMinutes: 30,
+                  },
+                  {
+                    id: 200,
+                    assignmentId: 87,
+                    seq: 1,
+                    eventType: 'CREATED',
+                    groupId: 6,
+                    groupName: null,
+                    taskId: 45,
+                    taskTitle: null,
+                    snapshotAvailable: false,
+                    canOpen: true,
+                  },
+                ],
+                page: 0,
+                size: 20,
+                totalElements: 2,
+                totalPages: 2,
+                last: false,
+              },
+            })
+          }
+          if (
+            req.url === '/api/v1/assignments/history?page=1&size=20' &&
+            req.auth === 'Bearer fake-a'
+          ) {
+            return new Promise((resolve) => {
+              delayedResolve = resolve
+            })
+          }
+          return json(200, {
+            success: true,
+            data: { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true },
+          })
+        })
+
+        const close = m.assignmentHistoryStore.openMyHistory()
+        try {
+          await settleMany()
+          const s1 = m.assignmentHistoryStore.getMyHistorySnapshot()
+          expectEqual(s1.status, 'ready', 'ready')
+          expectEqual(
+            JSON.stringify(s1.items.map((x) => x.id)),
+            JSON.stringify([201, 200]),
+            'preserves server order',
+          )
+          expectEqual(
+            m.assignmentHistoryStore.historyLiveTaskLink(s1.items[0]),
+            null,
+            'canOpen false -> no link',
+          )
+          expectEqual(
+            m.assignmentHistoryStore.historyLiveTaskLink(s1.items[1]),
+            '/groups/6?taskId=45',
+            'canOpen true -> live link',
+          )
+          expectEqual(
+            m.assignmentHistoryStore.historyTaskTitleOf(s1.items[1]),
+            'Không có dữ liệu',
+            'missing snapshot title',
+          )
+          expectEqual(
+            m.assignmentHistoryStore.historyGroupNameOf(s1.items[1]),
+            'Không có dữ liệu',
+            'missing snapshot groupName',
+          )
+
+          m.assignmentHistoryStore.goToMyHistoryPage(1)
+          m.auth.setToken('fake-b')
+          if (delayedResolve) {
+            delayedResolve(
+              json(200, {
+                success: true,
+                data: {
+                  content: [{ id: 999, taskTitle: 'Leak from A' }],
+                  page: 1,
+                  size: 20,
+                  totalElements: 1,
+                  totalPages: 2,
+                  last: true,
+                },
+              }),
+            )
+          }
+          await settleMany()
+          const afterSwitch = m.assignmentHistoryStore.getMyHistorySnapshot()
+          expectEqual(afterSwitch.items.length, 0, 'account B drops late page 1 of account A')
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T32d',
+      'WP-6b group assignment history: Leader-only 403, retry on 5xx, pagination',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        let failOnce = true
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/groups/12/assignment-history?page=0&size=20') {
+            if (failOnce) {
+              failOnce = false
+              return json(500, { success: false, code: 'INTERNAL_ERROR' })
+            }
+            return json(200, {
+              success: true,
+              data: {
+                content: [
+                  {
+                    id: 10,
+                    assignmentId: 3,
+                    seq: 1,
+                    eventType: 'CREATED',
+                    canOpen: true,
+                    groupId: 12,
+                    taskId: 7,
+                    taskTitle: 'A',
+                    snapshotAvailable: true,
+                  },
+                ],
+                page: 0,
+                size: 20,
+                totalElements: 1,
+                totalPages: 1,
+                last: true,
+              },
+            })
+          }
+          return json(403, { success: false, code: 'FORBIDDEN' })
+        })
+
+        const close = m.assignmentHistoryStore.openGroupHistory(12)
+        try {
+          await settleMany()
+          const errState = m.assignmentHistoryStore.getGroupHistorySnapshot()
+          expectEqual(errState.status, 'error', '500 error')
+          expectEqual(errState.errorCode, 'OTHER', 'retryable errorCode')
+
+          m.assignmentHistoryStore.reloadGroupHistory()
+          await settleMany()
+          const okState = m.assignmentHistoryStore.getGroupHistorySnapshot()
+          expectEqual(okState.status, 'ready', 'retry succeeds')
+          expectEqual(okState.items.length, 1, '1 item loaded')
+        } finally {
+          close()
+        }
+
+        const closeForb = m.assignmentHistoryStore.openGroupHistory(99)
+        try {
+          await settleMany()
+          const forbState = m.assignmentHistoryStore.getGroupHistorySnapshot()
+          expectEqual(forbState.status, 'error', '403 error')
+          expectEqual(forbState.errorCode, 'FORBIDDEN', '403 FORBIDDEN')
+          expectEqual(forbState.items.length, 0, '403 clears items')
+        } finally {
+          closeForb()
+        }
+      },
+    )
+
+    await check(
+      'T32e',
+      'WP-6b deadline reminders: Vietnamese labels & TASK / TASK_ASSIGNMENT destinations',
+      async () => {
+        const m = await load(server)
+        expectEqual(
+          m.notificationsApi.NOTIFICATION_TYPE_LABEL.DEADLINE_REMINDER,
+          'Nhắc hạn chót',
+          'DEADLINE_REMINDER label',
+        )
+        expectEqual(
+          m.notificationsApi.NOTIFICATION_TYPE_LABEL.TASK_OVERDUE,
+          'Công việc quá hạn',
+          'TASK_OVERDUE label',
+        )
+        expectEqual(
+          m.notificationsApi.notificationLink('DEADLINE_REMINDER', {
+            referenceType: 'TASK',
+            referenceId: 42,
+          }),
+          '/tasks?taskId=42',
+          'DEADLINE_REMINDER TASK -> /tasks?taskId=42',
+        )
+        expectEqual(
+          m.notificationsApi.notificationLink('TASK_OVERDUE', {
+            referenceType: 'TASK_ASSIGNMENT',
+            referenceId: 77,
+          }),
+          '/groups/inbox?assignmentId=77',
+          'TASK_OVERDUE TASK_ASSIGNMENT -> /groups/inbox?assignmentId=77',
+        )
+        expectEqual(
+          m.notificationsApi.notificationLink('DEADLINE_REMINDER', {
+            referenceType: 'TASK',
+            referenceId: 0,
+          }),
+          null,
+          'invalid ref id -> null',
+        )
+        expectEqual(
+          m.notificationsApi.notificationLink('TASK_ASSIGNED', {
+            referenceType: 'TASK_ASSIGNMENT',
+            referenceId: 1,
+          }),
+          '/groups/inbox',
+          'existing TASK_ASSIGNED preserved',
+        )
+      },
+    )
+
+    await check(
+      'T32f',
+      'WP-6c dashboard tasks: all five metrics, pagination, zero results & detail destinations',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        expectEqual(
+          JSON.stringify(m.dashboardApi.DASHBOARD_METRICS),
+          JSON.stringify(['TOTAL', 'COMPLETED', 'IN_PROGRESS', 'DUE_SOON', 'OVERDUE']),
+          'five metrics supported',
+        )
+        expectEqual(
+          m.dashboardApi.dashboardTaskDestination({ taskId: 11, groupId: null }),
+          '/tasks?taskId=11',
+          'personal task destination',
+        )
+        expectEqual(
+          m.dashboardApi.dashboardTaskDestination({ taskId: 22, groupId: 8 }),
+          '/groups/8?taskId=22',
+          'group task destination',
+        )
+        expectEqual(
+          m.dashboardApi.dashboardTaskDestination({ taskId: 0, groupId: null }),
+          null,
+          'invalid taskId -> null',
+        )
+
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/dashboard/tasks?metric=TOTAL&page=0&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [
+                  { taskId: 11, groupId: null, title: 'Personal', status: 'TODO' },
+                  { taskId: 22, groupId: 8, title: 'Group', status: 'IN_PROGRESS' },
+                ],
+                page: 0,
+                size: 20,
+                totalElements: 25,
+                totalPages: 2,
+                last: false,
+              },
+            })
+          }
+          if (req.url === '/api/v1/dashboard/tasks?metric=TOTAL&page=1&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [{ taskId: 33, groupId: null, title: 'Page 2 item', status: 'TODO' }],
+                page: 1,
+                size: 20,
+                totalElements: 25,
+                totalPages: 2,
+                last: true,
+              },
+            })
+          }
+          if (req.url === '/api/v1/dashboard/tasks?metric=OVERDUE&page=0&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [],
+                page: 0,
+                size: 20,
+                totalElements: 0,
+                totalPages: 0,
+                last: true,
+              },
+            })
+          }
+          return json(200, {
+            success: true,
+            data: { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true },
+          })
+        })
+
+        const close = m.dashboardTasksStore.openDashboardTasks()
+        try {
+          m.dashboardTasksStore.selectDashboardMetric('TOTAL')
+          await settleMany()
+          const s0 = m.dashboardTasksStore.getDashboardTasksSnapshot()
+          expectEqual(s0.status, 'ready', 'TOTAL page 0 ready')
+          expectEqual(s0.totalElements, 25, 'totalElements')
+          expectEqual(
+            JSON.stringify(s0.items.map((x) => x.taskId)),
+            JSON.stringify([11, 22]),
+            'preserves server order',
+          )
+
+          m.dashboardTasksStore.goToDashboardTasksPage(1)
+          await settleMany()
+          const s1 = m.dashboardTasksStore.getDashboardTasksSnapshot()
+          expectEqual(s1.page, 1, 'page 1')
+          expectEqual(s1.items[0].taskId, 33, 'page 1 item')
+
+          // Switching metrics resets to page 0 and supports zero results.
+          for (const metric of ['COMPLETED', 'IN_PROGRESS', 'DUE_SOON', 'OVERDUE']) {
+            m.dashboardTasksStore.selectDashboardMetric(metric)
+            await settleMany()
+            const sm = m.dashboardTasksStore.getDashboardTasksSnapshot()
+            expectEqual(sm.metric, metric, `metric ${metric}`)
+            expectEqual(sm.page, 0, `${metric} resets to page 0`)
+          }
+          const sEmpty = m.dashboardTasksStore.getDashboardTasksSnapshot()
+          expectEqual(sEmpty.items.length, 0, 'zero results empty list')
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T32g',
+      'WP-6c dashboard tasks: stale responses ignored after metric, page, account switch & 403/retry',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        const resolvers = new Map()
+        let failOnce = false
+        let forbid = false
+        useFakeFetch((req) => {
+          if (forbid) return json(403, { success: false, code: 'FORBIDDEN' })
+          if (failOnce) {
+            failOnce = false
+            return json(500, { success: false, code: 'INTERNAL_ERROR' })
+          }
+          if (req.url === '/api/v1/dashboard/tasks?metric=DUE_SOON&page=0&size=20') {
+            return new Promise((resolve) => resolvers.set('dueSoon0', resolve))
+          }
+          if (req.url === '/api/v1/dashboard/tasks?metric=OVERDUE&page=0&size=20') {
+            return new Promise((resolve) => resolvers.set('overdue0', resolve))
+          }
+          if (req.url === '/api/v1/dashboard/tasks?metric=OVERDUE&page=1&size=20') {
+            return new Promise((resolve) => resolvers.set('overdue1', resolve))
+          }
+          return json(200, {
+            success: true,
+            data: { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true },
+          })
+        })
+
+        const close = m.dashboardTasksStore.openDashboardTasks()
+        try {
+          // 1. Metric switch: late DUE_SOON response is ignored after switching to OVERDUE.
+          m.dashboardTasksStore.selectDashboardMetric('DUE_SOON')
+          m.dashboardTasksStore.selectDashboardMetric('OVERDUE')
+          resolvers.get('dueSoon0')(
+            json(200, {
+              success: true,
+              data: {
+                content: [{ taskId: 999, title: 'Stale DUE_SOON' }],
+                page: 0,
+                size: 20,
+                totalElements: 1,
+                totalPages: 1,
+                last: true,
+              },
+            }),
+          )
+          await settleMany()
+          expectEqual(
+            m.dashboardTasksStore.getDashboardTasksSnapshot().items.length,
+            0,
+            'stale metric response ignored',
+          )
+
+          // 2. Page switch: late page 0 ignored after moving to page 1.
+          m.dashboardTasksStore.goToDashboardTasksPage(1)
+          resolvers.get('overdue0')(
+            json(200, {
+              success: true,
+              data: {
+                content: [{ taskId: 888, title: 'Stale page 0' }],
+                page: 0,
+                size: 20,
+                totalElements: 21,
+                totalPages: 2,
+                last: false,
+              },
+            }),
+          )
+          await settleMany()
+          expectEqual(
+            m.dashboardTasksStore.getDashboardTasksSnapshot().items.length,
+            0,
+            'stale page response ignored',
+          )
+
+          // 3. Account switch: clears panel and ignores late page 1 of account A.
+          m.auth.setToken('fake-b')
+          resolvers.get('overdue1')(
+            json(200, {
+              success: true,
+              data: {
+                content: [{ taskId: 777, title: 'Leak from A' }],
+                page: 1,
+                size: 20,
+                totalElements: 21,
+                totalPages: 2,
+                last: true,
+              },
+            }),
+          )
+          await settleMany()
+          const afterSwitch = m.dashboardTasksStore.getDashboardTasksSnapshot()
+          expectEqual(afterSwitch.metric, null, 'account switch clears metric')
+          expectEqual(afterSwitch.items.length, 0, 'account switch drops late response')
+
+          // 4. Error + retry, and 403 clearing rows.
+          failOnce = true
+          m.dashboardTasksStore.selectDashboardMetric('TOTAL')
+          await settleMany()
+          expectEqual(
+            m.dashboardTasksStore.getDashboardTasksSnapshot().status,
+            'error',
+            '500 error',
+          )
+          m.dashboardTasksStore.reloadDashboardTasks()
+          await settleMany()
+          expectEqual(m.dashboardTasksStore.getDashboardTasksSnapshot().status, 'ready', 'retry ok')
+
+          forbid = true
+          m.dashboardTasksStore.reloadDashboardTasks()
+          await settleMany()
+          expectEqual(
+            m.dashboardTasksStore.getDashboardTasksSnapshot().errorCode,
+            'FORBIDDEN',
+            '403',
+          )
+          expectEqual(
+            m.dashboardTasksStore.getDashboardTasksSnapshot().items.length,
+            0,
+            '403 clears',
+          )
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T32h',
+      'WP-6d group dashboard tasks: status mapping, Total omits status, pagination & detail retention',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        expectEqual(
+          m.groupDashboardTasksStore.groupDashboardCardStatus('TOTAL'),
+          undefined,
+          'TOTAL omits status',
+        )
+        expectEqual(
+          m.groupDashboardTasksStore.groupDashboardCardStatus('TODO'),
+          'TODO',
+          'TODO maps to TODO',
+        )
+        expectEqual(
+          m.groupDashboardTasksStore.groupDashboardCardStatus('IN_PROGRESS'),
+          'IN_PROGRESS',
+          'IN_PROGRESS maps to IN_PROGRESS',
+        )
+        expectEqual(
+          m.groupDashboardTasksStore.groupDashboardCardStatus('COMPLETED'),
+          'COMPLETED',
+          'COMPLETED maps to COMPLETED',
+        )
+        expectEqual(
+          m.groupDashboardTasksStore.groupDashboardCardStatus('CANCELLED'),
+          'CANCELLED',
+          'CANCELLED maps to CANCELLED',
+        )
+
+        const taskRow = (id, status) => ({
+          id,
+          title: `Task ${id}`,
+          priority: 'MEDIUM',
+          status,
+          estimatedDurationMinutes: 30,
+          deadline: null,
+          assignee: null,
+        })
+
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/groups/10/tasks?page=0&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [taskRow(101, 'CANCELLED'), taskRow(102, 'TODO')],
+                page: 0,
+                size: 20,
+                totalElements: 22,
+                totalPages: 2,
+                last: false,
+              },
+            })
+          }
+          if (req.url === '/api/v1/groups/10/tasks?page=1&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [taskRow(103, 'TODO')],
+                page: 1,
+                size: 20,
+                totalElements: 22,
+                totalPages: 2,
+                last: true,
+              },
+            })
+          }
+          if (req.url === '/api/v1/groups/10/tasks/103') {
+            return json(200, {
+              success: true,
+              data: {
+                ...taskRow(103, 'TODO'),
+                description: 'Detail 103',
+                taskVersion: 1,
+                category: 'WORK',
+                referenceLinks: [],
+              },
+            })
+          }
+          return json(200, {
+            success: true,
+            data: { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true },
+          })
+        })
+
+        // Existing unfiltered 3-arg listGroupTasks still omits status.
+        const unfiltered = await m.groupTasksApi.listGroupTasks(10, 0, 20)
+        expectEqual(unfiltered.totalElements, 22, 'existing unfiltered caller works')
+
+        const close = m.groupDashboardTasksStore.openGroupDashboardTasks(10)
+        try {
+          m.groupDashboardTasksStore.selectGroupDashboardCard('TOTAL')
+          await settleMany()
+          expectEqual(
+            calls.some((c) => c.url === '/api/v1/groups/10/tasks?page=0&size=20'),
+            true,
+            'TOTAL omits status param',
+          )
+          const s0 = m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot()
+          expectEqual(
+            JSON.stringify(s0.tasks.map((t) => t.id)),
+            JSON.stringify([101, 102]),
+            'preserves server order',
+          )
+          expectEqual(s0.totalElements, 22, 'uses server totalElements')
+
+          m.groupDashboardTasksStore.goToGroupDashboardTasksPage(1)
+          await settleMany()
+          expectEqual(m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot().page, 1, 'page 1')
+
+          // Open & close detail retains selected card and page.
+          m.groupDashboardTasksStore.openDashboardTaskDetail(103)
+          await settleMany()
+          expectEqual(
+            m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot().detail.status,
+            'ready',
+            'detail ready',
+          )
+          m.groupDashboardTasksStore.closeDashboardTaskDetail()
+          const afterClose = m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot()
+          expectEqual(afterClose.detail.status, 'closed', 'detail closed')
+          expectEqual(afterClose.card, 'TOTAL', 'retains selected card')
+          expectEqual(afterClose.page, 1, 'retains page')
+
+          // Switching cards sends status=<STATUS> and resets to page 0.
+          for (const card of ['TODO', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']) {
+            m.groupDashboardTasksStore.selectGroupDashboardCard(card)
+            await settleMany()
+            expectEqual(
+              calls.some((c) => c.url === `/api/v1/groups/10/tasks?page=0&size=20&status=${card}`),
+              true,
+              `card ${card} sends status=${card} at page 0`,
+            )
+            expectEqual(
+              m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot().page,
+              0,
+              `${card} resets to page 0`,
+            )
+          }
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T32i',
+      'WP-6d group dashboard tasks: stale responses ignored after filter, page, group & account switch',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        const resolvers = new Map()
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/groups/10/tasks?page=0&size=20&status=TODO') {
+            return new Promise((resolve) => resolvers.set('g10Todo0', resolve))
+          }
+          if (req.url === '/api/v1/groups/10/tasks?page=0&size=20&status=COMPLETED') {
+            return new Promise((resolve) => resolvers.set('g10Comp0', resolve))
+          }
+          if (req.url === '/api/v1/groups/10/tasks?page=1&size=20&status=COMPLETED') {
+            return new Promise((resolve) => resolvers.set('g10Comp1', resolve))
+          }
+          if (req.url === '/api/v1/groups/11/tasks?page=0&size=20&status=TODO') {
+            return new Promise((resolve) => resolvers.set('g11Todo0', resolve))
+          }
+          return json(200, {
+            success: true,
+            data: { content: [], page: 0, size: 20, totalElements: 0, totalPages: 0, last: true },
+          })
+        })
+
+        const taskPage = (id) =>
+          json(200, {
+            success: true,
+            data: {
+              content: [
+                {
+                  id,
+                  title: `Stale ${id}`,
+                  priority: 'LOW',
+                  status: 'TODO',
+                  estimatedDurationMinutes: 15,
+                  deadline: null,
+                  assignee: null,
+                },
+              ],
+              page: 0,
+              size: 20,
+              totalElements: 1,
+              totalPages: 1,
+              last: true,
+            },
+          })
+
+        let close = m.groupDashboardTasksStore.openGroupDashboardTasks(10)
+        try {
+          // 1. Filter/card switch drops late TODO response.
+          m.groupDashboardTasksStore.selectGroupDashboardCard('TODO')
+          m.groupDashboardTasksStore.selectGroupDashboardCard('COMPLETED')
+          resolvers.get('g10Todo0')(taskPage(901))
+          await settleMany()
+          expectEqual(
+            m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot().tasks.length,
+            0,
+            'stale filter response ignored',
+          )
+
+          // 2. Page switch drops late page 0 response.
+          m.groupDashboardTasksStore.goToGroupDashboardTasksPage(1)
+          resolvers.get('g10Comp0')(taskPage(902))
+          await settleMany()
+          expectEqual(
+            m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot().tasks.length,
+            0,
+            'stale page response ignored',
+          )
+
+          // 3. Group switch drops late group 10 page 1 response.
+          close()
+          close = m.groupDashboardTasksStore.openGroupDashboardTasks(11)
+          m.groupDashboardTasksStore.selectGroupDashboardCard('TODO')
+          resolvers.get('g10Comp1')(taskPage(903))
+          await settleMany()
+          expectEqual(
+            m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot().tasks.length,
+            0,
+            'stale group response ignored',
+          )
+
+          // 4. Account switch drops late group 11 response.
+          m.auth.setToken('fake-b')
+          resolvers.get('g11Todo0')(taskPage(904))
+          await settleMany()
+          const afterSwitch = m.groupDashboardTasksStore.getGroupDashboardTasksSnapshot()
+          expectEqual(afterSwitch.card, null, 'account switch clears card')
+          expectEqual(afterSwitch.tasks.length, 0, 'stale account response ignored')
+        } finally {
+          close()
         }
       },
     )

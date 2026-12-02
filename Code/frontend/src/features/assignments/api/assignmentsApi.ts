@@ -16,6 +16,9 @@ import { apiRequest } from '@/lib/apiClient'
 export type Assignment = components['schemas']['AssignmentResponse']
 export type AssignmentDestination = components['schemas']['AssignmentDestinationResponse']
 export type AssignmentTaskSummary = components['schemas']['AssignmentTaskSummary']
+export type AssignmentHistoryItem = components['schemas']['AssignmentHistoryItemResponse']
+export type AssignmentHistoryPage =
+  components['schemas']['PageResponseAssignmentHistoryItemResponse']
 export type NewGroupTask = components['schemas']['NewGroupTask']
 export type AssignmentCreateRequest = components['schemas']['AssignmentCreateRequest']
 export type AssignmentAcceptRequest = components['schemas']['AssignmentAcceptRequest']
@@ -133,12 +136,30 @@ export function declineAssignment(assignmentId: number, reason: string): Promise
   })
 }
 
-/**
- * GET /assignments?status=ACCEPTED (200): the tasks the signed-in user has accepted (FE-3). Like the inbox, the
- * backend scopes the list to the caller. Each item carries `task.taskVersion`, needed to change the task status.
- */
+/** GET /assignments?status=ACCEPTED (200) */
 export function listAcceptedAssignments(): Promise<Assignment[]> {
   return apiRequest<Assignment[]>('/assignments?status=ACCEPTED')
+}
+
+export const HISTORY_PAGE_SIZE = 20
+
+/** GET /assignments/history (200): caller's own assignment history, newest first. Former members may still read. */
+export function listMyAssignmentHistory(
+  page = 0,
+  size = HISTORY_PAGE_SIZE,
+): Promise<AssignmentHistoryPage> {
+  return apiRequest<AssignmentHistoryPage>(`/assignments/history?page=${page}&size=${size}`)
+}
+
+/** GET /groups/{groupId}/assignment-history (200): LEADER only (403 otherwise, 404 for missing group). */
+export function listGroupAssignmentHistory(
+  groupId: number,
+  page = 0,
+  size = HISTORY_PAGE_SIZE,
+): Promise<AssignmentHistoryPage> {
+  return apiRequest<AssignmentHistoryPage>(
+    `/groups/${groupId}/assignment-history?page=${page}&size=${size}`,
+  )
 }
 
 export type AssigneeTaskStatus = components['schemas']['AssignmentTaskStatusRequest']['status']

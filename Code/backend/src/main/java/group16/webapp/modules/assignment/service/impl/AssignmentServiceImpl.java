@@ -658,6 +658,35 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<ReminderRecipient> lockReminderRecipient(Long taskId) {
+        Optional<Long> groupId = taskApi.findActiveGroupTaskGroupId(taskId);
+        if (groupId.isEmpty()) {
+            return Optional.empty();
+        }
+        // Lock order: group FOR SHARE, then the assignment FOR SHARE (the task row comes after, in the caller).
+        groupAccessApi.lockGroupsShared(List.of(groupId.get()));
+        Optional<Long> assignmentId = repository.findActiveIdByTaskId(taskId);
+        if (assignmentId.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<TaskAssignment> locked = repository.findByIdForShare(assignmentId.get());
+        if (locked.isEmpty()) {
+            return Optional.empty();
+        }
+        TaskAssignment a = locked.get();
+        entityManager.refresh(a);
+        if (a.getStatus() != AssignmentStatus.ACCEPTED) {
+            return Optional.empty();
+        }
+        Optional<Instant> joinedAt = groupAccessApi.activeJoinedAt(groupId.get(), a.getAssigneeUserId());
+        if (joinedAt.isEmpty() || !admissionOk(a, joinedAt.get())) {
+            return Optional.empty();
+        }
+        return Optional.of(new ReminderRecipient(a.getId(), a.getAssigneeUserId()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public void lockForSessionCompletion(Long assignmentId, Long ownerUserId, Long taskId, Instant sessionEndAt) {
         Long groupId = groupOfAssignment(assignmentId);
         groupAccessApi.lockGroupsShared(List.of(groupId));
@@ -814,6 +843,14 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
     }
 
     private void recordHistory(AssignmentHistory history) {
+        // WP-6a: the names as they are when the event happens (a later rename or delete must not rewrite history).
+        if (history.getTaskTitle() == null) {
+            String title = taskApi.summaries(List.of(history.getTaskId())).stream().findFirst()
+                    .map(TaskSummary::title).orElse(null);
+            String groupName = history.getGroupId() == null ? null
+                    : groupAccessApi.groupName(history.getGroupId()).orElse(null);
+            history.snapshot(title, groupName);
+        }
         historyRepository.saveAndFlush(history);
     }
 

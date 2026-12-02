@@ -12,6 +12,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 @Table(name = "tasks")
@@ -61,6 +62,10 @@ public class TaskEntity extends AuditableEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    /** Counts the real changes of {@link #deadline} (V20); a deadline reminder is keyed by it. */
+    @Column(name = "deadline_revision", nullable = false)
+    private Integer deadlineRevision = 0;
+
     public Long getOwnerUserId() {
         return ownerUserId;
     }
@@ -97,8 +102,27 @@ public class TaskEntity extends AuditableEntity {
         return deadline;
     }
 
+    /**
+     * Every writer goes through here. The revision advances only when the deadline really changes (compared at the
+     * column's microsecond precision): setting the same value again, or saving other fields, keeps it; removing,
+     * re-adding and A -> B -> A each advance it.
+     */
     public void setDeadline(Instant deadline) {
-        this.deadline = deadline;
+        if (!sameDeadline(this.deadline, deadline)) {
+            this.deadline = deadline;
+            this.deadlineRevision = this.deadlineRevision + 1;
+        }
+    }
+
+    private static boolean sameDeadline(Instant a, Instant b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.truncatedTo(ChronoUnit.MICROS).equals(b.truncatedTo(ChronoUnit.MICROS));
+    }
+
+    public Integer getDeadlineRevision() {
+        return deadlineRevision;
     }
 
     public TaskPriority getPriority() {
