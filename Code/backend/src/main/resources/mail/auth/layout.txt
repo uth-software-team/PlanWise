@@ -1,0 +1,19 @@
+
+PlanWise — AI Smart Scheduling
+
+{{title}}
+
+{{greeting}}
+
+{{body}}
+
+{{action}}:
+{{link}}
+
+{{expiryBlock}}{{secondaryBlock}}{{notice}}
+
+----------------------------------------
+
+PlanWise — AI Smart Scheduling
+
+{{footer}}
