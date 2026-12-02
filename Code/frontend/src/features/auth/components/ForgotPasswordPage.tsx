@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Mail } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,7 @@ const LINK_CLASS =
  * same neutral message whatever was typed and never says whether an account exists.
  */
 export function ForgotPasswordPage() {
+  const { t } = useTranslation()
   const location = useLocation()
 
   const [email, setEmail] = useState('')
@@ -48,32 +50,30 @@ export function ForgotPasswordPage() {
 
   return (
     <section aria-labelledby="forgot-title">
-      <p className="text-xs font-semibold tracking-widest text-primary uppercase">
-        Khôi phục tài khoản
+      <p className="text-xs font-bold tracking-widest text-primary uppercase">
+        {t('auth.recoveryLabel')}
       </p>
-      <h1 id="forgot-title" className="mt-3 text-3xl font-semibold tracking-tight text-foreground">
-        Quên mật khẩu
+      <h1 id="forgot-title" className="mt-2 text-3xl font-bold tracking-tight text-foreground">
+        {t('auth.forgotTitle')}
       </h1>
-      <p className="mt-2 text-muted-foreground">
-        Nhập email tài khoản của bạn để nhận liên kết đặt lại mật khẩu.
-      </p>
+      <p className="mt-1.5 text-sm text-muted-foreground">{t('auth.forgotSubtitle')}</p>
 
       <div role="status" aria-live="polite">
         {sent && (
-          <p className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground">
-            Nếu email này đã được đăng ký, chúng tôi đã gửi liên kết đặt lại mật khẩu tới hộp thư
-            của bạn (hãy xem cả thư mục Spam). Liên kết chỉ dùng được một lần và hết hạn sau 5 phút.
+          <p className="mt-5 rounded-xl border border-primary/30 bg-accent px-3.5 py-2.5 text-sm text-accent-foreground">
+            {t('auth.forgotSuccess')}
           </p>
         )}
       </div>
 
-      <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
+      <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-4">
         <FormField
           id="forgot-email"
-          label="Email"
+          label={t('auth.emailLabel')}
           type="email"
           autoComplete="email"
-          placeholder="ten@email.com"
+          placeholder={t('auth.emailPlaceholder')}
+          startIcon={<Mail className="size-4" />}
           maxLength={255}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -81,16 +81,24 @@ export function ForgotPasswordPage() {
           required
         />
         <FormAlert message={formError} />
-        <Button type="submit" className="h-11 w-full" disabled={submitting}>
-          {submitting ? 'Đang gửi…' : sent ? 'Gửi lại liên kết' : 'Gửi liên kết đặt lại'}
-          {!submitting && <ArrowRight aria-hidden="true" />}
+        <Button
+          type="submit"
+          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          disabled={submitting}
+        >
+          {submitting
+            ? t('auth.sending')
+            : sent
+              ? t('auth.resendResetLink')
+              : t('auth.sendResetLink')}
+          {!submitting && <ArrowRight aria-hidden="true" className="size-4" />}
         </Button>
       </form>
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
-        Đã nhớ mật khẩu?{' '}
+        {t('auth.rememberedPassword')}{' '}
         <Link to={{ pathname: '/login', search: location.search }} className={LINK_CLASS}>
-          Đăng nhập
+          {t('auth.loginButton')}
         </Link>
       </p>
     </section>

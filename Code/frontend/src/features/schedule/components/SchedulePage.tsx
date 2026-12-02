@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
   ChevronLeft,
@@ -41,6 +42,7 @@ import { GenerateScheduleModal } from './GenerateScheduleModal'
 import { ProposalReviewBar } from './ProposalReviewBar'
 
 export function SchedulePage() {
+  const { t } = useTranslation()
   const [viewMode, setViewMode] = useState<ViewMode>('week')
   // The civil day (account zone) the view is anchored on; null = today.
   const [anchorDay, setAnchorDay] = useState<CivilDate | null>(null)
@@ -213,31 +215,33 @@ export function SchedulePage() {
     >
       {/* Page header — matches PageHeader contract (UI-02). Actions are right-aligned at wide screens. */}
       <PageHeader
-        eyebrow="Lập kế hoạch của bạn"
-        title="Lịch biểu"
-        description="Mỗi khoảng thời gian đều có thể trở nên ý nghĩa."
+        eyebrow={t('schedule.eyebrow')}
+        title={t('schedule.title')}
+        description={t('schedule.description')}
         actions={
           <>
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="rounded-full">
               <Link to="/settings#availability">Thời gian rảnh &amp; Lịch cố định</Link>
             </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="rounded-full"
               onClick={() => void controller.refresh()}
               disabled={zone === null || calendarStatus === 'loading'}
-              aria-label="Làm mới lịch"
+              aria-label={t('common.reload')}
             >
               <RefreshCw
                 aria-hidden="true"
                 className={calendarStatus === 'loading' ? 'animate-spin' : ''}
               />
-              Làm mới
+              {t('common.reload')}
             </Button>
             <Button
               type="button"
               size="sm"
+              className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
               disabled={zone === null}
               onClick={() => {
                 controller.dismiss('generateError')
@@ -246,7 +250,7 @@ export function SchedulePage() {
               }}
             >
               <Sparkles aria-hidden="true" />
-              Lập lịch thông minh
+              {t('schedule.generateCta')}
             </Button>
           </>
         }
@@ -393,13 +397,14 @@ export function SchedulePage() {
       )}
 
       {/* FE-CAL Toolbar: Date Navigation, View Switcher & Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
             size="icon"
-            aria-label="Kỳ trước"
+            className="rounded-full"
+            aria-label={t('schedule.prevRange')}
             disabled={zone === null}
             onClick={() => handleNavigate(-1)}
           >
@@ -409,16 +414,18 @@ export function SchedulePage() {
             type="button"
             variant="outline"
             size="sm"
+            className="rounded-full"
             disabled={zone === null}
             onClick={() => handleNavigate(0)}
           >
-            Hôm nay
+            {t('schedule.today')}
           </Button>
           <Button
             type="button"
             variant="outline"
             size="icon"
-            aria-label="Kỳ sau"
+            className="rounded-full"
+            aria-label={t('schedule.nextRange')}
             disabled={zone === null}
             onClick={() => handleNavigate(1)}
           >
@@ -457,7 +464,7 @@ export function SchedulePage() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              Tuần
+              {t('schedule.viewWeek')}
             </button>
             <button
               type="button"
@@ -469,7 +476,7 @@ export function SchedulePage() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              Ngày
+              {t('schedule.viewDay')}
             </button>
           </div>
         </div>

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { LogOut } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { useLocation } from 'react-router-dom'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { updateMe, type UserResponse } from '@/features/auth/api/authApi'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
 import { fieldErrorsOf, formErrorOf } from '@/features/auth/errors'
@@ -29,6 +32,7 @@ function timezoneOptions(current: string): string[] {
 
 /** /settings. Profile (name, time zone, planning window), availability rules & fixed events, and logout. */
 export function SettingsPage() {
+  const { t } = useTranslation()
   const current = useCurrentUser()
   const location = useLocation()
 
@@ -43,21 +47,23 @@ export function SettingsPage() {
 
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-3xl">
-      <h1 id="page-title" className="text-3xl font-semibold tracking-tight text-foreground">
-        Cài đặt
-      </h1>
-      <p className="mt-2 text-muted-foreground">
-        Điều chỉnh PlanWise phù hợp với nhịp sống của bạn.
-      </p>
+      <PageHeader
+        eyebrow={t('settings.eyebrow')}
+        title={t('settings.title')}
+        description={t('settings.description')}
+      />
 
       <div className="mt-8">
         {current.status === 'loading' && (
-          <p
+          <div
             role="status"
-            className="rounded-xl border border-border bg-card p-6 text-muted-foreground"
+            aria-live="polite"
+            className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xs"
           >
-            Đang tải hồ sơ…
-          </p>
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
         )}
         {current.status === 'error' && (
           <div role="alert" className="rounded-xl border border-destructive/40 bg-card p-6">
@@ -78,17 +84,18 @@ export function SettingsPage() {
 
       <Button
         variant="ghost"
-        className="mt-8 h-11 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        className="mt-8 h-11 rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive"
         onClick={signOut}
       >
         <LogOut aria-hidden="true" />
-        Đăng xuất
+        {t('userMenu.signOut')}
       </Button>
     </section>
   )
 }
 
 function ProfileForm({ user }: { user: UserResponse }) {
+  const { t } = useTranslation()
   const [fullName, setFullName] = useState(user.fullName ?? '')
   const [timezone, setTimezone] = useState(user.timezone ?? '')
   const [planningStart, setPlanningStart] = useState(toTimeInput(user.planningStart))
@@ -244,11 +251,15 @@ function ProfileForm({ user }: { user: UserResponse }) {
 
       <FormAlert message={formError} />
       <div className="flex flex-wrap items-center gap-4">
-        <Button type="submit" className="h-11" disabled={submitting}>
-          {submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+        <Button
+          type="submit"
+          className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-6 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+          disabled={submitting}
+        >
+          {submitting ? t('settings.saving') : t('settings.saveChanges')}
         </Button>
         <p role="status" className="text-sm text-muted-foreground">
-          {saved ? 'Đã lưu thay đổi.' : ''}
+          {saved ? t('settings.saved') : ''}
         </p>
       </div>
     </form>

@@ -15,7 +15,7 @@ React, TypeScript (strict), Vite, Tailwind CSS, shadcn/ui, ESLint, Prettier. Res
 Don't add other UI/state libraries without approval.
 
 ## Direct dependencies (keep in sync with package.json)
-- Runtime: `react`, `react-dom`, `react-router-dom`, `class-variance-authority`, `lucide-react`, `cn` (pinned 0.5.2), `radix-ui` (pinned 1.8.1), `@fontsource-variable/inter` (self-hosted Inter, OFL-1.1; approved by TV1 for UI-01, imported once in `main.tsx`).
+- Runtime: `react`, `react-dom`, `react-router-dom`, `class-variance-authority`, `lucide-react`, `cn` (pinned 0.5.2), `radix-ui` (pinned 1.8.1), `@fontsource-variable/noto-sans` (self-hosted Noto Sans, OFL-1.1, imported once in `main.tsx`), `i18next`, `react-i18next`, `i18next-browser-languagedetector` (vi/en, `src/i18n`), `sonner` (toasts, `<Toaster>` in `main.tsx`); the last five approved by TV1 for the FE redesign (`FRONTEND_REDESIGN_PLAN.md`).
 - Dev: `vite`, `@vitejs/plugin-react`, `typescript`, `@types/react`, `@types/react-dom`, `@types/node`, `tailwindcss`, `@tailwindcss/vite`, `tw-animate-css`, `eslint`, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, `globals`, `prettier`, `eslint-config-prettier`, `openapi-typescript` (pinned 7.13.0).
 - `openapi-typescript` 7.13.0 declares peer `typescript ^5.x`; `overrides` in `package.json` makes it use the project's TypeScript 6 (approved by TV1 for FE-02). Re-check `npm run gen:api` + `npm run build` when bumping either.
 
@@ -58,7 +58,7 @@ Don't add other UI/state libraries without approval.
 ## Groups (FE-GR-01a/01b)
 - `features/groups`: `/groups` (my groups, "Tạo nhóm") and `/groups/:groupId` (info, members in backend order, "add member by email" for the LEADER only, shown once `useCurrentUser()` is ready).
 - `groupDetailStore.ts` (rules B2): each request carries `{token, groupId, epoch}`; the epoch changes on open, token change and close, so late results of another page, group or account are dropped. GETs also carry a counter (newest wins). Writes: `busy` while a write and its reload are in flight; 403/404/409 reload the group before the error is shown; a result for an old context returns `stale` and changes nothing.
-- Dialogs use `features/groups/components/GroupDialog.tsx` (Radix Dialog: focus trap, Esc, focus return). `components/ui/dialog.tsx` has none of these; don't use it for new dialogs.
+- Dialogs: `components/ui/dialog.tsx` is the shared Radix Dialog (focus trap, Esc, focus return, `focusFallback`). `features/groups/components/GroupDialog.tsx` is a backwards-compatible alias of it; new dialogs may use either.
 - GET 403/404: no group data stays on screen, only a link back to `/groups`.
 - Every write goes through `runWrite` in the store (one rule set). Transfer applies the returned `GroupResponse` (no extra GET). Leave calls `onLeft` (navigate to `/groups`) right after the 204, with nothing awaited in between; a leave that ends after the page, group or account changed never navigates.
 - D16 UI: the LEADER sees "Chuyển quyền" / "Xóa" on other members; everyone sees "Rời nhóm". The leave dialog has three variants from the loaded group (MEMBER; LEADER naming `successorUserId`, sent as `expectedSuccessorUserId`; LEADER without successor, no confirm). On STALE_VERSION/DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant. Never compute the successor in the FE.
@@ -114,7 +114,7 @@ Don't add other UI/state libraries without approval.
 - `createRequestGuard()`: newest request wins and the token must be unchanged; a token change also clears the page.
 
 ## Brand & theme (UI-01)
-- One logo: `src/components/brand/Logo.tsx` (`Logo`, `LogoMark`), approved by TV1 2026-11-29. Wordmark "PlanWise"; tagline "AI Smart Scheduling" only on login/register and in `<title>`. `public/favicon.svg` draws the same mark (TL1 checks it). Never draw a page-specific logo; `app/layouts/BrandMark.tsx` only wraps `Logo`.
+- One logo: `src/components/brand/Logo.tsx` (`Logo`, `LogoMark`), approved by TV1 2026-11-29, redrawn in the FE redesign (`FRONTEND_REDESIGN_PLAN.md`, Key Decision 2). Wordmark "Planwise"; tagline "AI Smart Scheduling" only on login/register and in `<title>`. `public/favicon.svg` draws the same mark (TL1 checks it). Never draw a page-specific logo; `app/layouts/BrandMark.tsx` only wraps `Logo`.
 - Theme: `src/lib/theme.ts` (`light | dark | system`, key `planwise.theme`, storage errors → `system`, follows the OS and other tabs). `initTheme()` runs in `main.tsx`; `index.html` `script#theme-init` applies the class before first paint and must match `theme.ts` (TH8). The switch is "Giao diện" in `UserMenu`.
 - Status colours: use `success`, `warning`, `destructive` (+ `-foreground`, `-soft`, `-soft-foreground`, `-border`) tokens, never raw `amber/emerald/rose/slate-*`. Brand tokens: `brand-blue/indigo/violet/ink`, `brand-surface-*` (auth panel, same in both themes).
 - Dark mode is not complete app-wide: `SchedulePage.tsx` and the open #60/#62/fe-assignments UIs still use raw colours (follow-ups UI-01-F1..F4 in `docs/PROJECT_STATE.md`).
@@ -125,6 +125,8 @@ Don't add other UI/state libraries without approval.
 - Contrast: text ≥ 4.5:1, focus ring and UI boundaries ≥ 3:1. Focus rings are solid `ring-ring` (not `/50`).
 - Keyboard: skip link to `#main-content`, visible `focus-visible` rings, touch targets ≥ 44px on nav and header buttons.
 - Local edits to shadcn files (re-apply if a component is re-added with the CLI): `button.tsx` focus ring `ring-ring` instead of `ring-ring/50`, `cursor-pointer`, `active:translate-y-px`, 150 ms colour transitions, `shadow-xs` on default/destructive, and the destructive variant uses the solid app ring (UI-01); `input.tsx` focus ring `ring-ring` and border `border-muted-foreground/70` instead of `border-input` (boundary ≥ 3:1 on white), `hover:border-foreground/60`; `dropdown-menu.tsx` `DropdownMenuItem` and `DropdownMenuRadioItem` add `focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring` (inset keyboard focus ring).
+- i18n: `src/i18n` (`vi` default/fallback, `en`; key `planwise.lang`; `LanguageSwitcher` in header and auth layout). Keep `locales/vi.ts` and `locales/en.ts` key sets identical. English is partial (list in `FRONTEND_REDESIGN_PLAN.md`); new UI text goes through `t()`.
+- Route pages are code-split in `src/app/lazyPages.tsx` (`React.lazy` + `RouteFallback`); `router.tsx` defines no components (react-refresh rule).
 - `ui-ux-pro-max` skill: guidance only; see `.claude/skills/ui-ux-pro-max/UPSTREAM.md` for usage rules.
 
 ## Structure & Conventions

@@ -2,10 +2,9 @@ import { useId } from 'react'
 
 import { cn } from '@/lib/utils'
 
-// The one approved PlanWise logo (UI-01, approved by TV1 2026-11-29). Same geometry as public/favicon.svg.
-// The mark keeps its own colours in every theme; only the wordmark text adapts (brand-ink / brand gradient tokens).
+// Official Planwise logo: rounded calendar + orbital AI swoop + sparkle + "Planwise" wordmark.
+// Geometry matches public/favicon.svg (verified by check:theme TL1).
 
-/** Brand gradient stops of the mark. Fixed on purpose: the symbol must look the same in light and dark mode. */
 const MARK_GRADIENT = ['#3b82f6', '#4f46e5', '#7c3aed'] as const
 const MARK_CHECK = '#4f46e5'
 const MARK_SPARKLE = '#7c3aed'
@@ -16,7 +15,7 @@ type LogoMarkProps = {
   className?: string
 }
 
-/** Brand symbol only: calendar, check and AI sparkle. Decorative; the visible name or a label names it. */
+/** Brand symbol only: calendar, check, orbital AI swoop and sparkle. */
 export function LogoMark({ size = 36, className }: LogoMarkProps) {
   // Unique per instance: several logos on one page must not share a gradient id.
   const gradientId = `pw-mark-${useId().replace(/:/g, '')}`
@@ -42,6 +41,8 @@ export function LogoMark({ size = 36, className }: LogoMarkProps) {
       <rect x="6.25" y="2.5" width="3" height="6.5" rx="1.5" fill={fill} />
       <rect x="15.75" y="2.5" width="3" height="6.5" rx="1.5" fill={fill} />
       <rect x="4.5" y="12" width="16" height="14" rx="3" fill="#fff" />
+      <path d="M7 15h3v3H7zm4.5 0h3v3h-3zM7 19.5h3v3H7z" fill="#cbd5e1" />
+      <path d="M11.5 19.5h5v4h-5z" fill={MARK_CHECK} opacity="0.16" />
       <path
         d="M8.4 19.2l2.8 2.8 5.6-5.6"
         fill="none"
@@ -49,6 +50,13 @@ export function LogoMark({ size = 36, className }: LogoMarkProps) {
         strokeWidth="2.4"
         strokeLinecap="round"
         strokeLinejoin="round"
+      />
+      <path
+        d="M1.5 23.5c3.5 5 12.5 7 20 3.5 3.8-1.8 6.5-5 7.5-8.5"
+        fill="none"
+        stroke={fill}
+        strokeWidth="2.2"
+        strokeLinecap="round"
       />
       <path
         d="M27 1.2l1.15 3.15L31.3 5.5l-3.15 1.15L27 9.8l-1.15-3.15L22.7 5.5l3.15-1.15z"
@@ -59,21 +67,21 @@ export function LogoMark({ size = 36, className }: LogoMarkProps) {
 }
 
 type LogoProps = {
-  /** White wordmark with the mark on a translucent tile, for the gradient auth panel. */
+  /** White wordmark with the mark on a translucent tile, for dark surfaces. */
   inverted?: boolean
-  /** Shows "AI Smart Scheduling" under the name (login/register only, TV1 decision). */
+  /** Shows "AI Smart Scheduling" under the name (auth pages only). */
   tagline?: boolean
   /** md = sidebar/header; lg = auth pages. */
   size?: 'md' | 'lg'
   className?: string
 }
 
-const BRAND_NAME = 'PlanWise'
+const BRAND_NAME = 'Planwise'
 const BRAND_TAGLINE = 'AI Smart Scheduling'
 
-/** Full lockup: mark + "PlanWise" wordmark (+ optional tagline). */
+/** Full lockup: mark + "Planwise" wordmark (+ optional tagline). */
 export function Logo({ inverted = false, tagline = false, size = 'md', className }: LogoProps) {
-  const markSize = size === 'lg' ? 40 : 34
+  const markSize = size === 'lg' ? 44 : 34
   const mark = <LogoMark size={markSize} />
 
   return (
@@ -86,13 +94,12 @@ export function Logo({ inverted = false, tagline = false, size = 'md', className
         mark
       )}
       <span className="flex flex-col">
-        {/* Two colours visually, one word for screen readers. */}
         <span className="sr-only">{BRAND_NAME}</span>
         <span
           aria-hidden="true"
           className={cn(
             'leading-none font-bold tracking-tight',
-            size === 'lg' ? 'text-2xl' : 'text-xl',
+            size === 'lg' ? 'text-[1.65rem]' : 'text-xl',
           )}
         >
           <span className={inverted ? 'text-white' : 'text-brand-ink'}>Plan</span>
@@ -100,10 +107,10 @@ export function Logo({ inverted = false, tagline = false, size = 'md', className
             className={
               inverted
                 ? 'text-white'
-                : 'bg-gradient-to-r from-brand-indigo to-brand-violet bg-clip-text text-transparent'
+                : 'bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet bg-clip-text text-transparent'
             }
           >
-            Wise
+            wise
           </span>
         </span>
         {tagline && (

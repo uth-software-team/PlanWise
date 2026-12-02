@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { CheckCircle2, PencilLine, RefreshCw, Sparkles, WandSparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
 import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
@@ -52,6 +54,7 @@ function requestErrorMessage(error: unknown, action: string): string {
  * only; on AI failure the text is kept and the task can be entered by hand.
  */
 export function AiAssistantPage() {
+  const { t } = useTranslation()
   const token = useSyncExternalStore(subscribeToken, getToken)
   const current = useCurrentUser()
   const [parseGuard] = useState(createRequestGuard)
@@ -195,9 +198,9 @@ export function AiAssistantPage() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
       <PageHeader
-        eyebrow="PlanWise AI"
-        title="Trợ lý AI"
-        description="Mô tả công việc bằng lời, AI gợi ý bản nháp để bạn xem lại trước khi lưu."
+        eyebrow={t('ai.eyebrow')}
+        title={t('ai.title')}
+        description={t('ai.description')}
       />
 
       {current.status === 'error' && (
@@ -229,18 +232,20 @@ export function AiAssistantPage() {
           noValidate
           onSubmit={analyze}
           aria-labelledby="ai-input-heading"
-          className="space-y-4 rounded-xl border border-border bg-card p-6"
+          className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xs"
         >
           <h2
             id="ai-input-heading"
             className="flex items-center gap-2 text-lg font-semibold text-foreground"
           >
-            <Sparkles aria-hidden="true" className="size-5 text-primary" />
-            Mô tả công việc
+            <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <Sparkles aria-hidden="true" className="size-4" />
+            </span>
+            {t('ai.inputHeading')}
           </h2>
 
           <div className="space-y-2">
-            <Label htmlFor="ai-text">Câu mô tả</Label>
+            <Label htmlFor="ai-text">{t('ai.inputLabel')}</Label>
             <textarea
               id="ai-text"
               ref={textRef}
@@ -280,18 +285,31 @@ export function AiAssistantPage() {
                 {parse.message}
               </p>
             )}
-            {parsing && <p className="text-sm text-muted-foreground">AI đang phân tích…</p>}
+            {parsing && (
+              <div
+                role="status"
+                className="space-y-2 rounded-xl border border-border/70 bg-muted/40 p-3"
+              >
+                <p className="text-xs font-medium text-muted-foreground">{t('ai.analyzing')}</p>
+                <Skeleton className="h-3 w-3/4" />
+                <Skeleton className="h-3 w-1/2" />
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" className="h-11" disabled={parsing || saving || !accountReady}>
+            <Button
+              type="submit"
+              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-6 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              disabled={parsing || saving || !accountReady}
+            >
               <WandSparkles aria-hidden="true" />
-              {parsing ? 'Đang phân tích…' : 'Phân tích'}
+              {parsing ? t('ai.analyzing') : t('ai.analyze')}
             </Button>
             <Button
               type="button"
               variant="outline"
-              className="h-11"
+              className="h-11 rounded-full"
               disabled={saving || !accountReady}
               onClick={() => {
                 // A parse still in flight must not replace the manual form when it resolves.
@@ -304,7 +322,7 @@ export function AiAssistantPage() {
               }}
             >
               <PencilLine aria-hidden="true" />
-              Nhập thủ công
+              {t('ai.manualEntry')}
             </Button>
           </div>
           {current.status === 'loading' && (

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, MailCheck } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -14,11 +15,12 @@ const LINK_CLASS =
 
 /**
  * /verify-email#token=… (TV1 2026-11-30). Opening the page sends nothing: the token is posted only when the user
- * clicks "Xác nhận email", so mail scanners that open links never confirm an address. 204 → /login with state
+ * clicks the confirm button, so mail scanners that open links never confirm an address. 204 → /login with state
  * `{ emailVerified: true }`. An unknown, expired or used token, or a missing one, shows the invalid-link view that
  * leads to /register/check-email. The token stays in the fragment so a reload works; it is never stored or logged.
  */
 export function VerifyEmailPage() {
+  const { t } = useTranslation()
   const location = useLocation()
   const navigate = useNavigate()
   const token = tokenFromHash(location.hash)
@@ -45,30 +47,27 @@ export function VerifyEmailPage() {
   if (!token || linkInvalid) {
     return (
       <section aria-labelledby="verify-title">
-        <p className="text-xs font-semibold tracking-widest text-primary uppercase">
-          Xác nhận email
+        <p className="text-xs font-bold tracking-widest text-primary uppercase">
+          {t('auth.verifyEmailLabel')}
         </p>
-        <h1
-          id="verify-title"
-          className="mt-3 text-3xl font-semibold tracking-tight text-foreground"
-        >
-          Liên kết không hợp lệ
+        <h1 id="verify-title" className="mt-2 text-3xl font-bold tracking-tight text-foreground">
+          {t('auth.invalidLinkTitle')}
         </h1>
-        <p role="alert" className="mt-2 text-muted-foreground">
-          {token
-            ? 'Liên kết xác nhận email không hợp lệ, đã hết hạn hoặc đã được sử dụng.'
-            : 'Liên kết xác nhận email bị thiếu mã xác nhận.'}{' '}
-          Nếu bạn chưa đăng nhập được, hãy yêu cầu một liên kết mới.
+        <p role="alert" className="mt-2 text-sm text-muted-foreground">
+          {token ? t('auth.invalidVerifyLink') : t('auth.missingVerifyToken')}
         </p>
-        <Button asChild className="mt-8 h-11 w-full">
+        <Button
+          asChild
+          className="mt-6 h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+        >
           <Link to="/register/check-email">
-            Gửi lại email xác nhận
-            <ArrowRight aria-hidden="true" />
+            {t('auth.resendVerifyButton')}
+            <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
         </Button>
         <p className="mt-6 text-center text-sm text-muted-foreground">
           <Link to="/login" className={LINK_CLASS}>
-            Quay lại đăng nhập
+            {t('auth.backToLogin')}
           </Link>
         </p>
       </section>
@@ -77,29 +76,34 @@ export function VerifyEmailPage() {
 
   return (
     <section aria-labelledby="verify-title">
-      <p className="text-xs font-semibold tracking-widest text-primary uppercase">Xác nhận email</p>
+      <p className="text-xs font-bold tracking-widest text-primary uppercase">
+        {t('auth.verifyEmailLabel')}
+      </p>
       <h1
         id="verify-title"
-        className="mt-3 flex items-center gap-3 text-3xl font-semibold tracking-tight text-foreground"
+        className="mt-2 flex items-center gap-2.5 text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
       >
-        <MailCheck aria-hidden="true" className="size-8 shrink-0 text-primary" />
-        Kích hoạt tài khoản
+        <MailCheck aria-hidden="true" className="size-7 shrink-0 text-primary" />
+        {t('auth.activateTitle')}
       </h1>
-      <p className="mt-2 text-muted-foreground">
-        Bấm nút dưới đây để xác nhận địa chỉ email và kích hoạt tài khoản PlanWise của bạn.
-      </p>
+      <p className="mt-2 text-sm text-muted-foreground">{t('auth.activateSubtitle')}</p>
 
-      <div className="mt-8 space-y-5">
+      <div className="mt-6 space-y-4">
         <FormAlert message={formError} />
-        <Button type="button" className="h-11 w-full" disabled={submitting} onClick={handleConfirm}>
-          {submitting ? 'Đang xác nhận…' : 'Xác nhận email'}
-          {!submitting && <ArrowRight aria-hidden="true" />}
+        <Button
+          type="button"
+          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          disabled={submitting}
+          onClick={handleConfirm}
+        >
+          {submitting ? t('auth.confirmingEmail') : t('auth.confirmEmailButton')}
+          {!submitting && <ArrowRight aria-hidden="true" className="size-4" />}
         </Button>
       </div>
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
         <Link to="/login" className={LINK_CLASS}>
-          Quay lại đăng nhập
+          {t('auth.backToLogin')}
         </Link>
       </p>
     </section>
