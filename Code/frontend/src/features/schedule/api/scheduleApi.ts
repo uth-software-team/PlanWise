@@ -249,7 +249,11 @@ export type CalendarState =
       fixedEvents: CalendarFixedEvent[]
       conflicts: CalendarConflict[]
     }
-  | { status: 'error'; message: string }
+  /**
+   * The Calendar request failed. `staleConflicts` keeps the ACTIVE conflicts of the last successful load of the same
+   * range and zone (QA BUG-08): a failed refresh never presents a conflict as resolved; the page marks them outdated.
+   */
+  | { status: 'error'; message: string; staleConflicts: CalendarConflict[] }
   /** The server expanded the calendar in another zone than the range was computed for: nothing is shown. */
   | { status: 'zone-mismatch'; requested: string; server: string }
   /** The response carried no valid zone, so it cannot be checked: nothing is shown. */
@@ -272,7 +276,10 @@ export interface ScheduleState {
   /** A saved proposal ID is being re-read; "No sessions" must wait for it. */
   proposalRestoring: boolean
   staleRecovery: StaleRecovery | null
+  /** Conflicts of the last rejected Confirm (409 CONSTRAINT_VIOLATION); cleared by the next successful Calendar load. */
   conflicts: ConflictErrorDto[]
+  /** Conflicts of the last rejected session edit, shown in the edit form of that session (QA BUG-03). */
+  sessionConflicts: ConflictErrorDto[]
   pageError: string | null
   generateError: string | null
   sessionError: string | null
@@ -287,6 +294,7 @@ export const INITIAL_SCHEDULE_STATE: ScheduleState = {
   proposalRestoring: false,
   staleRecovery: null,
   conflicts: [],
+  sessionConflicts: [],
   pageError: null,
   generateError: null,
   sessionError: null,
@@ -296,6 +304,37 @@ export const INITIAL_SCHEDULE_STATE: ScheduleState = {
 
 function describeError(err: unknown, fallback: string): string {
   return err instanceof ApiError ? `${err.code}: ${err.message}` : fallback
+}
+
+/**
+ * QA BUG-02: after these answers to Edit, Delete or Discard the proposal on screen may be outdated (another version,
+ * no longer PROPOSED, or gone), so it is read again by its ID. Nothing is ever sent again automatically.
+ */
+function proposalMayBeOutdated(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    (err.status === 404 ||
+      (err.status === 409 && (err.code === 'STALE_VERSION' || err.code === 'DATA_CONFLICT')))
+  )
+}
+
+const PROPOSAL_GONE = 'Đề xuất này không còn khả dụng. Hãy tạo lịch mới nếu cần.'
+
+function describeEditError(err: unknown): string {
+  if (err instanceof ApiError && err.code === 'CONSTRAINT_VIOLATION' && err.conflicts.length > 0) {
+    return 'Không lưu được: thời gian mới vi phạm ràng buộc lịch.'
+  }
+  return describeSessionWriteError(err, 'Không cập nhật được phiên.')
+}
+
+function describeSessionWriteError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.status === 404) {
+    return 'Phiên này không còn trong đề xuất. Đề xuất đã được tải lại.'
+  }
+  if (proposalMayBeOutdated(err)) {
+    return 'Đề xuất vừa thay đổi ở nơi khác. Đã tải lại; hãy kiểm tra rồi thử lại.'
+  }
+  return describeError(err, fallback)
 }
 
 function describeCompleteSessionError(err: unknown): string {
@@ -336,6 +375,10 @@ export function createScheduleController(
   let recoveryTicket = 0
   // The range and the zone it was computed for. Null means "no valid range": Calendar is never requested then.
   let range: { startIso: string; endIso: string; zone: string } | null = null
+  // ACTIVE conflicts of the last successful Calendar load and the range/zone they belong to (QA BUG-08).
+  let lastActive: { key: string; conflicts: CalendarConflict[] } | null = null
+  const rangeKey = (r: { startIso: string; endIso: string; zone: string }): string =>
+    `${r.startIso}|${r.endIso}|${r.zone}`
 
   function set(patch: Partial<ScheduleState>): void {
     state = { ...state, ...patch }
@@ -351,6 +394,7 @@ export function createScheduleController(
     recoveryTicket++
     // The new account's zone is not known yet: the page sets a new range once its profile is ready.
     range = null
+    lastActive = null
     activeProposalStore.write(null)
     state = INITIAL_SCHEDULE_STATE
     publish(state)
@@ -453,12 +497,52 @@ export function createScheduleController(
     )
   }
 
+  /**
+   * QA BUG-02: reads the proposal again by its own ID after Edit, Delete or Discard was refused because it may be
+   * outdated. A PROPOSED answer replaces the one on screen (new version); anything else (another status, 404) means
+   * the proposal is gone: it is dropped and the Calendar is reloaded. Other failures keep it with a retry note.
+   */
+  function reloadProposal(proposalId: number): void {
+    const owner = account
+    const run = ++proposalTicket
+    const gone = (): void => {
+      activeProposalStore.write(null)
+      // load() clears pageError when it starts, so the message is set after it has started.
+      void load()
+      set({
+        proposal: null,
+        proposalError: null,
+        proposalRestoring: false,
+        pageError: PROPOSAL_GONE,
+      })
+    }
+    scheduleApi.getProposal(proposalId).then(
+      (batch) => {
+        if (run !== proposalTicket || !isCurrent(owner)) return
+        if (batch?.status === 'PROPOSED' && batch.proposalId === proposalId) {
+          activeProposalStore.write(proposalId)
+          set({ proposal: batch, proposalError: null, proposalRestoring: false })
+        } else {
+          gone()
+        }
+      },
+      (err: unknown) => {
+        if (run !== proposalTicket || !isCurrent(owner)) return
+        if (err instanceof ApiError && err.status === 404) return gone()
+        set({
+          proposalError: `Không tải lại được đề xuất. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+        })
+      },
+    )
+  }
+
   function load(): Promise<void> {
     if (range === null) return Promise.resolve()
     // Another account: its range is dropped (its zone is unknown) and nothing is requested until the page sets one.
     if (accountChangedInStorage() || range === null) return Promise.resolve()
     const owner = account
     const { startIso, endIso, zone } = range
+    const key = rangeKey(range)
     const calendarRun = ++calendarTicket
     const proposalRun = ++proposalTicket
     // While a stale Confirm is recovering, that recovery owns the proposal: this load leaves it alone.
@@ -470,6 +554,7 @@ export function createScheduleController(
         if (calendarRun !== calendarTicket || !isCurrent(owner)) return
         const verdict = checkServerZone(zone, data.timezone)
         if (verdict === 'ok') {
+          lastActive = { key, conflicts: data.conflicts }
           set({
             calendar: {
               status: 'ready',
@@ -477,6 +562,8 @@ export function createScheduleController(
               fixedEvents: data.fixedEvents,
               conflicts: data.conflicts,
             },
+            // QA BUG-08: the inputs a rejected Confirm was judged on may have changed; the fresh Calendar decides.
+            conflicts: [],
           })
         } else if (verdict === 'mismatch' && data.timezone !== null) {
           set({ calendar: { status: 'zone-mismatch', requested: zone, server: data.timezone } })
@@ -490,6 +577,7 @@ export function createScheduleController(
           calendar: {
             status: 'error',
             message: `Lịch không khả dụng. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+            staleConflicts: lastActive?.key === key ? lastActive.conflicts : [],
           },
         })
       },
@@ -641,7 +729,9 @@ export function createScheduleController(
     },
 
     dismiss(field: 'generateError' | 'sessionError'): void {
-      set({ [field]: null })
+      set(
+        field === 'sessionError' ? { sessionError: null, sessionConflicts: [] } : { [field]: null },
+      )
     },
 
     generate: (request: GenerateScheduleRequest): Promise<boolean> =>
@@ -662,9 +752,10 @@ export function createScheduleController(
       startAtIso: string,
       endAtIso: string,
       batchVersion: number,
-    ): Promise<boolean> =>
-      act(
-        { sessionError: null },
+    ): Promise<boolean> => {
+      const proposalId = state.proposal?.proposalId
+      return act(
+        { sessionError: null, sessionConflicts: [] },
         () =>
           scheduleApi.editSession(sessionId, {
             startAt: startAtIso,
@@ -673,18 +764,27 @@ export function createScheduleController(
           }),
         rememberProposal,
         (err) => {
-          if (err instanceof ApiError && err.code === 'STALE_VERSION') void load()
-          return { sessionError: describeError(err, 'Không cập nhật được phiên.') }
+          if (proposalId !== undefined && proposalMayBeOutdated(err)) reloadProposal(proposalId)
+          return {
+            sessionError: describeEditError(err),
+            sessionConflicts: err instanceof ApiError ? err.conflicts : [],
+          }
         },
-      ),
+      )
+    },
 
-    deleteSession: (sessionId: number, batchVersion: number): Promise<boolean> =>
-      act(
-        { sessionError: null },
+    deleteSession: (sessionId: number, batchVersion: number): Promise<boolean> => {
+      const proposalId = state.proposal?.proposalId
+      return act(
+        { sessionError: null, sessionConflicts: [] },
         () => scheduleApi.deleteSession(sessionId, batchVersion),
         rememberProposal,
-        (err) => ({ sessionError: describeError(err, 'Không xoá được phiên.') }),
-      ),
+        (err) => {
+          if (proposalId !== undefined && proposalMayBeOutdated(err)) reloadProposal(proposalId)
+          return { sessionError: describeSessionWriteError(err, 'Không xoá được phiên.') }
+        },
+      )
+    },
 
     completeSession: (sessionId: number, sessionVersion: number): Promise<boolean> =>
       runCompleteSession(sessionId, sessionVersion, false),
@@ -771,7 +871,13 @@ export function createScheduleController(
         { pageError: null },
         () => scheduleApi.discardProposal(proposal.proposalId, proposal.version),
         () => rememberProposal(null),
-        (err) => ({ pageError: describeError(err, 'Không huỷ được đề xuất.') }),
+        (err) => {
+          if (proposalMayBeOutdated(err)) {
+            reloadProposal(proposal.proposalId)
+            return { pageError: describeSessionWriteError(err, 'Không huỷ được đề xuất.') }
+          }
+          return { pageError: describeError(err, 'Không huỷ được đề xuất.') }
+        },
       )
     },
   }
@@ -781,6 +887,8 @@ export interface ScheduleView {
   sessions: ScheduleGridSession[]
   fixedEvents: CalendarFixedEvent[]
   calendarConflicts: CalendarConflict[]
+  /** The conflicts come from an earlier load because the last Calendar request failed (QA BUG-08). */
+  calendarConflictsOutdated: boolean
   /** Full-area spinner: calendar still loading and nothing else to show yet. */
   showSpinner: boolean
   /** Small note next to a grid that is still waiting for the calendar or a saved proposal. */
@@ -796,7 +904,8 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   const ready = state.calendar.status === 'ready' ? state.calendar : null
   const committed = ready ? ready.sessions : []
   const fixedEvents = ready ? ready.fixedEvents : []
-  const calendarConflicts = ready ? ready.conflicts : []
+  const failed = state.calendar.status === 'error' ? state.calendar : null
+  const calendarConflicts = ready ? ready.conflicts : (failed?.staleConflicts ?? [])
   const sessions: ScheduleGridSession[] = [...committed, ...(state.proposal?.sessions ?? [])]
   const loading = state.calendar.status === 'loading'
   const showSpinner = loading && sessions.length === 0
@@ -807,6 +916,7 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
     sessions,
     fixedEvents,
     calendarConflicts,
+    calendarConflictsOutdated: failed !== null && failed.staleConflicts.length > 0,
     showSpinner,
     pendingNote,
     showEmptyState:
