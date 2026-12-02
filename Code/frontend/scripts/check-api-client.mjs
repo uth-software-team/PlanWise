@@ -25,7 +25,8 @@
 //         stale weeks/tokens, 403/400.
 //     T23 tasks page fixes (review #87): deadlines read/shown in the account zone whatever the browser zone (DST gap
 //         rejected), and the token subscription ignores other storage keys (e.g. a theme change in another tab).
-//     T24 password rules (8–72 bytes, uppercase, digit, special character) and email shape, same as CredentialRules.java.
+//     T24 password rules (8–72 bytes, uppercase, digit, special character) and email shape, same as CredentialRules.java;
+//     T24c register password confirmation (FE only).
 //     T25 personal schedule (FIX-04): fixed events (ONCE/WEEKLY) in the account zone whatever the browser zone, half-open day
 //         slices, chips outside 06:00–24:00, agenda rows, DST inside and outside the grid (Santiago, New York), repeated /
 //         missing local times and unchanged instants in Generate/Edit, zone guard, Retry, Refresh / account sync without a
@@ -3408,6 +3409,20 @@ async function unitChecks() {
       }
       expectEqual(e('a'.repeat(246) + '@email.com'), 'Email không hợp lệ.', '256 chars')
     })
+
+    await check(
+      'T24c',
+      'confirmPasswordProblem: register "Nhập lại mật khẩu" (BUG-14)',
+      async () => {
+        const { authErrors } = await load(server)
+        const c = authErrors.confirmPasswordProblem
+        expectEqual(c('Abcd@123', ''), 'Vui lòng nhập lại mật khẩu.', 'empty')
+        expectEqual(c('Abcd@123', 'Abcd@124'), 'Mật khẩu nhập lại không khớp.', 'different')
+        expectEqual(c('Abcd@123', 'abcd@123'), 'Mật khẩu nhập lại không khớp.', 'case differs')
+        expectEqual(c('Abcd@123', 'Abcd@123 '), 'Mật khẩu nhập lại không khớp.', 'never trimmed')
+        expectEqual(c('Abcd@123', 'Abcd@123'), null, 'same')
+      },
+    )
 
     // ---------- T25: personal schedule (FIX-04): fixed events, account zone, DST, form fields, zone guard ----------
 
