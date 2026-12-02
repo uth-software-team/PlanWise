@@ -6,7 +6,13 @@ import { Button } from '@/components/ui/button'
 import { register } from '@/features/auth/api/authApi'
 import type { CheckEmailLocationState } from '@/features/auth/components/CheckEmailPage'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
-import { emailProblem, fieldErrorsOf, formErrorOf, passwordProblem } from '@/features/auth/errors'
+import {
+  confirmPasswordProblem,
+  emailProblem,
+  fieldErrorsOf,
+  formErrorOf,
+  passwordProblem,
+} from '@/features/auth/errors'
 
 /** The browser's IANA time zone, sent with the sign-up; omitted when the browser does not report one. */
 function browserTimezone(): string | undefined {
@@ -29,6 +35,7 @@ export function RegisterPage() {
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -43,6 +50,8 @@ export function RegisterPage() {
     if (emailError) errors.email = emailError
     const problem = passwordProblem(password)
     if (problem) errors.password = problem
+    const confirmProblem = confirmPasswordProblem(password, confirm)
+    if (confirmProblem) errors.confirm = confirmProblem
     return errors
   }
 
@@ -119,6 +128,16 @@ export function RegisterPage() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}
+          required
+        />
+        <FormField
+          id="register-confirm-password"
+          label="Nhập lại mật khẩu"
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(event) => setConfirm(event.target.value)}
+          error={fieldErrors.confirm}
           required
         />
         <FormAlert message={formError} />
