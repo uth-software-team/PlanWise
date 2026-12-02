@@ -1,6 +1,10 @@
 package group16.webapp.modules.group.api;
 
+import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -52,4 +56,34 @@ public interface GroupAccessApi {
      * ignored for this user. Not locked; use {@link #requireMemberLocked} before a write.
      */
     Set<Long> activeGroupIds(Long userId);
+
+    /**
+     * Lock protocol (WP-3, replaces the D17 order): takes {@code SELECT ... FOR SHARE} on the given groups in
+     * ascending id order, without checking any membership. Every command that is not a membership mutation takes
+     * the groups it touches with this method (or {@link #requireMemberLocked}) before any assignment, proposal,
+     * task or session row. Must run inside the caller's transaction.
+     *
+     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND if a group does not exist
+     */
+    void lockGroupsShared(Collection<Long> groupIds);
+
+    /**
+     * Takes the group {@code FOR UPDATE} (the membership-mutation mode) without checking any membership. Used by
+     * the one non-membership command that must also exclude concurrent assignment creation for the group, the
+     * task cancel (WP-4). Never upgrade a {@link #lockGroupsShared} lock: choose the mode up front.
+     * Must run inside the caller's transaction.
+     */
+    void lockGroupExclusive(Long groupId);
+
+    /** The ACTIVE LEADER of the group (D16), if any. Unlocked read; use it after the group lock. */
+    Optional<Long> activeLeaderId(Long groupId);
+
+    /**
+     * When the user's current admission to the group began ({@code group_members.joined_at}); empty unless the user
+     * is an ACTIVE member. A rejoin resets it, so an assignment created before it belongs to an earlier admission.
+     */
+    Optional<Instant> activeJoinedAt(Long groupId, Long userId);
+
+    /** {@link #activeJoinedAt} for every group the user is an ACTIVE member of (groupId to joinedAt). */
+    Map<Long, Instant> activeJoinedAtByGroup(Long userId);
 }

@@ -24,8 +24,8 @@ import java.util.TreeSet;
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	/**
-	 * The 59 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
-	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations and the seven WP-2a group invitation operations, which replace the direct member add).
+	 * The 63 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete).
 	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
@@ -51,6 +51,8 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"GET /v1/assignments", "POST /v1/assignments", "POST /v1/assignments/{id}/accept",
 			"POST /v1/assignments/{id}/decline", "POST /v1/assignments/{id}/revoke",
 			"PATCH /v1/assignments/{id}/task-status",
+			"GET /v1/assignments/{id}", "POST /v1/assignments/{id}/reopen", "POST /v1/assignments/tasks/{taskId}/cancel",
+			"POST /v1/schedules/sessions/{id}/complete",
 			"POST /v1/schedules/generate", "GET /v1/schedules/proposals/{proposalId}",
 			"DELETE /v1/schedules/proposals/{proposalId}", "PUT /v1/schedules/sessions/{id}",
 			"DELETE /v1/schedules/sessions/{id}", "POST /v1/schedules/{proposalId}/confirm",
@@ -73,7 +75,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(59);
+		assertThat(EXPECTED_OPERATIONS).hasSize(63);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 

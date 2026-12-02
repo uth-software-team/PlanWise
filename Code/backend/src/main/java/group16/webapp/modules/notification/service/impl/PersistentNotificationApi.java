@@ -34,6 +34,21 @@ public class PersistentNotificationApi implements NotificationApi {
         String eventKey = (referenceType == null || referenceId == null)
                 ? null
                 : type.name() + ":" + referenceType + ":" + referenceId;
+        write(recipientUserId, type, title, content, referenceType, referenceId, eventKey);
+    }
+
+    @Override
+    @Transactional
+    public void notifyEvent(Long recipientUserId, NotificationType type, String title, String content,
+                            String referenceType, Long referenceId, String eventKey) {
+        if (eventKey != null && eventKey.length() > 120) {
+            throw new IllegalArgumentException("eventKey is longer than 120 characters");
+        }
+        write(recipientUserId, type, title, content, referenceType, referenceId, eventKey);
+    }
+
+    private void write(Long recipientUserId, NotificationType type, String title, String content,
+                       String referenceType, Long referenceId, String eventKey) {
         int written = repository.insertIfAbsent(recipientUserId, type.name(), title, content, referenceType,
                 referenceId, eventKey, Instant.now());
         if (written == 0) {

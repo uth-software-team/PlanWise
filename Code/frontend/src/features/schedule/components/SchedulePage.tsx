@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
 import { addDays, civilDateOf, type CivilDate } from '@/features/groups/availability'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import {
   INITIAL_SCHEDULE_STATE,
   createScheduleController,
@@ -20,6 +21,7 @@ import {
   visibleDays,
   visibleWindow,
   zoneOffsetLabel,
+  type CompletableSession,
   type ViewMode,
 } from '../calendarTime'
 import type { GenerateScheduleRequest, ProposedSession } from '../types'
@@ -156,6 +158,10 @@ export function SchedulePage() {
 
   async function handleDeleteSession(sessionId: number, batchVersion: number) {
     if (await controller.deleteSession(sessionId, batchVersion)) setSelectedSession(null)
+  }
+
+  function handleCompleteSession(session: CompletableSession) {
+    void controller.requestCompleteSession(session)
   }
 
   const calendarStatus = schedule.calendar.status
@@ -429,13 +435,31 @@ export function SchedulePage() {
               setSelectedSession(s)
             }}
           />
+          {selectedSession === null && schedule.sessionError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground"
+            >
+              <span>{schedule.sessionError}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => controller.dismiss('sessionError')}
+              >
+                Đóng
+              </Button>
+            </div>
+          )}
           <CalendarAgenda
             layouts={layouts}
             conflictSessionIds={conflictSessionIds}
+            isBusy={schedule.isBusy}
             onSelectSession={(s) => {
               controller.dismiss('sessionError')
               setSelectedSession(s)
             }}
+            onCompleteSession={handleCompleteSession}
           />
         </>
       )}
@@ -469,6 +493,42 @@ export function SchedulePage() {
           onDelete={handleDeleteSession}
         />
       )}
+
+      <GroupDialog
+        open={schedule.earlyCompletePrompt !== null}
+        onOpenChange={(open) => {
+          if (!open && !schedule.isBusy) controller.cancelEarlyComplete()
+        }}
+        title="Xác nhận hoàn thành phiên sớm"
+        description={schedule.earlyCompletePrompt?.title}
+        focusFallback={() => pageSectionRef.current}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-foreground">
+            Bạn đã hoàn thành phần việc của phiên này? Thời gian còn lại trong lịch sẽ được giải
+            phóng.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={schedule.isBusy}
+              onClick={() => controller.cancelEarlyComplete()}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              className="h-11"
+              disabled={schedule.isBusy}
+              onClick={() => void controller.confirmEarlyComplete()}
+            >
+              {schedule.isBusy ? 'Đang xử lý…' : 'Xác nhận hoàn thành'}
+            </Button>
+          </div>
+        </div>
+      </GroupDialog>
     </section>
   )
 }

@@ -6,6 +6,7 @@ import org.springframework.data.domain.Pageable;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Public contract of the task module for other modules (CG-06). Implemented in TK-04.
@@ -40,6 +41,29 @@ public interface TaskApi {
      *                                                      STALE_VERSION if {@code expectedVersion} is not current
      */
     TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion);
+
+    /**
+     * WP-3 lock order, rank 4: loads the non-deleted group task FOR UPDATE and returns its summary. The caller already
+     * holds the group (SHARE), assignment and proposal locks. Default body only so existing test stand-ins compile.
+     *
+     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND for a personal, deleted or missing task
+     */
+    default TaskSummary lockGroupTask(Long taskId) {
+        throw new UnsupportedOperationException("lockGroupTask");
+    }
+
+    /**
+     * Moves a non-deleted group task from one of {@code allowedFrom} to {@code to} under the row lock (WP-4 complete,
+     * reopen, cancel and the new-attempt reset). {@code expectedVersion} may be null for system transitions.
+     *
+     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND for a personal, deleted or missing
+     *                                                      task; DATA_CONFLICT if the current status is not allowed;
+     *                                                      STALE_VERSION if {@code expectedVersion} is not current
+     */
+    default TaskSummary transitionGroupTask(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
+                                            Integer expectedVersion) {
+        throw new UnsupportedOperationException("transitionGroupTask");
+    }
 
     /** Summaries of the user's non-deleted personal tasks ({@code groupId == null}) for dashboard aggregation (BR-15). */
     List<TaskSummary> personalTaskSummaries(Long userId);

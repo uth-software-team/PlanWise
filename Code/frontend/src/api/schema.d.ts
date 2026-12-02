@@ -36,6 +36,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assignments/tasks/{taskId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assignments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAssignmentDestination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assignments/{id}/accept": {
         parameters: {
             query?: never;
@@ -62,6 +94,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["declineAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assignments/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reopenTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -640,6 +688,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/schedules/sessions/{id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["completeSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/schedules/{proposalId}/confirm": {
         parameters: {
             query?: never;
@@ -724,9 +788,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ApiResponseAssignmentDestinationResponse: {
+            code?: string;
+            data?: components["schemas"]["AssignmentDestinationResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseAssignmentResponse: {
             code?: string;
             data?: components["schemas"]["AssignmentResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponseAssignmentTaskSummary: {
+            code?: string;
+            data?: components["schemas"]["AssignmentTaskSummary"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -884,6 +964,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseProposedSession: {
+            code?: string;
+            data?: components["schemas"]["ProposedSession"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseTaskDraftResponse: {
             code?: string;
             data?: components["schemas"]["TaskDraftResponse"];
@@ -929,9 +1017,25 @@ export interface components {
             /** Format: int64 */
             assigneeUserId: number;
             newTask?: components["schemas"]["NewGroupTask"];
+            /** Format: int32 */
+            remainingMinutes?: number;
             /** Format: int64 */
             taskId?: number;
         } & (unknown | unknown);
+        AssignmentDestinationResponse: {
+            /** Format: int64 */
+            groupId?: number;
+            /** Format: int64 */
+            taskId?: number;
+        };
+        AssignmentReasonRequest: {
+            reason: string;
+        };
+        AssignmentReopenRequest: {
+            reason: string;
+            /** Format: int32 */
+            version: number;
+        };
         AssignmentResponse: {
             /** Format: int64 */
             assignedByUserId?: number;
@@ -939,9 +1043,15 @@ export interface components {
             assigneeUserId?: number;
             /** @enum {string} */
             assignmentStatus?: "PENDING" | "ACCEPTED" | "DECLINED" | "REVOKED";
+            /** Format: int32 */
+            budgetMinutes?: number;
             /** Format: date-time */
             createdAt?: string;
             declineReason?: string;
+            /** Format: date-time */
+            endedAt?: string;
+            endedReasonCode?: string;
+            endedReasonText?: string;
             /** Format: int64 */
             id?: number;
             /** Format: date-time */
@@ -1034,6 +1144,8 @@ export interface components {
             /** Format: int64 */
             taskId?: number;
             taskTitle?: string;
+            /** Format: int32 */
+            version?: number;
         };
         ConfirmRequest: {
             /** Format: int32 */
@@ -1257,7 +1369,7 @@ export interface components {
             referenceType?: string;
             title?: string;
             /** @enum {string} */
-            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT" | "GROUP_INVITED" | "GROUP_INVITE_ACCEPTED" | "GROUP_INVITE_DECLINED" | "GROUP_INVITE_REVOKED";
+            type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT" | "GROUP_INVITED" | "GROUP_INVITE_ACCEPTED" | "GROUP_INVITE_DECLINED" | "GROUP_INVITE_REVOKED" | "TASK_COMPLETED" | "TASK_REOPENED" | "TASK_CANCELLED" | "ASSIGNMENT_MEMBERSHIP_ENDED";
         };
         PageResponseGroupInvitationResponse: {
             content?: components["schemas"]["GroupInvitationResponse"][];
@@ -1366,6 +1478,10 @@ export interface components {
         RoleUpdateRequest: {
             /** @enum {string} */
             role: "LEADER" | "MEMBER";
+        };
+        SessionCompleteRequest: {
+            /** Format: int32 */
+            version: number;
         };
         SessionEditRequest: {
             /** Format: date-time */
@@ -1560,6 +1676,54 @@ export interface operations {
             };
         };
     };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentReopenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentTaskSummary"];
+                };
+            };
+        };
+    };
+    getAssignmentDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentDestinationResponse"];
+                };
+            };
+        };
+    };
     acceptAssignment: {
         parameters: {
             query?: never;
@@ -1608,6 +1772,32 @@ export interface operations {
             };
         };
     };
+    reopenTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentReopenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentResponse"];
+                };
+            };
+        };
+    };
     revokeAssignment: {
         parameters: {
             query?: never;
@@ -1617,7 +1807,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentReasonRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -2638,6 +2832,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseProposalBatchResponse"];
+                };
+            };
+        };
+    };
+    completeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseProposedSession"];
                 };
             };
         };

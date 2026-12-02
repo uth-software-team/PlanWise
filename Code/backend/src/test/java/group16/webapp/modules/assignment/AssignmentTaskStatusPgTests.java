@@ -81,12 +81,17 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 
 	@AfterEach
 	void cleanUp() {
+		jdbc.update("DELETE FROM assignment_history WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)",
+				groupId);
 		jdbc.update("DELETE FROM task_assignments WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)",
 				groupId);
 		jdbc.update("DELETE FROM tasks WHERE group_id = ?", groupId);
 		jdbc.update("DELETE FROM group_members WHERE group_id = ?", groupId);
 		jdbc.update("DELETE FROM team_groups WHERE id = ?", groupId);
-		userIds.forEach(id -> jdbc.update("DELETE FROM users WHERE id = ?", id));
+		userIds.forEach(id -> {
+			jdbc.update("DELETE FROM notifications WHERE user_id = ?", id);
+			jdbc.update("DELETE FROM users WHERE id = ?", id);
+		});
 		userIds.clear();
 	}
 
@@ -95,7 +100,7 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 	void statusChangeBeforeRevokeSucceedsAndTheRevokeStillApplies() throws Exception {
 		List<String> results = race(
 				() -> changeStatus(TaskStatus.IN_PROGRESS, 0),
-				() -> assignmentService.revoke(leader, assignmentId));
+				() -> assignmentService.revoke(leader, assignmentId, "Leader revoked for the test"));
 
 		assertThat(results).containsExactly("OK", "OK");
 		assertThat(taskStatus()).isEqualTo("IN_PROGRESS");
@@ -106,7 +111,7 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 	@Test
 	void revokeBeforeStatusChangeRejectsTheChange() throws Exception {
 		List<String> results = race(
-				() -> assignmentService.revoke(leader, assignmentId),
+				() -> assignmentService.revoke(leader, assignmentId, "Leader revoked for the test"),
 				() -> changeStatus(TaskStatus.IN_PROGRESS, 0));
 
 		assertThat(results).containsExactly("OK", ErrorCode.DATA_CONFLICT.name());
@@ -181,7 +186,8 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 
 		assertThat(results).containsExactly("OK", ErrorCode.FORBIDDEN.name());
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
-				.isEqualTo("PENDING");
+				.isEqualTo("REVOKED");
+		// WP-4 (changes D18): the removal ends the member's open assignments, so the pending one is REVOKED, not left PENDING.
 	}
 
 	/** C9 (BE-A1, D18): an accept holding the group share lock makes the removal wait; both apply, no deadlock. */
@@ -194,7 +200,7 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 
 		assertThat(results).containsExactly("OK", "OK");
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
-				.isEqualTo("ACCEPTED");
+				.isEqualTo("REVOKED");
 		assertThat(memberStatus(assignee)).isEqualTo("INACTIVE");
 	}
 
@@ -205,7 +211,7 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 
 		ExecutorService executor = Executors.newSingleThreadExecutor();
 		try {
-			Future<String> revoke = executor.submit(() -> outcome(() -> assignmentService.revoke(leader, assignmentId)));
+			Future<String> revoke = executor.submit(() -> outcome(() -> assignmentService.revoke(leader, assignmentId, "Leader revoked for the test")));
 			assertThat(revoke.get(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isEqualTo("OK");
 		} finally {
 			executor.shutdownNow();

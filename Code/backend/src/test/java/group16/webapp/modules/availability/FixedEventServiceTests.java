@@ -146,7 +146,7 @@ class FixedEventServiceTests {
         int weekday = nextWeek.getDayOfWeek().getValue();
         Instant sessionStart = ZonedDateTime.of(nextWeek, LocalTime.of(9, 30), zone).toInstant();
         when(scheduleApi.committedSessions(eq(USER_ID), any(), any())).thenReturn(List.of(
-                new ScheduledSession(100L, 200L, sessionStart, sessionStart.plusSeconds(3600), SessionStatus.CONFIRMED)));
+                new ScheduledSession(100L, 200L, sessionStart, sessionStart.plusSeconds(3600), SessionStatus.CONFIRMED, 0, null)));
 
         FixedEventResponse overlapping = fixedEventService.createFixedEvent(USER_ID,
                 weeklyRequest(weekday, "09:00", "10:00"));

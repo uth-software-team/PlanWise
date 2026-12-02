@@ -14,7 +14,10 @@ export interface ProposedSession {
 
 export type CommittedSessionStatus = 'CONFIRMED' | 'COMPLETED'
 
-/** A committed session from GET /v1/calendar (`CalendarSession`). Read-only: it carries no version. */
+/**
+ * A committed session from GET /v1/calendar (`CalendarSession`), carrying its optimistic-lock `version`.
+ * A version alone does not prove eligibility for completion (legacy or conflicted sessions may be rejected).
+ */
 export interface CommittedSession {
   sessionId: number
   taskId: number
@@ -22,6 +25,7 @@ export interface CommittedSession {
   startAt: string
   endAt: string
   status: CommittedSessionStatus
+  version?: number
 }
 
 /** What the calendar grid renders: editable proposal sessions and read-only committed sessions. */
@@ -85,5 +89,9 @@ export interface SessionEditRequest {
 }
 
 export interface ConfirmRequest {
+  version: number
+}
+
+export interface SessionCompleteRequest {
   version: number
 }

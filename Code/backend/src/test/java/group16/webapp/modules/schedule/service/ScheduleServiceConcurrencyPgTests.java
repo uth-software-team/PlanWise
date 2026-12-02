@@ -310,8 +310,10 @@ class ScheduleServiceConcurrencyPgTests extends PostgresContainerTest {
 
             releaseFirst.countDown();
             newBatchId = first.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            assertEquals(ErrorCode.STALE_VERSION.name(), second.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
-                    "the second generate must be rejected with 409 STALE_VERSION");
+            // WP-3: the second generate now waits for the first, then supersedes the first's batch (it is no longer
+            // rejected with STALE_VERSION): Generate is serialized on the owner's draft.
+            assertEquals("OK", second.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "the second generate must be serialized behind the first and succeed");
         } finally {
             releaseFirst.countDown();
             executor.shutdownNow();
@@ -322,7 +324,9 @@ class ScheduleServiceConcurrencyPgTests extends PostgresContainerTest {
                 .filter(p -> p.getStatus() == ProposalStatus.PROPOSED)
                 .map(ScheduleProposal::getId)
                 .toList();
-        assertEquals(List.of(newBatchId), proposed, "exactly one PROPOSED batch (the first generate's) must remain");
+        assertEquals(1, proposed.size(), "exactly one PROPOSED batch must remain");
+        assertNotEquals(newBatchId, proposed.get(0), "the remaining batch is the second generate's");
+        assertEquals(ProposalStatus.CANCELLED, proposalRepository.findById(newBatchId).orElseThrow().getStatus());
         assertEquals(ProposalStatus.CANCELLED,
                 proposalRepository.findById(existing.proposalId()).orElseThrow().getStatus());
         assertTrue(sessionRepository.findByProposalIdOrderByStartAtAsc(existing.proposalId()).stream()

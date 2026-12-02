@@ -22,6 +22,19 @@ import type { CalendarFixedEvent, ProposedSession, ScheduleGridSession } from '.
 
 export type ViewMode = 'week' | 'day'
 
+export interface CompletableSession {
+  sessionId: number
+  version: number
+  title: string
+  endAt: string
+}
+
+/** True when `nowMs` is strictly before the session's planned `endAt`. */
+export function isBeforePlannedEnd(endAt: string, nowMs: number = Date.now()): boolean {
+  const endMs = Date.parse(endAt)
+  return Number.isFinite(endMs) && nowMs < endMs
+}
+
 const MINUTE_MS = 60_000
 const DAY_MINUTES = 1440
 /** The grid shows 06:00–24:00 wall-clock time of the account zone. */
@@ -315,11 +328,25 @@ export interface ScheduleItem {
   tag: string
   /** Set only for PROPOSED sessions: the only items that can open the edit form. */
   proposed: ProposedSession | null
+  /** Set only for CONFIRMED sessions that carry a valid optimistic-lock `version`. */
+  completable: CompletableSession | null
   sessionId: number | null
 }
 
 function isProposed(session: ScheduleGridSession): session is ProposedSession {
   return 'version' in session && session.status === 'PROPOSED'
+}
+
+function completableTarget(session: ScheduleGridSession): CompletableSession | null {
+  if (session.status !== 'CONFIRMED') return null
+  const version = (session as { version?: unknown }).version
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) return null
+  return {
+    sessionId: session.sessionId,
+    version,
+    title: session.taskTitle,
+    endAt: session.endAt,
+  }
 }
 
 /** Fixed events and sessions as items; anything with an unreadable or empty range is dropped. */
@@ -340,6 +367,7 @@ export function buildItems(
       endMs,
       tag: event.recurrenceType === 'WEEKLY' ? 'Hằng tuần' : 'Một lần',
       proposed: null,
+      completable: null,
       sessionId: null,
     })
   }
@@ -356,6 +384,7 @@ export function buildItems(
       endMs,
       tag: session.status === 'COMPLETED' ? 'Đã hoàn thành' : '',
       proposed: proposed ? session : null,
+      completable: completableTarget(session),
       sessionId: session.sessionId,
     })
   }
@@ -505,6 +534,8 @@ export interface AgendaRow {
   continuesAfter: boolean
   /** Only PROPOSED sessions can be opened for editing. */
   proposed: ProposedSession | null
+  /** Set only for CONFIRMED sessions that carry a valid `version`. */
+  completable: CompletableSession | null
 }
 
 /** One row per item per day, in instant order, including overlapping items. */
@@ -519,6 +550,7 @@ export function agendaRows(layout: DayLayout): AgendaRow[] {
     continuesBefore: slice.continuesBefore,
     continuesAfter: slice.continuesAfter,
     proposed: slice.item.proposed,
+    completable: slice.item.completable,
   }))
 }
 

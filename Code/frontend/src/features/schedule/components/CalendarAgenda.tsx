@@ -1,11 +1,13 @@
-import { Clock } from 'lucide-react'
+import { CheckCircle2, Clock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
   agendaRows,
   formatDay,
   weekdayLabel,
   type AgendaRow,
+  type CompletableSession,
   type DayLayout,
 } from '../calendarTime'
 import type { ProposedSession } from '../types'
@@ -13,8 +15,11 @@ import type { ProposedSession } from '../types'
 interface CalendarAgendaProps {
   layouts: DayLayout[]
   conflictSessionIds: Set<number>
+  isBusy?: boolean
   /** Only PROPOSED sessions can be opened for editing. */
   onSelectSession: (session: ProposedSession) => void
+  /** Only CONFIRMED sessions that carry a valid `version` can be completed. */
+  onCompleteSession?: (session: CompletableSession) => void
 }
 
 const BADGE_VARIANT = { fixed: 'neutral', proposed: 'proposed', committed: 'confirmed' } as const
@@ -44,7 +49,9 @@ function RowBody({ row }: { row: AgendaRow }) {
 export function CalendarAgenda({
   layouts,
   conflictSessionIds,
+  isBusy = false,
   onSelectSession,
+  onCompleteSession,
 }: CalendarAgendaProps) {
   const days = layouts.filter((layout) => layout.slices.length > 0)
   if (days.length === 0) return null
@@ -93,9 +100,33 @@ export function CalendarAgenda({
                         </span>
                       </button>
                     ) : (
-                      <div className={rowClass}>
-                        <RowBody row={row} />
-                        <span className="mt-1 block text-xs text-muted-foreground">Chỉ đọc</span>
+                      <div
+                        className={cn(
+                          rowClass,
+                          'flex flex-wrap items-center justify-between gap-2',
+                        )}
+                      >
+                        <div>
+                          <RowBody row={row} />
+                          {!row.completable && (
+                            <span className="mt-1 block text-xs text-muted-foreground">
+                              Chỉ đọc
+                            </span>
+                          )}
+                        </div>
+                        {row.completable && onCompleteSession && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-9"
+                            disabled={isBusy}
+                            onClick={() => onCompleteSession(row.completable!)}
+                          >
+                            <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
+                            Hoàn thành phiên
+                          </Button>
+                        )}
                       </div>
                     )}
                   </li>

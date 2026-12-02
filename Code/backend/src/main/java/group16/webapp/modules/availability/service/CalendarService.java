@@ -61,7 +61,8 @@ public class CalendarService implements CalendarApi {
                         titleByTaskId.getOrDefault(s.taskId(), "Task #" + s.taskId()),
                         s.startAt(),
                         s.endAt(),
-                        s.status().name()
+                        s.status().name(),
+                        s.version()
                 ))
                 .toList();
 
@@ -85,7 +86,10 @@ public class CalendarService implements CalendarApi {
 
         for (ScheduledSession session : fetchCommittedSessions(userId, start, end)) {
             Instant clippedStart = session.startAt().isAfter(start) ? session.startAt() : start;
-            Instant clippedEnd = session.endAt().isBefore(end) ? session.endAt() : end;
+            if (!session.occupiesTime()) {
+                continue;
+            }
+            Instant clippedEnd = session.busyEnd().isBefore(end) ? session.busyEnd() : end;
             if (clippedStart.isBefore(clippedEnd)) {
                 combined.add(new TimeRange(clippedStart, clippedEnd));
             }

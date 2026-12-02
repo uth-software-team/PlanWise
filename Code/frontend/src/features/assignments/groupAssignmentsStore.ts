@@ -7,13 +7,21 @@ import {
   subscribeGroupDetail,
   type GroupDetailState,
 } from '@/features/groups/groupDetailStore'
+import { reloadGroupTasks } from '@/features/groups/groupTasksStore'
 import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
+import { refreshAccepted } from './acceptedTasksStore'
 import {
+  cancelAssignedTask as postCancelTask,
   createGroupTaskAssignment,
   isConfirmedAssignment,
+  isValidAssignmentId,
+  isValidTaskVersion,
   listGroupAssignments,
+  normalizeReason,
+  reassignGroupTask,
+  reopenAssignmentTask as postReopenTask,
   revokeAssignment as postRevoke,
   type Assignment,
   type NewGroupTask,
@@ -66,14 +74,24 @@ export type CreateResult =
   | { status: 'stale' }
 
 export type RevokeFailure =
-  'forbidden' | 'group-missing' | 'assignment-missing' | 'conflict' | 'other'
+  | 'forbidden'
+  | 'group-missing'
+  | 'assignment-missing'
+  | 'task-missing'
+  | 'stale-version'
+  | 'conflict'
+  | 'other'
 
 export type RevokeResult =
   | { status: 'ok'; listRefreshed: boolean; accessLost: boolean }
+  | { status: 'invalid' }
   | { status: 'error'; error: unknown; kind: RevokeFailure }
   | { status: 'locked' }
   | { status: 'busy' }
   | { status: 'stale' }
+
+export type LifecycleFailure = RevokeFailure
+export type LifecycleResult = RevokeResult
 
 export type RefreshResult = 'ok' | 'error' | 'lost' | 'locked' | 'busy' | 'stale'
 
@@ -264,21 +282,18 @@ export async function refreshAssignments(): Promise<RefreshResult> {
   return result.kind === 'ok' ? 'ok' : result.kind
 }
 
-/**
- * Creates a group task and assigns it to `assigneeUserId` with ONE `POST /assignments` (`newTask.groupId` must be
- * the open group). Success needs a response with a positive safe integer id and is reported as soon as the POST
- * returns; the list reloads separately (`listRefresh`). Every network failure, 5xx or unreadable or invalid success
- * response is `unconfirmed`: the POST is never repeated here, and a refresh sends only GETs.
- */
-export async function createAssignment(
-  assigneeUserId: number,
-  newTask: NewGroupTask,
+function syncRelatedViews(): void {
+  reloadGroupTasks()
+  void refreshAccepted()
+}
+
+async function runCreateOrReassign(
+  groupId: number | null,
+  post: () => Promise<Assignment>,
 ): Promise<CreateResult> {
   if (snapshot.pendingWrite) return { status: 'busy' }
   if (locked) return { status: 'locked' }
-  const groupId = openGroupId
-  // `newTask.groupId` is the loaded group's id; a task for any group but the open one is never sent.
-  if (groupId === null || newTask.groupId !== groupId) return { status: 'stale' }
+  if (groupId === null) return { status: 'stale' }
   if (snapshot.listPending) return { status: 'busy' }
 
   const ctx = currentContext(groupId)
@@ -286,7 +301,7 @@ export async function createAssignment(
   let confirmed = false
   let failure: unknown = null
   try {
-    const response = await createGroupTaskAssignment({ assigneeUserId, newTask })
+    const response = await post()
     confirmed = isConfirmedAssignment(response)
   } catch (error) {
     failure = error
@@ -296,6 +311,7 @@ export async function createAssignment(
 
   if (confirmed) {
     releaseWrite(ctx)
+    syncRelatedViews()
     const listRefresh = load(ctx).then((reload): RefreshResult => reload.kind)
     return { status: 'created', listRefresh }
   }
@@ -313,6 +329,7 @@ export async function createAssignment(
     const reload = await load(ctx)
     if (reload.kind === 'stale') return { status: 'stale' }
     releaseWrite(ctx)
+    syncRelatedViews()
     return { status: 'error', error: failure, accessLost: reload.kind === 'lost' }
   }
   releaseWrite(ctx)
@@ -320,11 +337,42 @@ export async function createAssignment(
 }
 
 /**
- * LEADER revokes one assignment by its id (PENDING or ACCEPTED rows). A 404 does not say whether the group or the
- * assignment is gone, so the list is reloaded: a loadable list without the row means the assignment is gone; a 403/404
- * list means the group (or the LEADER's access) is gone.
+ * Creates a group task and assigns it to `assigneeUserId` with ONE `POST /assignments` (`newTask.groupId` must be
+ * the open group). Success needs a response with a positive safe integer id and is reported as soon as the POST
+ * returns; the list reloads separately (`listRefresh`). Every network failure, 5xx or unreadable or invalid success
+ * response is `unconfirmed`: the POST is never repeated here, and a refresh sends only GETs.
  */
-export async function revokeAssignment(assignmentId: number): Promise<RevokeResult> {
+export function createAssignment(
+  assigneeUserId: number,
+  newTask: NewGroupTask,
+): Promise<CreateResult> {
+  const groupId = openGroupId
+  // `newTask.groupId` is the loaded group's id; a task for any group but the open one is never sent.
+  const validGroupId = groupId !== null && newTask.groupId === groupId ? groupId : null
+  return runCreateOrReassign(validGroupId, () =>
+    createGroupTaskAssignment({ assigneeUserId, newTask }),
+  )
+}
+
+/** Reassigns an existing `taskId` to `assigneeUserId` with ONE `POST /assignments` (optionally with `remainingMinutes`). */
+export function reassignAssignment(
+  assigneeUserId: number,
+  taskId: number,
+  remainingMinutes?: number,
+): Promise<CreateResult> {
+  if (!isValidAssignmentId(assigneeUserId) || !isValidAssignmentId(taskId)) {
+    return Promise.resolve({ status: 'stale' })
+  }
+  return runCreateOrReassign(openGroupId, () =>
+    reassignGroupTask(assigneeUserId, taskId, remainingMinutes),
+  )
+}
+
+async function runLifecycleWrite(
+  targetId: number,
+  targetKind: 'assignment' | 'task',
+  post: () => Promise<unknown>,
+): Promise<LifecycleResult> {
   if (snapshot.pendingWrite) return { status: 'busy' }
   if (locked) return { status: 'locked' }
   const groupId = openGroupId
@@ -334,7 +382,7 @@ export async function revokeAssignment(assignmentId: number): Promise<RevokeResu
   setSnapshot({ ...snapshot, pendingWrite: true })
   let failure: unknown = null
   try {
-    await postRevoke(assignmentId)
+    await post()
   } catch (error) {
     failure = error
   }
@@ -345,6 +393,7 @@ export async function revokeAssignment(assignmentId: number): Promise<RevokeResu
     const reload = await load(ctx)
     if (reload.kind === 'stale') return { status: 'stale' }
     releaseWrite(ctx)
+    syncRelatedViews()
     return {
       status: 'ok',
       listRefreshed: reload.kind === 'ok',
@@ -364,18 +413,73 @@ export async function revokeAssignment(assignmentId: number): Promise<RevokeResu
     const reload = await load(ctx)
     if (reload.kind === 'stale') return { status: 'stale' }
     releaseWrite(ctx)
-    if (failure.status === 409) return { status: 'error', error: failure, kind: 'conflict' }
+    syncRelatedViews()
+    if (failure.status === 409) {
+      const kind = failure.code === 'STALE_VERSION' ? 'stale-version' : 'conflict'
+      return { status: 'error', error: failure, kind }
+    }
     if (reload.kind === 'lost') {
       const gone = reload.error instanceof ApiError && reload.error.status === 404
       return { status: 'error', error: failure, kind: gone ? 'group-missing' : 'forbidden' }
     }
-    if (reload.kind === 'ok' && !reload.items.some((item) => item.id === assignmentId)) {
-      return { status: 'error', error: failure, kind: 'assignment-missing' }
+    if (reload.kind === 'ok') {
+      const present =
+        targetKind === 'assignment'
+          ? reload.items.some((item) => item.id === targetId)
+          : reload.items.some((item) => item.task?.taskId === targetId)
+      if (!present) {
+        return {
+          status: 'error',
+          error: failure,
+          kind: targetKind === 'assignment' ? 'assignment-missing' : 'task-missing',
+        }
+      }
     }
     return { status: 'error', error: failure, kind: 'other' }
   }
   releaseWrite(ctx)
   return { status: 'error', error: failure, kind: 'other' }
+}
+
+/**
+ * LEADER revokes one assignment by its id (PENDING or ACCEPTED rows) with a non-blank `reason`.
+ * A 404 does not say whether the group or the assignment is gone, so the list is reloaded.
+ */
+export async function revokeAssignment(
+  assignmentId: number,
+  rawReason: string,
+): Promise<RevokeResult> {
+  const reason = normalizeReason(rawReason)
+  if (!isValidAssignmentId(assignmentId) || reason === null) return { status: 'invalid' }
+  return runLifecycleWrite(assignmentId, 'assignment', () => postRevoke(assignmentId, reason))
+}
+
+/** LEADER reopens a completed assignment by its id with a non-blank `reason` and the task's `taskVersion`. */
+export async function reopenAssignment(
+  assignmentId: number,
+  rawReason: string,
+  taskVersion: number,
+): Promise<LifecycleResult> {
+  const reason = normalizeReason(rawReason)
+  if (!isValidAssignmentId(assignmentId) || reason === null || !isValidTaskVersion(taskVersion)) {
+    return { status: 'invalid' }
+  }
+  return runLifecycleWrite(assignmentId, 'assignment', () =>
+    postReopenTask(assignmentId, reason, taskVersion),
+  )
+}
+
+/** LEADER cancels an assigned task by `taskId` with a non-blank `reason` and the task's `taskVersion`. */
+export async function cancelTask(
+  taskId: number,
+  rawReason: string,
+  taskVersion: number,
+): Promise<LifecycleResult> {
+  const reason = normalizeReason(rawReason)
+  if (!isValidAssignmentId(taskId) || reason === null || !isValidTaskVersion(taskVersion)) {
+    return { status: 'invalid' }
+  }
+  return runLifecycleWrite(taskId, 'task', () => postCancelTask(taskId, reason, taskVersion))
 }
 
 export function subscribeAssignments(listener: () => void): () => void {

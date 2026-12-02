@@ -212,7 +212,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.code").value("ASSIGNMENT_ALREADY_ACTIVE"));
 
 		// REVOKED -> a new assignment of the same task is allowed
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + first + "/revoke", null).andExpect(status().isOk());
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + first + "/revoke", "{\"reason\":\"Leader revoked for the test\"}").andExpect(status().isOk());
 		callAuthenticated(HttpMethod.POST, "/v1/assignments", reassignBody(taskId, memberB.getId()))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.data.task.taskId").value(taskId))
@@ -330,20 +330,20 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		String acceptedAt = JsonPath.read(callAs(memberB, HttpMethod.POST, "/v1/assignments/" + accepted + "/accept",
 				null).andReturn().getResponse().getContentAsString(), "$.data.respondedAt");
 
-		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", null)
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isForbidden());
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", null)
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.assignmentStatus").value("REVOKED"))
 				.andExpect(jsonPath("$.data.respondedAt").value(nullValue()));
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + accepted + "/revoke", null)
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + accepted + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.assignmentStatus").value("REVOKED"))
 				.andExpect(jsonPath("$.data.respondedAt").value(acceptedAt));
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", null)
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + pending + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + (pending + 1000) + "/revoke", null)
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + (pending + 1000) + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isNotFound());
 	}
 
@@ -357,15 +357,52 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
 				.andExpect(status().isForbidden());
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/revoke", null)
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isForbidden());
 		callAs(memberB, HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data[*].id").value(contains((int) id)))
 				.andExpect(jsonPath("$.data[0].assignedByUserId").value(leader.getId()));
-		callAs(memberB, HttpMethod.POST, "/v1/assignments/" + id + "/revoke", null)
+		callAs(memberB, HttpMethod.POST, "/v1/assignments/" + id + "/revoke", "{\"reason\":\"Leader revoked for the test\"}")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.assignmentStatus").value("REVOKED"));
+	}
+
+	// ---------- GET /v1/assignments/{id}: destination of a TASK_ASSIGNMENT notification (WP-4) ----------
+
+	@Test
+	void destinationIsReadableOnlyByTheCurrentLeaderAndHoldsOnlyGroupAndTask() throws Exception {
+		long id = createAssignment(memberC);
+		long taskId = taskIdOf(id);
+
+		callAuthenticated(HttpMethod.GET, "/v1/assignments/" + id, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.groupId").value(group.getId()))
+				.andExpect(jsonPath("$.data.taskId").value(taskId))
+				.andExpect(jsonPath("$.data.length()").value(2));
+		// Missing assignment: 404 (checked before the right).
+		callAuthenticated(HttpMethod.GET, "/v1/assignments/" + (id + 1000), null).andExpect(status().isNotFound());
+		// The assignee, a member and an outsider are denied: 403, nothing about the assignment is returned.
+		callAs(memberC, HttpMethod.GET, "/v1/assignments/" + id, null)
+				.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+		callAs(memberB, HttpMethod.GET, "/v1/assignments/" + id, null).andExpect(status().isForbidden());
+		User outsider = newUser("outsider@example.com");
+		callAs(outsider, HttpMethod.GET, "/v1/assignments/" + id, null).andExpect(status().isForbidden());
+		callAnonymous(HttpMethod.GET, "/v1/assignments/" + id, null).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void afterATransferTheFormerLeaderIsDeniedAndTheNewLeaderIsServed() throws Exception {
+		long id = createAssignment(memberC);
+		callAuthenticated(HttpMethod.POST, "/v1/groups/" + group.getId() + "/transfer-leadership",
+				"{\"newLeaderUserId\":" + memberB.getId() + "}")
+				.andExpect(status().isOk());
+
+		callAuthenticated(HttpMethod.GET, "/v1/assignments/" + id, null).andExpect(status().isForbidden());
+		callAs(memberB, HttpMethod.GET, "/v1/assignments/" + id, null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.groupId").value(group.getId()))
+				.andExpect(jsonPath("$.data.taskId").value(taskIdOf(id)));
 	}
 
 	// ---------- PATCH /v1/assignments/{id}/task-status (AS-03, D17) ----------
@@ -392,15 +429,37 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 	}
 
 	@Test
-	void assigneeMayCompleteAndReopenTheTask() throws Exception {
+	void assigneeCompletesButOnlyTheLeaderReopens() throws Exception {
 		long id = acceptedAssignment(memberC);
 		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("COMPLETED", 0))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.task.taskStatus").value("COMPLETED"));
+		// WP-4 (changes D17): the assignee cannot move a COMPLETED task, and a repeated completion is a conflict.
 		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("TODO", 1))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
+		callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("COMPLETED", 1))
+				.andExpect(status().isConflict());
+		// Only the current LEADER reopens, with a nonblank reason and the task version.
+		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + id + "/reopen", "{\"reason\":\"Redo\",\"version\":1}")
+				.andExpect(status().isForbidden());
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/reopen", "{\"reason\":\"  \",\"version\":1}")
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/reopen", "{\"reason\":\"Redo\",\"version\":0}")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("STALE_VERSION"));
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/reopen", "{\"reason\":\"Redo\",\"version\":1}")
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.task.taskStatus").value("TODO"))
-				.andExpect(jsonPath("$.data.task.taskVersion").value(2));
+				.andExpect(jsonPath("$.data.task.taskVersion").value(2))
+				.andExpect(jsonPath("$.data.assignmentStatus").value("ACCEPTED"));
+		// A retry of the same reopen neither re-opens nor duplicates anything.
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + id + "/reopen", "{\"reason\":\"Redo\",\"version\":1}")
+				.andExpect(status().isConflict());
+		assertThat(jdbc.queryForObject(
+				"SELECT COUNT(*) FROM assignment_history WHERE assignment_id = ? AND event_type = 'TASK_REOPENED'",
+				Integer.class, id)).isEqualTo(1);
 	}
 
 	@Test
@@ -457,7 +516,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + declined + "/decline", "{\"reason\":\"No\"}")
 				.andExpect(status().isOk());
 		long revoked = acceptedAssignment(memberC);
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + revoked + "/revoke", null).andExpect(status().isOk());
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + revoked + "/revoke", "{\"reason\":\"Leader revoked for the test\"}").andExpect(status().isOk());
 
 		for (long id : List.of(pending, declined, revoked)) {
 			callAs(memberC, HttpMethod.PATCH, taskStatusUri(id), taskStatusBody("IN_PROGRESS", 0))
@@ -523,7 +582,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 	// ---------- BE-A1 (D18): group work only while an ACTIVE member ----------
 
 	@Test
-	void formerMembersGroupWorkIsIgnoredAndCountsAgainWhenAddedBack() throws Exception {
+	void leavingEndsTheAssignmentsAndRejoiningNeedsAFreshOne() throws Exception {
 		long accepted = acceptedAssignment(memberC);
 		long pending = createAssignment(memberC);
 		long acceptedTask = taskIdOf(accepted);
@@ -535,42 +594,48 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		assertThat(taskApi.schedulableTasks(memberC.getId(), assignmentApi.acceptedTaskIds(memberC.getId())))
 				.extracting(SchedulableTask::taskId)
 				.doesNotContain(acceptedTask);
-		// Q8: the inbox hides the left group's assignments; the LEADER's group list is unchanged.
+		// WP-4 (changes D18): the assignments end with the reason MEMBERSHIP_ENDED; the LEADER's list shows both.
+		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data", hasSize(2)))
+				.andExpect(jsonPath("$.data[*].assignmentStatus").value(contains("REVOKED", "REVOKED")))
+				.andExpect(jsonPath("$.data[*].endedReasonCode").value(contains("MEMBERSHIP_ENDED", "MEMBERSHIP_ENDED")));
+		// The inbox hides the left group's assignments.
 		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data", hasSize(0)));
-		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data", hasSize(2)));
-		// A former member can no longer answer.
+		// A former member can no longer answer (membership is checked before the assignment status).
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", null)
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/decline", "{\"reason\":\"No\"}")
 				.andExpect(status().isForbidden());
-		// Shared guard (D18): membership is checked before the assignment status, so 403 even though PENDING.
 		callAs(memberC, HttpMethod.PATCH, "/v1/assignments/" + pending + "/task-status",
 				"{\"status\":\"IN_PROGRESS\",\"version\":0}")
 				.andExpect(status().isForbidden());
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
-				.isEqualTo("PENDING");
-		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, accepted))
-				.as("read-time filter: no row is changed")
-				.isEqualTo("ACCEPTED");
+				.isEqualTo("REVOKED");
+		assertThat(jdbc.queryForObject("SELECT ended_reason_code FROM task_assignments WHERE id = ?",
+				String.class, accepted)).isEqualTo("MEMBERSHIP_ENDED");
+		assertThat(jdbc.queryForObject(
+				"SELECT COUNT(*) FROM assignment_history WHERE assignment_id = ? AND event_type = 'MEMBERSHIP_ENDED'",
+				Integer.class, accepted)).isEqualTo(1);
 
-		// Q7: added back → the stored assignments count again.
+		// Rejoining does not revive the old assignment: a new one is needed.
 		String invited = callAuthenticated(HttpMethod.POST, "/v1/groups/" + group.getId() + "/invitations",
 				"{\"email\":\"" + memberC.getEmail() + "\"}")
 				.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
 		callAs(memberC, HttpMethod.POST,
 				"/v1/group-invitations/" + ((Number) JsonPath.read(invited, "$.data.id")).longValue() + "/accept", null)
 				.andExpect(status().isOk());
-		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).containsExactly(acceptedTask);
-		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.data", hasSize(2)));
+		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).isEmpty();
 		callAs(memberC, HttpMethod.POST, "/v1/assignments/" + pending + "/accept", null)
-				.andExpect(status().isOk());
+				.andExpect(status().isConflict());
+		callAuthenticated(HttpMethod.POST, "/v1/assignments",
+				"{\"assigneeUserId\":" + memberC.getId() + ",\"taskId\":" + acceptedTask + "}")
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.data.assignmentStatus").value("PENDING"))
+				.andExpect(jsonPath("$.data.task.taskId").value(acceptedTask));
 	}
 
 	@Test
@@ -591,8 +656,11 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 		callAs(memberC, HttpMethod.GET, "/v1/assignments", null)
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data[*].id").value(contains((int) inOther)));
-		// Read-time filter: the left group's row is untouched and its LEADER still sees it.
+		// WP-4: only the left group's row is ended (MEMBERSHIP_ENDED) and its LEADER still sees it; the other
+		// group's assignment is untouched.
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, inFirst))
+				.isEqualTo("REVOKED");
+		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, inOther))
 				.isEqualTo("ACCEPTED");
 		callAuthenticated(HttpMethod.GET, "/v1/assignments?groupId=" + group.getId(), null)
 				.andExpect(status().isOk())
@@ -617,7 +685,7 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 				.containsExactly(taskIdOf(accepted))
 				.doesNotContain(taskIdOf(pending), taskIdOf(declined));
 
-		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + accepted + "/revoke", null).andExpect(status().isOk());
+		callAuthenticated(HttpMethod.POST, "/v1/assignments/" + accepted + "/revoke", "{\"reason\":\"Leader revoked for the test\"}").andExpect(status().isOk());
 		assertThat(assignmentApi.acceptedTaskIds(memberC.getId())).isEmpty();
 	}
 

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw, Undo2 } from 'lucide-react'
+import { Ban, RefreshCw, RotateCcw, Undo2, UserPlus } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import type { GroupMember } from '@/features/groups/api/groupsApi'
-import { ConfirmDialog } from '@/features/groups/components/ConfirmDialog'
 import { memberName } from '@/features/groups/labels'
 import { ApiError } from '@/lib/apiClient'
 
 import {
   ASSIGNMENT_STATUS_LABEL,
+  canCancelTask,
+  canReassignTask,
+  canReopen,
   canRevoke,
   labelOf,
   PRIORITY_LABEL,
@@ -16,15 +18,19 @@ import {
   type Assignment,
 } from '../api/assignmentsApi'
 import {
+  cancelTask,
   openAssignments,
   refreshAssignments,
+  reopenAssignment,
   revokeAssignment,
   useGroupAssignments,
+  type LifecycleFailure,
+  type LifecycleResult,
   type RefreshResult,
-  type RevokeFailure,
-  type RevokeResult,
 } from '../groupAssignmentsStore'
 import { AssignTaskDialog } from './AssignTaskDialog'
+import { ReasonActionDialog } from './ReasonActionDialog'
+import { ReassignTaskDialog } from './ReassignTaskDialog'
 
 const HEADING_ID = 'assignments-heading'
 const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
@@ -40,25 +46,31 @@ function listErrorText(error: unknown): string {
   return error === undefined ? 'Không tải được danh sách giao việc.' : NETWORK
 }
 
-const REVOKE_TEXT: Record<RevokeFailure, string> = {
+const LIFECYCLE_TEXT: Record<LifecycleFailure, string> = {
   forbidden: 'Bạn không còn là trưởng nhóm. Thông tin nhóm đã được tải lại.',
   'group-missing': 'Nhóm không còn tồn tại. Thông tin đã được tải lại.',
   'assignment-missing': 'Giao việc này không còn tồn tại. Danh sách đã được tải lại.',
+  'task-missing': 'Công việc này không còn tồn tại. Danh sách đã được tải lại.',
+  'stale-version': 'Công việc vừa được cập nhật ở nơi khác. Danh sách đã được tải lại.',
   conflict:
-    'Giao việc này không còn thu hồi được (đã thay đổi trạng thái). Danh sách đã được tải lại.',
-  other: 'Không thu hồi được. Vui lòng thử lại.',
+    'Trạng thái công việc hoặc giao việc vừa thay đổi nên không thực hiện được. Danh sách đã được tải lại.',
+  other: 'Không thực hiện được thao tác. Vui lòng thử lại.',
 }
 
-/** Message for a finished revoke: null = success, undefined = dropped (another page/account), else the error. */
-function revokeMessage(result: RevokeResult): string | null | undefined {
+/** Message for a finished lifecycle write: null = success, undefined = dropped (another page/account), else error. */
+function lifecycleMessage(
+  result: LifecycleResult,
+  invalidMessage: string,
+): string | null | undefined {
   if (result.status === 'ok') return null
   if (result.status === 'stale') return undefined
+  if (result.status === 'invalid') return invalidMessage
   if (result.status === 'locked') {
     return 'Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.'
   }
   if (result.status === 'busy') return 'Đang có thao tác khác. Vui lòng thử lại sau giây lát.'
   if (result.kind === 'other' && !(result.error instanceof ApiError)) return NETWORK
-  return REVOKE_TEXT[result.kind]
+  return LIFECYCLE_TEXT[result.kind]
 }
 
 function formatDeadline(iso: string | undefined): string {
@@ -77,7 +89,9 @@ type PanelProps = {
   onAssignOpenChange: (open: boolean) => void
 }
 
-/** LEADER only (FE-AS-01): the group's assignments and "Thu hồi"; the page header opens "Giao việc". */
+type ActiveAction = 'revoke' | 'reopen' | 'cancel' | 'reassign' | null
+
+/** LEADER only (FE-AS-01): the group's assignments and lifecycle actions (revoke, reopen, cancel, reassign). */
 export function GroupAssignmentsPanel({
   groupId,
   members,
@@ -88,8 +102,10 @@ export function GroupAssignmentsPanel({
   const { list, pendingWrite, listPending } = useGroupAssignments()
   // The last chosen row stays set while its dialog closes, so Radix can return focus before unmount.
   const [target, setTarget] = useState<Assignment | null>(null)
-  const [revokeOpen, setRevokeOpen] = useState(false)
-  const [notice, setNotice] = useState<'created' | 'created-list-failed' | null>(null)
+  const [activeAction, setActiveAction] = useState<ActiveAction>(null)
+  const [notice, setNotice] = useState<
+    'created' | 'reassigned' | 'revoked' | 'reopened' | 'cancelled' | 'created-list-failed' | null
+  >(null)
   // An unconfirmed create keeps its draft in the dialog; the banner lets the user reopen it after checking the list.
   const [hasDraft, setHasDraft] = useState(false)
   // Opening the dialog (from here or the page header) clears the last notice; adjusted during render.
@@ -103,6 +119,13 @@ export function GroupAssignmentsPanel({
 
   const handleCreated = useCallback((listRefresh: Promise<RefreshResult>) => {
     setNotice('created')
+    void listRefresh.then((result) => {
+      if (result === 'error' || result === 'lost') setNotice('created-list-failed')
+    })
+  }, [])
+
+  const handleReassigned = useCallback((listRefresh: Promise<RefreshResult>) => {
+    setNotice('reassigned')
     void listRefresh.then((result) => {
       if (result === 'error' || result === 'lost') setNotice('created-list-failed')
     })
@@ -149,6 +172,10 @@ export function GroupAssignmentsPanel({
 
       <p role="status" aria-live="polite" className="mt-3 text-sm text-foreground">
         {notice === 'created' && 'Đã giao việc.'}
+        {notice === 'reassigned' && 'Đã giao lại công việc.'}
+        {notice === 'revoked' && 'Đã thu hồi giao việc (công việc vẫn mở để giao lại hoặc hủy).'}
+        {notice === 'reopened' && 'Đã mở lại công việc cho người nhận.'}
+        {notice === 'cancelled' && 'Đã hủy công việc.'}
         {notice === 'created-list-failed' &&
           'Đã giao việc, nhưng chưa tải lại được danh sách. Hãy bấm "Tải lại".'}
       </p>
@@ -211,52 +238,114 @@ export function GroupAssignmentsPanel({
 
       {list.items.length > 0 && (
         <ul className="mt-4 divide-y divide-border">
-          {list.items.map((assignment) => (
-            <li
-              key={assignment.id}
-              className="flex flex-wrap items-start justify-between gap-3 py-4"
-            >
-              <div className="min-w-0 space-y-1">
-                <p className="font-medium text-foreground">
-                  {assignment.task?.title ?? 'Công việc không có tiêu đề'}
-                </p>
-                <p className="text-sm text-muted-foreground">
-                  Giao cho {nameOf(assignment.assigneeUserId)} · Ưu tiên{' '}
-                  {labelOf(PRIORITY_LABEL, assignment.task?.priority)} ·{' '}
-                  {formatDeadline(assignment.task?.deadline)}
-                </p>
-                <p className="flex flex-wrap gap-2 text-xs">
-                  <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
-                    Giao việc: {labelOf(ASSIGNMENT_STATUS_LABEL, assignment.assignmentStatus)}
-                  </span>
-                  <span className="rounded-full bg-muted px-2.5 py-0.5 font-semibold text-foreground">
-                    Công việc: {labelOf(TASK_STATUS_LABEL, assignment.task?.taskStatus)}
-                  </span>
-                </p>
-                {assignment.declineReason && (
-                  <p className="text-sm text-foreground">
-                    Lý do từ chối: {assignment.declineReason}
+          {list.items.map((assignment) => {
+            const title = assignment.task?.title ?? 'Công việc không có tiêu đề'
+            const showRevoke = canRevoke(assignment)
+            const showReopen = canReopen(assignment)
+            const showCancel = canCancelTask(assignment)
+            const showReassign = canReassignTask(assignment, list.items)
+            return (
+              <li
+                key={assignment.id}
+                className="flex flex-wrap items-start justify-between gap-3 py-4"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium text-foreground">{title}</p>
+                  <p className="text-sm text-muted-foreground">
+                    Giao cho {nameOf(assignment.assigneeUserId)} · Ưu tiên{' '}
+                    {labelOf(PRIORITY_LABEL, assignment.task?.priority)} ·{' '}
+                    {formatDeadline(assignment.task?.deadline)}
                   </p>
+                  <p className="flex flex-wrap gap-2 text-xs">
+                    <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
+                      Giao việc: {labelOf(ASSIGNMENT_STATUS_LABEL, assignment.assignmentStatus)}
+                    </span>
+                    <span className="rounded-full bg-muted px-2.5 py-0.5 font-semibold text-foreground">
+                      Công việc: {labelOf(TASK_STATUS_LABEL, assignment.task?.taskStatus)}
+                    </span>
+                  </p>
+                  {assignment.declineReason && (
+                    <p className="text-sm text-foreground">
+                      Lý do từ chối: {assignment.declineReason}
+                    </p>
+                  )}
+                  {assignment.endedReasonText && (
+                    <p className="text-sm text-foreground">
+                      Lý do kết thúc: {assignment.endedReasonText}
+                    </p>
+                  )}
+                </div>
+                {(showRevoke || showReopen || showReassign || showCancel) && (
+                  <div className="flex flex-wrap gap-2">
+                    {showReopen && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pendingWrite}
+                        aria-label={`Mở lại công việc ${title}`.trim()}
+                        onClick={() => {
+                          setTarget(assignment)
+                          setActiveAction('reopen')
+                        }}
+                      >
+                        <RotateCcw aria-hidden="true" />
+                        Mở lại
+                      </Button>
+                    )}
+                    {showReassign && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pendingWrite}
+                        aria-label={`Giao lại công việc ${title}`.trim()}
+                        onClick={() => {
+                          setTarget(assignment)
+                          setActiveAction('reassign')
+                        }}
+                      >
+                        <UserPlus aria-hidden="true" />
+                        Giao lại
+                      </Button>
+                    )}
+                    {showRevoke && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={pendingWrite}
+                        aria-label={`Thu hồi giao việc ${title}`.trim()}
+                        onClick={() => {
+                          setTarget(assignment)
+                          setActiveAction('revoke')
+                        }}
+                      >
+                        <Undo2 aria-hidden="true" />
+                        Thu hồi
+                      </Button>
+                    )}
+                    {showCancel && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11 text-destructive hover:text-destructive"
+                        disabled={pendingWrite}
+                        aria-label={`Hủy công việc ${title}`.trim()}
+                        onClick={() => {
+                          setTarget(assignment)
+                          setActiveAction('cancel')
+                        }}
+                      >
+                        <Ban aria-hidden="true" />
+                        Hủy việc
+                      </Button>
+                    )}
+                  </div>
                 )}
-              </div>
-              {canRevoke(assignment) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11"
-                  disabled={pendingWrite}
-                  aria-label={`Thu hồi giao việc ${assignment.task?.title ?? ''}`.trim()}
-                  onClick={() => {
-                    setTarget(assignment)
-                    setRevokeOpen(true)
-                  }}
-                >
-                  <Undo2 aria-hidden="true" />
-                  Thu hồi
-                </Button>
-              )}
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
       )}
 
@@ -273,21 +362,103 @@ export function GroupAssignmentsPanel({
       />
 
       {target && (
-        <ConfirmDialog
-          open={revokeOpen}
-          onOpenChange={setRevokeOpen}
-          title="Thu hồi giao việc"
-          confirmLabel="Thu hồi"
-          destructive
-          busy={pendingWrite}
-          onConfirm={async () => revokeMessage(await revokeAssignment(target.id as number))}
-          focusFallback={headingElement}
-        >
-          <p className="text-sm text-foreground">
-            Thu hồi giao việc <strong className="font-semibold">{target.task?.title}</strong> cho{' '}
-            {nameOf(target.assigneeUserId)}? Thành viên sẽ không còn thấy việc này để phản hồi.
-          </p>
-        </ConfirmDialog>
+        <>
+          <ReasonActionDialog
+            open={activeAction === 'revoke'}
+            onOpenChange={(open) => {
+              if (!open) setActiveAction(null)
+            }}
+            title="Thu hồi giao việc"
+            reasonLabel="Lý do thu hồi"
+            reasonPlaceholder="Nhập lý do thu hồi giao việc..."
+            emptyReasonError="Vui lòng nhập lý do thu hồi."
+            confirmLabel="Thu hồi"
+            destructive
+            busy={pendingWrite}
+            focusFallback={headingElement}
+            onConfirm={async (reason) => {
+              const result = await revokeAssignment(target.id as number, reason)
+              if (result.status === 'ok') setNotice('revoked')
+              return lifecycleMessage(result, 'Vui lòng nhập lý do thu hồi.')
+            }}
+          >
+            <p className="text-sm text-foreground">
+              Thu hồi giao việc <strong className="font-semibold">{target.task?.title}</strong> cho{' '}
+              {nameOf(target.assigneeUserId)}? Công việc sẽ không bị hủy và có thể giao lại cho
+              thành viên khác.
+            </p>
+          </ReasonActionDialog>
+
+          <ReasonActionDialog
+            open={activeAction === 'reopen'}
+            onOpenChange={(open) => {
+              if (!open) setActiveAction(null)
+            }}
+            title="Mở lại công việc"
+            reasonLabel="Lý do mở lại"
+            reasonPlaceholder="Nhập lý do cần làm lại hoặc bổ sung..."
+            emptyReasonError="Vui lòng nhập lý do mở lại."
+            confirmLabel="Mở lại"
+            busy={pendingWrite}
+            focusFallback={headingElement}
+            onConfirm={async (reason) => {
+              const version = target.task?.taskVersion
+              if (version === undefined) return 'Thiếu phiên bản công việc. Hãy tải lại danh sách.'
+              const result = await reopenAssignment(target.id as number, reason, version)
+              if (result.status === 'ok') setNotice('reopened')
+              return lifecycleMessage(result, 'Vui lòng nhập lý do mở lại.')
+            }}
+          >
+            <p className="text-sm text-foreground">
+              Mở lại công việc <strong className="font-semibold">{target.task?.title}</strong> của{' '}
+              {nameOf(target.assigneeUserId)} về trạng thái cần làm?
+            </p>
+          </ReasonActionDialog>
+
+          <ReasonActionDialog
+            open={activeAction === 'cancel'}
+            onOpenChange={(open) => {
+              if (!open) setActiveAction(null)
+            }}
+            title="Hủy công việc"
+            reasonLabel="Lý do hủy"
+            reasonPlaceholder="Nhập lý do hủy công việc..."
+            emptyReasonError="Vui lòng nhập lý do hủy."
+            confirmLabel="Hủy công việc"
+            destructive
+            busy={pendingWrite}
+            focusFallback={headingElement}
+            onConfirm={async (reason) => {
+              const taskId = target.task?.taskId
+              const version = target.task?.taskVersion
+              if (taskId === undefined || version === undefined) {
+                return 'Thiếu thông tin công việc. Hãy tải lại danh sách.'
+              }
+              const result = await cancelTask(taskId, reason, version)
+              if (result.status === 'ok') setNotice('cancelled')
+              return lifecycleMessage(result, 'Vui lòng nhập lý do hủy.')
+            }}
+          >
+            <p className="text-sm text-foreground">
+              Hủy hẳn công việc <strong className="font-semibold">{target.task?.title}</strong>? Các
+              phiên lịch đề xuất liên quan chưa xác nhận có thể bị vô hiệu hóa.
+            </p>
+          </ReasonActionDialog>
+
+          <ReassignTaskDialog
+            open={activeAction === 'reassign'}
+            onOpenChange={(open) => {
+              if (!open) setActiveAction(null)
+            }}
+            target={target}
+            members={members}
+            myUserId={myUserId}
+            pendingWrite={pendingWrite}
+            listPending={listPending}
+            onReassigned={handleReassigned}
+            focusFallback={headingElement}
+          />
+        </>
       )}
     </section>
   )

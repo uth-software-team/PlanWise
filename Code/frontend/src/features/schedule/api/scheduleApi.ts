@@ -1,5 +1,5 @@
 import { ApiError, apiRequest, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
-import { checkServerZone } from '../calendarTime'
+import { checkServerZone, isBeforePlannedEnd, type CompletableSession } from '../calendarTime'
 import type {
   CalendarData,
   CalendarFixedEvent,
@@ -8,7 +8,9 @@ import type {
   ConfirmRequest,
   GenerateScheduleRequest,
   ProposalBatchResponse,
+  ProposedSession,
   ScheduleGridSession,
+  SessionCompleteRequest,
   SessionEditRequest,
 } from '../types'
 
@@ -77,6 +79,13 @@ export const scheduleApi = {
     })
   },
 
+  completeSession(sessionId: number, request: SessionCompleteRequest): Promise<ProposedSession> {
+    return apiRequest<ProposedSession>(`/schedules/sessions/${sessionId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+  },
+
   /**
    * GET /v1/calendar for [start, end): the fixed-event occurrences (ONCE and WEEKLY, already expanded by the
    * backend), the CONFIRMED and COMPLETED sessions, and the zone the server used. PROPOSED sessions come from the
@@ -86,11 +95,20 @@ export const scheduleApi = {
   async getCalendar(startIso: string, endIso: string): Promise<CalendarData> {
     const params = new URLSearchParams({ start: startIso, end: endIso })
     const calendar = await apiRequest<CalendarResponse>(`/calendar?${params.toString()}`)
-    const sessions = (calendar?.sessions ?? []).flatMap((s) =>
-      COMMITTED_STATUSES.has(s.status)
-        ? [{ ...s, status: s.status as CommittedSession['status'] }]
-        : [],
-    )
+    const sessions = (calendar?.sessions ?? []).flatMap((s) => {
+      if (!COMMITTED_STATUSES.has(s.status)) return []
+      const version =
+        typeof s.version === 'number' && Number.isSafeInteger(s.version) && s.version >= 0
+          ? s.version
+          : undefined
+      return [
+        {
+          ...s,
+          status: s.status as CommittedSession['status'],
+          ...(version === undefined ? {} : { version }),
+        },
+      ]
+    })
     const fixedEvents = (calendar?.fixedEvents ?? []).flatMap((raw) => {
       const event = readFixedEvent(raw)
       return event ? [event] : []
@@ -158,6 +176,7 @@ export interface ScheduleState {
   pageError: string | null
   generateError: string | null
   sessionError: string | null
+  earlyCompletePrompt: CompletableSession | null
   isBusy: boolean
 }
 
@@ -171,11 +190,25 @@ export const INITIAL_SCHEDULE_STATE: ScheduleState = {
   pageError: null,
   generateError: null,
   sessionError: null,
+  earlyCompletePrompt: null,
   isBusy: false,
 }
 
 function describeError(err: unknown, fallback: string): string {
   return err instanceof ApiError ? `${err.code}: ${err.message}` : fallback
+}
+
+function describeCompleteSessionError(err: unknown): string {
+  if (!(err instanceof ApiError)) return 'Không hoàn thành được phiên.'
+  if (err.code === 'STALE_VERSION') {
+    return 'Phiên này vừa được cập nhật ở nơi khác. Lịch đã được tải lại; hãy kiểm tra rồi thử lại.'
+  }
+  if (err.code === 'DATA_CONFLICT') {
+    return 'Phiên này không đủ điều kiện hoàn thành (hoặc là phiên cũ / công việc đã thay đổi trạng thái).'
+  }
+  if (err.status === 403) return 'Bạn không có quyền hoàn thành phiên này.'
+  if (err.status === 404) return 'Không tìm thấy phiên lịch này. Lịch đã được tải lại.'
+  return describeError(err, 'Không hoàn thành được phiên.')
 }
 
 /**
@@ -419,6 +452,58 @@ export function createScheduleController(
     }
   }
 
+  function runCompleteSession(
+    sessionId: number,
+    sessionVersion: number,
+    clearPrompt: boolean,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0 || state.isBusy) {
+      return Promise.resolve(false)
+    }
+    return act(
+      clearPrompt ? { sessionError: null, earlyCompletePrompt: null } : { sessionError: null },
+      () => scheduleApi.completeSession(sessionId, { version: sessionVersion }),
+      (returned) => {
+        if (state.calendar.status === 'ready') {
+          const nextStatus: CommittedSession['status'] =
+            returned.status === 'COMPLETED' ? 'COMPLETED' : 'CONFIRMED'
+          const nextVersion =
+            typeof returned.version === 'number' &&
+            Number.isSafeInteger(returned.version) &&
+            returned.version >= 0
+              ? returned.version
+              : undefined
+          set({
+            calendar: {
+              ...state.calendar,
+              sessions: state.calendar.sessions.map((item) =>
+                item.sessionId === sessionId
+                  ? {
+                      ...item,
+                      startAt: returned.startAt ?? item.startAt,
+                      endAt: returned.endAt ?? item.endAt,
+                      status: nextStatus,
+                      ...(nextVersion === undefined ? {} : { version: nextVersion }),
+                    }
+                  : item,
+              ),
+            },
+          })
+        }
+        void load()
+      },
+      (err) => {
+        if (
+          err instanceof ApiError &&
+          (err.status === 409 || err.status === 404 || err.status === 403)
+        ) {
+          void load()
+        }
+        return { sessionError: describeCompleteSessionError(err) }
+      },
+    )
+  }
+
   return {
     getState: (): ScheduleState => state,
 
@@ -495,6 +580,49 @@ export function createScheduleController(
         rememberProposal,
         (err) => ({ sessionError: describeError(err, 'Không xoá được phiên.') }),
       ),
+
+    completeSession: (sessionId: number, sessionVersion: number): Promise<boolean> =>
+      runCompleteSession(sessionId, sessionVersion, false),
+
+    /**
+     * Initiates session completion from the UI: if `nowMs` is before `target.endAt`, opens the
+     * early-completion confirmation prompt without sending any request; otherwise completes immediately.
+     */
+    requestCompleteSession: (
+      target: CompletableSession,
+      nowMs: number = Date.now(),
+    ): Promise<boolean> => {
+      if (!Number.isSafeInteger(target.version) || target.version < 0 || state.isBusy) {
+        return Promise.resolve(false)
+      }
+      if (accountChangedInStorage()) {
+        void load()
+        return Promise.resolve(false)
+      }
+      if (isBeforePlannedEnd(target.endAt, nowMs)) {
+        set({ earlyCompletePrompt: target, sessionError: null })
+        return Promise.resolve(false)
+      }
+      return runCompleteSession(target.sessionId, target.version, true)
+    },
+
+    cancelEarlyComplete(): void {
+      if (accountChangedInStorage()) {
+        void load()
+        return
+      }
+      if (state.earlyCompletePrompt !== null) set({ earlyCompletePrompt: null })
+    },
+
+    confirmEarlyComplete: (): Promise<boolean> => {
+      if (accountChangedInStorage()) {
+        void load()
+        return Promise.resolve(false)
+      }
+      const target = state.earlyCompletePrompt
+      if (target === null || state.isBusy) return Promise.resolve(false)
+      return runCompleteSession(target.sessionId, target.version, true)
+    },
 
     /** Reloads the proposal again after a failed stale-Confirm recovery. Never sends a Confirm. */
     retryStaleRecovery(): void {

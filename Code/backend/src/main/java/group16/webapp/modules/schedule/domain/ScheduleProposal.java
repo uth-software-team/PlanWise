@@ -46,6 +46,9 @@ public class ScheduleProposal extends BaseEntity {
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
 
+    @Column(name = "cancel_reason", length = 32)
+    private String cancelReason;
+
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
     public LocalDate getWeekStart() { return weekStart; }
@@ -63,4 +66,11 @@ public class ScheduleProposal extends BaseEntity {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getConfirmedAt() { return confirmedAt; }
     public void setConfirmedAt(Instant confirmedAt) { this.confirmedAt = confirmedAt; }
+    public String getCancelReason() { return cancelReason; }
+
+    /** Cancels the batch with a short reason code (V18 cancel_reason). */
+    public void cancel(String reason) {
+        this.status = ProposalStatus.CANCELLED;
+        this.cancelReason = reason;
+    }
 }
