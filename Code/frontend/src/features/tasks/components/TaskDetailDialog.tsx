@@ -55,7 +55,7 @@ export function TaskDetailDialog({
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Mô tả
             </p>
-            <p className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-3 text-sm text-foreground">
+            <p className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-3 text-sm wrap-anywhere text-foreground">
               {task.description.trim() ? task.description : 'Không có mô tả chi tiết.'}
             </p>
           </div>

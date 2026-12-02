@@ -109,7 +109,7 @@ export function ResetPasswordPage() {
           type="password"
           autoComplete="new-password"
           placeholder="Tối thiểu 8 ký tự"
-          hint="Ít nhất 8 ký tự, tối đa 72 byte (chữ có dấu chiếm nhiều byte hơn)."
+          hint="Ít nhất 8 ký tự, có chữ in hoa, chữ số và ký tự đặc biệt (ví dụ @ # ! $ %); tối đa 72 byte (chữ có dấu chiếm nhiều byte hơn)."
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.newPassword}
