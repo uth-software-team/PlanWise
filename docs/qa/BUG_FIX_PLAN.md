@@ -162,25 +162,24 @@ links too)". Expected TREE `0b6ecbb87a11916802bd859dc4b7ca4cddba2057`, MSG sha25
 
 ## Next phases (not approved)
 
-Status by evidence (2026-12-03). Every branch is from `develop` `d6a3e91` and uncommitted; TV1 commits (D13). On
-2026-12-03 each working tree was re-checked against its expected TREE above: all match.
+Status by evidence (2026-12-03). Each fix branch was committed by TV1 (one commit on `d6a3e91`, tree equal to the
+expected TREE above) and merged into `develop` by PR #122–#128; `develop` = `398d091`. `git diff d6a3e91 398d091`
+touches exactly the 25 files of the 7 commits; the 3 files changed by two branches (`RegisterPage.tsx`,
+`Code/frontend/CLAUDE.md`, `check-api-client.mjs`) hold both changes. CI, review and merge records on the PRs were
+not read by Claude (TV1's post-merge checks, WORKFLOW §7.1 step 8).
 
 | Phase | Scope | Status | Evidence |
 |---|---|---|---|
-| P0 | Reproduction | Automated cases run | P0-1..P0-5 on H2, PostgreSQL 16 (Testcontainers) and the FE module with fake fetch; see "Results by bug". Test files stay local (not merged). |
-| P1 | BUG-09 | Result on its own branch | `fix/schedule-task-delete-sessions`: `TaskDeleteSchedulePgTests` 9/9, mutations caught, full `build pgTest` exit 0. |
-| P2 | BUG-06, BUG-05 docs | Results on their own branches | `fix/availability-fixed-event-field-errors`: full `build pgTest` exit 0, FE gates OK. `docs/backend-token-ttl`: docs only, no test needed. |
-| P3 | BUG-02/04, 03, 08-FE, 10, 14 hints | Results on their own branches | `fix/fe-schedule-conflicts-reload`: `check:api-client` 196/196. `fix/fe-task-title-password-hints`: 191/191, build OK. |
-| P4 | Decisions; BUG-14 confirm field | Decided; result on its own branch | BUG-07/11 kept. `fix/fe-register-confirm-password`: `check:api-client` 192/192. |
-| P5 | Regression after integration | **Waiting for TV1 approval** | To run on `develop` once the fix branches are merged: full `./gradlew --offline --rerun-tasks build pgTest` and FE `format:check`, `lint`, `build`, `check:theme`, `check:api-client` (expected 197 checks: 191 + T33a–e + T24c). Not run. |
+| P0 | Reproduction | Done | P0-1..P0-5 on H2, PostgreSQL 16 (Testcontainers) and the FE module with fake fetch; see "Results by bug". Test files deleted, never merged (TV1). |
+| P1 | BUG-09 | Merged (#123) | `TaskDeleteSchedulePgTests` 9/9, mutations caught. |
+| P2 | BUG-06, BUG-05 docs | Merged (#126, #127) | Field errors + OpenAPI description; D3b says 5 min. |
+| P3 | BUG-02/04, 03, 08-FE, 10, 14 hints | Merged (#124, #125) | T33a–e; `wrap-anywhere`; password hints. |
+| P4 | Decisions; BUG-14 confirm field | Merged (#128); BUG-07/11 kept | T24c. |
+| P5 | Regression on `develop` `398d091` | **PASS** (2026-12-03, approved by TV1) | Clean detached worktree. `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Ho_Chi_Minh ./gradlew --offline --rerun-tasks build pgTest`: exit 0, `test` 70 files 774 tests, `pgTest` 27 files 354 tests, 0 failures/errors/skipped. `exportOpenApi`: snapshot unchanged. FE `npm ci`, `tsc -b`, `format:check`, `lint`, `build` OK; `check:theme` 13/13; `check:api-client` 197/197; `gen:api`: `schema.d.ts` unchanged. |
 
-No branch has been through CI, peer review or Codex review yet. Merge order is free: `git merge-file` found no
-conflict between the branches that share files (`RegisterPage.tsx`, `Code/frontend/CLAUDE.md`,
-`check-api-client.mjs`).
-
-Waiting for the tester (not covered by any automated run):
+Waiting for the tester (not covered by any automated run; now on `develop`):
 - P0-6 (BUG-05): one registration matched with its Mailpit message (times, click result, log line; no link or token).
-- P0-7 (BUG-10): 255-character title without spaces at 320 px, light and dark, on the P3 branch.
+- P0-7 (BUG-10): 255-character title without spaces at 320 px, light and dark.
 - BUG-01 and BUG-08 (BE): build, steps, IDs, version, HTTP status and error code, with credentials masked.
 
 `hotfix/*` from `main` only if TV1 declares a demo blocker.
