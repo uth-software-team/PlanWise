@@ -49,7 +49,7 @@ Evidence source: **PG** = PostgreSQL run, **H2** = HTTP run on H2, **FF** = fake
 | 02 | CONFIRMED_BUG (FE) | After a failed write the controller re-reads the proposal only for Edit + `409 STALE_VERSION` (`GET /calendar` + `GET /schedules/proposals/5`, version 1 → 2 on screen). Edit 404 / 409 `DATA_CONFLICT`, Delete 404 / 409 `STALE_VERSION` / 409 `DATA_CONFLICT`, Discard 404 / 409 `STALE_VERSION` / 409 `DATA_CONFLICT`: no request after the write, stale version 1 stays on screen. Every case sent the write exactly once. | FF | Behaviour reproduced (P0 scenario) |
 | 04 | EXPECTED_BEHAVIOR (BE); symptom handled by 02 | Delete S1 v0 → 200 (batch v1); again with v0 or v1 → 404 `RESOURCE_NOT_FOUND`; Edit of the deleted S1 → 404. Existing S2 with stale v0: Edit/Delete → 409 `STALE_VERSION`; Discard with v0 → 409 `STALE_VERSION`. After a new Generate: old batch readable (200, `CANCELLED`); Edit/Delete/Discard/Confirm on it → 409 `DATA_CONFLICT`. | H2 | Measured; 404 kept per TV1 |
 | 03 | CONFIRMED_BUG (FE) | Edit answered 409 `CONSTRAINT_VIOLATION` with `conflicts=[{sessionId:11, code:FIXED_EVENT_OVERLAP}]`: `state.conflicts = []`, `sessionError = "CONSTRAINT_VIOLATION: The schedule violates one or more constraints"`; the reason is dropped. Backend sends the code (`ConstraintValidator.java:69`). | FF + CODE | Behaviour reproduced (P0 scenario) |
-| 08 | FE: CONFIRMED_BUG; BE: insufficient data | Confirm rejected with `OUTSIDE_AVAILABILITY` on session 12, then Refresh: the rejected-Confirm conflict stays in `state.conflicts` after a **successful** and after a **failed** refresh. On the failed refresh the calendar goes to `error` and the previously ACTIVE server conflict (session 99) disappears from the view. Backend part (stale server conflicts after availability changes) not run: needs tester data. | FF | FE behaviour reproduced; BE pending |
+| 08 | FE: CONFIRMED_BUG (fixed, P3); BE: NOT_REPRODUCIBLE | Confirm rejected with `OUTSIDE_AVAILABILITY` on session 12, then Refresh: the rejected-Confirm conflict stays in `state.conflicts` after a **successful** and after a **failed** refresh. On the failed refresh the calendar goes to `error` and the previously ACTIVE server conflict (session 99) disappears from the view. Backend part (stale server conflicts after availability changes): `AvailabilityConflictLifecyclePgTests` (PostgreSQL 16, 4/4; 4/4 fail without the `AVAILABILITY` revalidation) shows narrowing a rule (update, deactivate, delete) opens an ACTIVE `OUTSIDE_AVAILABILITY` conflict listed by the Calendar and widening it (update, reactivate, covering create) resolves it. | FF + PG | FE fixed; BE works as designed |
 | 01 | NOT_REPRODUCIBLE (insufficient data) | Measured 404 sources: missing id, another user's proposal, unmapped `GET /v1/schedules/{id}` (404 `RESOURCE_NOT_FOUND`); `GET /v1/schedules/proposals/current` → 400 `INVALID_INPUT`. An own CANCELLED proposal is readable (200). | H2 | Pending tester data |
 | 06 | API_CONTRACT_MISMATCH | ONCE with `dayOfWeek/startTime/endTime`, WEEKLY with `startAt/endAt`, lowercase `once`: 400 `INVALID_INPUT`, `data: null`. Missing recurrence fields: 400 with `data = {"requiredRecurrenceFieldsPresent": "..."}` (not a request field name). Reversed ONCE: 400 `INVALID_TIME_RANGE`. Explicit `null` weekly fields on ONCE: 201. `"09:00"` accepted for WEEKLY. OpenAPI snapshot: `FixedEventRequest` description states the required fields only; no mutual exclusion, no 400 response documented. Adding `fieldErrors` changes the 400 body (`data` null → map). | H2 + CODE | Behaviour reproduced (P0 scenario) |
 | 05 | CONFIGURATION_ISSUE | Verification and reset links live 5 minutes (`application.properties:37,43`); `Code/backend/CLAUDE.md` D3b still says 24 h. RC backend points to Mailpit through `host.docker.internal:1025`. | CODE | Waiting for tester (P0-6) |
@@ -61,7 +61,7 @@ Evidence source: **PG** = PostgreSQL run, **H2** = HTTP run on H2, **FF** = fake
 | 13 | EXPECTED_BEHAVIOR | One-shot AI parse (TV1 2026-11-29). | CODE | Keep |
 
 Counts: QA scenario reproduced 0/14 (no report). Defect behaviour confirmed by a run: 5/14 (09, 02, 03, 06, 08-FE).
-Measured, not a defect: 04. Insufficient data: 01, 08-BE. Waiting for tester: 05, 10. Code reading only: 14.
+Measured, not a defect: 04, 08-BE. Insufficient data: 01. Waiting for tester: 05, 10. Code reading only: 14.
 Product decision: 07, 11. Keep: 12, 13.
 
 ## Pending (tester / TV1)
@@ -70,8 +70,8 @@ Product decision: 07, 11. Keep: 12, 13.
   time, result, `MailDispatcher` log line). Never share the link or token.
 - P0-7 (BUG-10): tester, `npm run dev` with a local backend, 255-character title without spaces, 320 px, light and
   dark; screenshot and `document.documentElement.scrollWidth`.
-- Tester data for BUG-01 and BUG-08 (BE): build, steps, expected/actual, `proposalId`, `sessionId`, version, HTTP
-  status, error code; tokens and credentials masked.
+- Tester data for BUG-01: build, steps, expected/actual, URL, `proposalId`, version, HTTP status, error code; tokens
+  and credentials masked. BUG-08 (BE) is closed by a test; new tester data reopens it.
 - TV1: Track and Issue IDs. All other decisions are taken (P1–P4 below).
 
 ## P1 — BUG-09 (approved by TV1 2026-12-03: recommended policy, keep `Task #id`, `fix/` from develop)
@@ -180,7 +180,7 @@ not read by Claude (TV1's post-merge checks, WORKFLOW §7.1 step 8).
 Waiting for the tester (not covered by any automated run; now on `develop`):
 - P0-6 (BUG-05): one registration matched with its Mailpit message (times, click result, log line; no link or token).
 - P0-7 (BUG-10): 255-character title without spaces at 320 px, light and dark.
-- BUG-01 and BUG-08 (BE): build, steps, IDs, version, HTTP status and error code, with credentials masked.
+- BUG-01: build, steps, URL, IDs, version, HTTP status and error code, with credentials masked.
 
 `hotfix/*` from `main` only if TV1 declares a demo blocker.
 
