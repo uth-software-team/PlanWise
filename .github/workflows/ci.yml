@@ -41,8 +41,26 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          # History up to this develop commit was reviewed for the first release (TV1, 2026-12-02):
+          # 5 legacy squash titles (#26, #31, #77, #84, #89). Applies to release/1.0.0 -> main only.
+          RELEASE_1_0_0_BASELINE: 8d7a7a16ed07c9a6ab36004b7bde59cb55f6f8e9
         run: |
+          set -euo pipefail
           pattern='^(feat|fix|test|refactor|docs|chore|build)(\([a-z0-9-]+\))?!?: .{1,100}$'
+          range=("$BASE_SHA..$HEAD_SHA")
+          if [[ "$HEAD_REF" == "release/1.0.0" && "$BASE_REF" == "main" ]]; then
+            if ! git cat-file -e "${RELEASE_1_0_0_BASELINE}^{commit}" 2>/dev/null; then
+              echo "::error::Baseline $RELEASE_1_0_0_BASELINE not found"; exit 1
+            fi
+            if ! git merge-base --is-ancestor "$RELEASE_1_0_0_BASELINE" "$HEAD_SHA"; then
+              echo "::error::Baseline $RELEASE_1_0_0_BASELINE is not an ancestor of $HEAD_SHA"; exit 1
+            fi
+            range=("${range[@]}" "^$RELEASE_1_0_0_BASELINE")
+            echo "release/1.0.0 -> main: history up to $RELEASE_1_0_0_BASELINE was reviewed; checking newer commits only."
+          fi
+          subjects="$(git log --no-merges --format=%s "${range[@]}")"
           bad=0
           while IFS= read -r subject; do
             [[ -z "$subject" ]] && continue
@@ -51,7 +69,7 @@ jobs:
               echo "::error::Invalid commit message: $subject"
               bad=1
             fi
-          done < <(git log --no-merges --format=%s "$BASE_SHA..$HEAD_SHA")
+          done <<< "$subjects"
           exit $bad
 
       - name: Check for sensitive or generated files
