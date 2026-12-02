@@ -1,15 +1,19 @@
 import { useId, useState, type FormEvent } from 'react'
 import { Lock, Trash2, Save, AlertCircle } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import type { ConflictErrorDto } from '@/lib/apiClient'
 import { Button } from '@/components/ui/button'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { toZonedLocalInput } from '@/lib/zoned-time'
 import { formatRangeInZone, resolveFormInput, type FormInput } from '../calendarTime'
+import { formatConflictReason } from '../api/scheduleApi'
 import type { ProposedSession } from '../types'
 
 interface EditSessionModalProps {
   session: ProposedSession | null
   batchVersion: number | null
+  /** Reasons of the last rejected edit (409 CONSTRAINT_VIOLATION); only those of this session are listed. */
+  conflicts: ConflictErrorDto[]
   isBusy: boolean
   errorMessage: string | null
   /** The account's IANA zone: the form reads and shows times in it, never in the browser zone. */
@@ -45,6 +49,7 @@ function RepeatedNote({ input }: { input: FormInput }) {
 export function EditSessionModal({
   session,
   batchVersion,
+  conflicts,
   isBusy,
   errorMessage,
   timeZone,
@@ -71,6 +76,9 @@ export function EditSessionModal({
           key={`${session.sessionId}:${session.startAt}:${session.endAt}`}
           session={session}
           batchVersion={batchVersion}
+          conflicts={conflicts.filter(
+            (c) => c.sessionId === null || c.sessionId === session.sessionId,
+          )}
           isBusy={isBusy}
           errorMessage={errorMessage}
           timeZone={timeZone}
@@ -86,6 +94,7 @@ export function EditSessionModal({
 interface EditSessionBodyProps {
   session: ProposedSession
   batchVersion: number | null
+  conflicts: ConflictErrorDto[]
   isBusy: boolean
   errorMessage: string | null
   timeZone: string
@@ -102,6 +111,7 @@ interface EditSessionBodyProps {
 function EditSessionBody({
   session,
   batchVersion,
+  conflicts,
   isBusy,
   errorMessage,
   timeZone,
@@ -162,7 +172,16 @@ function EditSessionBody({
           className="flex items-start gap-2 rounded-lg border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-          <div>{localError ?? errorMessage}</div>
+          <div className="min-w-0 space-y-1">
+            <p>{localError ?? errorMessage}</p>
+            {localError === null && conflicts.length > 0 && (
+              <ul className="list-disc space-y-0.5 pl-4 text-xs">
+                {conflicts.map((c, index) => (
+                  <li key={`${c.code}:${index}`}>{formatConflictReason(c.code)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       )}
 
