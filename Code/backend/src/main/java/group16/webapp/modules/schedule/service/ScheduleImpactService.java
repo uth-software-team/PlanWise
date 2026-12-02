@@ -11,9 +11,11 @@ import group16.webapp.modules.availability.api.AvailabilityApi;
 import group16.webapp.modules.availability.api.TimeRange;
 import group16.webapp.modules.schedule.api.ConflictCause;
 import group16.webapp.modules.schedule.api.SessionStatus;
+import group16.webapp.modules.schedule.domain.ScheduleProposal;
 import group16.webapp.modules.schedule.domain.ScheduleSession;
 import group16.webapp.modules.schedule.engine.ConstraintValidator;
 import group16.webapp.modules.schedule.engine.SlotCalculator;
+import group16.webapp.modules.schedule.repository.ScheduleProposalRepository;
 import group16.webapp.modules.schedule.repository.ScheduleSessionRepository;
 import group16.webapp.modules.task.api.SchedulableTask;
 import group16.webapp.modules.task.api.TaskApi;
@@ -34,6 +36,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -60,7 +64,11 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
     private static final Set<ConflictCode> TRACKED = EnumSet.of(ConflictCode.DEADLINE_EXCEEDED,
             ConflictCode.FIXED_EVENT_OVERLAP, ConflictCode.OUTSIDE_AVAILABILITY, ConflictCode.INVALID_TIME_RANGE);
 
+    /** Cancel reason of the sessions and the draft of a deleted personal task (QA BUG-09). */
+    static final String CANCEL_TASK_DELETED = "TASK_DELETED";
+
     private final ScheduleSessionRepository sessionRepository;
+    private final ScheduleProposalRepository proposalRepository;
     private final ScheduleOwnerLockService ownerLockService;
     private final ScheduleConflictService conflictService;
     private final ConstraintValidator constraintValidator;
@@ -71,6 +79,7 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
     private final Clock clock;
 
     public ScheduleImpactService(ScheduleSessionRepository sessionRepository,
+                                 ScheduleProposalRepository proposalRepository,
                                  ScheduleOwnerLockService ownerLockService,
                                  ScheduleConflictService conflictService,
                                  ConstraintValidator constraintValidator,
@@ -79,6 +88,7 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
                                  ObjectProvider<AssignmentApi> assignmentApiProvider,
                                  ObjectProvider<UserApi> userApiProvider) {
         this.sessionRepository = sessionRepository;
+        this.proposalRepository = proposalRepository;
         this.ownerLockService = ownerLockService;
         this.conflictService = conflictService;
         this.constraintValidator = constraintValidator;
@@ -99,6 +109,44 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
     @Transactional(propagation = Propagation.MANDATORY)
     public void taskInputsChanged(Long ownerUserId, Long taskId) {
         revalidate(ownerUserId, ConflictCause.TASK_UPDATE);
+    }
+
+    /**
+     * QA BUG-09: a personal task was soft-deleted; the caller holds the owner lock and has written the task row.
+     * CONFIRMED sessions of the task with {@code endAt > now} (in progress included) are cancelled with their
+     * original times; ended CONFIRMED and COMPLETED sessions are kept. The owner's open draft is cancelled as a whole
+     * when it holds a PROPOSED session of the task (WP-3 policy). Conflicts of the cancelled sessions are resolved.
+     * Personal sessions never carry an assignment (D15), hence the {@code assignment_id IS NULL} query.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void taskDeleted(Long ownerUserId, Long taskId) {
+        Instant now = Instant.now(clock);
+        Optional<ScheduleProposal> draft = proposalRepository.findActiveForUpdate(ownerUserId);
+        List<Long> cancelledIds = new ArrayList<>();
+        for (ScheduleSession s : sessionRepository.findByUserIdAndTaskIdAndAssignmentIdIsNullAndStatusAndEndAtGreaterThan(
+                ownerUserId, taskId, SessionStatus.CONFIRMED, now)) {
+            s.cancel(CANCEL_TASK_DELETED, now);
+            sessionRepository.save(s);
+            cancelledIds.add(s.getId());
+        }
+        if (draft.isPresent()) {
+            List<ScheduleSession> proposed = sessionRepository.findByProposalIdOrderByStartAtAsc(draft.get().getId());
+            boolean affected = proposed.stream().anyMatch(s -> s.getStatus() == SessionStatus.PROPOSED
+                    && Objects.equals(s.getTaskId(), taskId));
+            if (affected) {
+                for (ScheduleSession s : proposed) {
+                    if (s.getStatus() == SessionStatus.PROPOSED) {
+                        s.cancel(CANCEL_TASK_DELETED, now);
+                        sessionRepository.save(s);
+                    }
+                }
+                draft.get().cancel(CANCEL_TASK_DELETED);
+                proposalRepository.save(draft.get());
+            }
+        }
+        sessionRepository.flush();
+        conflictService.resolveForSessions(cancelledIds, now);
     }
 
     @Override
