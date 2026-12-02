@@ -28,6 +28,7 @@ A command never takes an earlier-ranked lock while it holds a later-ranked one. 
 | Personal task update (deadline or estimate) | owner lock, task row |
 | Group event create / respond / cancel (`GroupEventServiceImpl`) | group S (membership removal takes group X, so it excludes them), owner locks of the organizer and invitees (user id ascending, `ScheduleApi.lockOwnersForSourceWrite`), event row, invitee rows (user id ascending); no proposal, session or task row. Create reserves its idempotency key with `INSERT ... ON CONFLICT DO NOTHING` after the group lock, so identical concurrent creates serialize and a rollback releases the key |
 | Membership end -> event invitations (`GroupMembershipEndListener`) | already under group X: owner locks, event rows, invitee rows of the member's future PENDING/ACCEPTED invitations set to WITHDRAWN |
+| Personal task soft delete (QA BUG-09) | owner lock, task row, proposal (the owner's draft), session rows |
 
 ### The owner lock
 
@@ -42,7 +43,14 @@ A command never takes an earlier-ranked lock while it holds a later-ranked one. 
   check of a first-use insert never waits on the caller's own locks.
 * Generate, edit session and discard do not take it: they only produce or discard a PROPOSED draft, and Confirm reads
   the inputs again under the lock.
-* More than one owner: `ScheduleOwnerLockService.lock` sorts ascending. No current writer locks more than one.
+* More than one owner: `ScheduleOwnerLockService.lock` sorts ascending (used by `GroupEventServiceImpl` and `GroupMembershipEndListener` via `ScheduleApi.lockOwnersForSourceWrite`).
+
+### Why the personal task delete can take the task row before the proposal
+
+Every path that locks both a proposal and a task row (Confirm, `invalidateForEndedAssignment`, the delete) takes the
+owner lock first, so for one owner they are serialized on it and never hold crossing locks. Generate, edit session
+and discard lock the proposal but never a task row. Proved in `TaskDeleteSchedulePgTests` (both commit orders with
+Confirm, and Confirm of a draft created after the delete started).
 
 ### Why the Group Task update can use `owner -> task` while completion uses `owner -> proposal -> sessions -> task`
 
@@ -61,10 +69,13 @@ under it. Proved in `GroupTaskUpdatePgTests` (Update vs Accept, Reassign and Com
 | Timezone (profile update) | yes | yes (`TIMEZONE`, HC-04) | `ConfirmVsSourceWritersPgTests` (both orders) |
 | Personal Task deadline or estimate | yes | yes (`TASK_UPDATE`) | `ConfirmVsSourceWritersPgTests` (both orders) |
 | Group Task deadline or estimate (PUT) | yes (recipient) | yes (`TASK_UPDATE`), ACCEPTED recipient only | `GroupTaskUpdatePgTests` |
+| Personal Task soft delete (QA BUG-09) | yes | cancels CONFIRMED sessions with `end_at > now` and a draft holding the task (`TASK_DELETED`), resolves their conflicts | `TaskDeleteSchedulePgTests` |
 | `invalidateForEndedAssignment`, Complete Session | yes | resolves the conflicts of the ended sessions | `ConfirmEligibilityRacePgTests`, `ScheduleConflictLifecyclePgTests` |
 | First use of the lock row | n/a | n/a | `ConfirmVsSourceWritersPgTests` (two concurrent first users, rollback of the first, no draft, caller holding other locks) |
 
-Not covered on purpose (WP-5 does not change them): status change and soft delete of a personal Task.
+Not covered on purpose (WP-5 does not change it): status change of a personal Task. Remaining limitation of the soft
+delete: Generate does not take the owner lock, so a Generate running with a delete can create a draft that holds the
+deleted task; Confirm then rejects it (HC-08 `TASK_NOT_SCHEDULABLE`).
 
 ## Conflict lifecycle
 

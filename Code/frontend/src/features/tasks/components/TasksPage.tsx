@@ -620,7 +620,7 @@ export function TasksPage() {
                       <button
                         type="button"
                         onClick={() => setDetailTask(task)}
-                        className="text-left text-base font-semibold text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="min-w-0 max-w-full text-left text-base font-semibold wrap-anywhere text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {task.title}
                       </button>
@@ -631,7 +631,7 @@ export function TasksPage() {
                     </div>
 
                     {task.description.trim() && (
-                      <p className="line-clamp-2 text-sm text-muted-foreground">
+                      <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
                         {task.description}
                       </p>
                     )}

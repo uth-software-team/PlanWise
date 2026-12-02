@@ -1577,7 +1577,7 @@ export interface components {
             /** Format: int64 */
             userId: number;
         };
-        /** @description ONCE requires startAt and endAt; WEEKLY requires dayOfWeek, startTime and endTime. */
+        /** @description ONCE requires startAt and endAt and must not send dayOfWeek, startTime or endTime. WEEKLY requires dayOfWeek, startTime and endTime and must not send startAt or endAt. A missing or not allowed field is 400 INVALID_INPUT with data = { field: message } naming each such field; start not before end is 400 INVALID_TIME_RANGE. */
         FixedEventRequest: {
             /** Format: int32 */
             dayOfWeek?: number;

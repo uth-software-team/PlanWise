@@ -96,13 +96,14 @@ Status: TODO / IN_PROGRESS / IMPLEMENTED / VERIFIED / BLOCKED / DEFERRED.
 
 ## Quality
 
-Checked on the #50 sync tree (origin/develop 0df1ec9 merged into `fix/auth-jwt-hardening` 7473621, not committed), 2026-11-28 16:38 +07, `./gradlew --offline --rerun-tasks build pgTest` (9/9 tasks executed); counts read from the XML on disk:
+Checked on `develop` `398d091` (QA v1.0.0 fixes, PR #122–#128; P5 of `docs/qa/BUG_FIX_PLAN.md`), 2026-12-03, clean detached worktree, `JAVA_TOOL_OPTIONS=-Duser.timezone=Asia/Ho_Chi_Minh ./gradlew --offline --rerun-tasks build pgTest`; counts read from the XML on disk:
 
-- Build: PASS
-- Lint: NOT_RUN (backend only)
-- Type check: NOT_RUN (backend only)
-- Tests: PASS (`test` H2: 379 tests, 0 failures, 0 errors, 0 skipped; `pgTest` PostgreSQL 16: 169 tests, 0 failures, 0 errors, 0 skipped; XML 26 + 7 files, 09:38:48–09:39:06Z). 379 = 375 on develop + 4 JWT tests of #50
-- CI: 4/4 SUCCESS on #49 43f8500 (run 46130033955, merged), #50 7473621 (run 46130160284; sync merge not pushed yet), #51 2887f76
+- Build: PASS (backend `build`; frontend `npm run build`)
+- Lint: PASS (frontend `lint`, `format:check`)
+- Type check: PASS (frontend `tsc -b`)
+- Tests: PASS (`test` H2: 70 files, 774 tests; `pgTest` PostgreSQL 16: 27 files, 354 tests; 0 failures, 0 errors, 0 skipped). Frontend `check:theme` 13/13, `check:api-client` 197/197. `exportOpenApi` and `gen:api` leave the snapshot and `schema.d.ts` unchanged
+- CI: NOT_RUN by Claude (PR and `develop` CI not read)
+- Manual: tester P0-6 (Mailpit, BUG-05), P0-7 (320 px, BUG-10) open; BUG-01 and BUG-08 (BE) need tester data
 - Security audit: See docs/security/AUDIT.md
 
 ## Current Task

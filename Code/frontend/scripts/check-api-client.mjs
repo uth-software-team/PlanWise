@@ -25,7 +25,8 @@
 //         stale weeks/tokens, 403/400.
 //     T23 tasks page fixes (review #87): deadlines read/shown in the account zone whatever the browser zone (DST gap
 //         rejected), and the token subscription ignores other storage keys (e.g. a theme change in another tab).
-//     T24 password rules (8–72 bytes, uppercase, digit, special character) and email shape, same as CredentialRules.java.
+//     T24 password rules (8–72 bytes, uppercase, digit, special character) and email shape, same as CredentialRules.java;
+//     T24c register password confirmation (FE only).
 //     T25 personal schedule (FIX-04): fixed events (ONCE/WEEKLY) in the account zone whatever the browser zone, half-open day
 //         slices, chips outside 06:00–24:00, agenda rows, DST inside and outside the grid (Santiago, New York), repeated /
 //         missing local times and unchanged instants in Generate/Edit, zone guard, Retry, Refresh / account sync without a
@@ -40,6 +41,10 @@
 //         sent once, busy, reload by GET after 4xx), the recipient inbox, and the shared detail (accept / decline /
 //         revoke sent once, a conflict reloads by GET only, 404 = unavailable, account switch drops late results).
 //         Stores and links only; page effects and rendering are manual checks.
+//     T33 QA v1.0.0 BUG-02/03/08 (schedule): Edit/Delete/Discard refused with 404 or 409 STALE_VERSION/DATA_CONFLICT
+//         re-read the proposal by its ID only (write never resent; gone → dropped + Calendar reload), edit reasons of a
+//         409 CONSTRAINT_VIOLATION kept for the form, rejected-Confirm conflicts cleared by a successful Calendar load,
+//         and a failed refresh keeps the last active conflicts of the same range marked outdated.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -3411,6 +3416,20 @@ async function unitChecks() {
       expectEqual(e('a'.repeat(246) + '@email.com'), 'Email không hợp lệ.', '256 chars')
     })
 
+    await check(
+      'T24c',
+      'confirmPasswordProblem: register "Nhập lại mật khẩu" (BUG-14)',
+      async () => {
+        const { authErrors } = await load(server)
+        const c = authErrors.confirmPasswordProblem
+        expectEqual(c('Abcd@123', ''), 'Vui lòng nhập lại mật khẩu.', 'empty')
+        expectEqual(c('Abcd@123', 'Abcd@124'), 'Mật khẩu nhập lại không khớp.', 'different')
+        expectEqual(c('Abcd@123', 'abcd@123'), 'Mật khẩu nhập lại không khớp.', 'case differs')
+        expectEqual(c('Abcd@123', 'Abcd@123 '), 'Mật khẩu nhập lại không khớp.', 'never trimmed')
+        expectEqual(c('Abcd@123', 'Abcd@123'), null, 'same')
+      },
+    )
+
     // ---------- T25: personal schedule (FIX-04): fixed events, account zone, DST, form fields, zone guard ----------
 
     const NY = 'America/New_York'
@@ -4586,6 +4605,220 @@ async function unitChecks() {
         expectEqual(await controller.confirm(), true, 'a normal Confirm succeeds')
         expectEqual(seen.state.proposal, null, 'proposal cleared')
         expectEqual(confirmPosts().length, 2, 'one POST per click')
+      },
+    )
+
+    // ---------- T33: QA v1.0.0 BUG-02/03/08: reload after a refused Edit/Delete/Discard, edit conflicts, stale conflicts ----------
+    const qaCalendar = (conflicts = []) =>
+      json(200, {
+        success: true,
+        data: {
+          start: '2026-11-29T17:00:00Z',
+          end: '2026-12-06T17:00:00Z',
+          timezone: HCM,
+          fixedEvents: [],
+          sessions: [],
+          conflicts,
+        },
+      })
+    const qaActive = {
+      conflictId: 70,
+      sessionId: 99,
+      taskId: 3,
+      reasonCode: 'OUTSIDE_AVAILABILITY',
+      cause: 'AVAILABILITY',
+      detectedAt: '2026-12-01T00:00:00Z',
+    }
+    const qaWrites = () => calls.filter((c) => c.method !== 'GET')
+    const qaCalendarGets = () => calls.filter((c) => c.url.includes('/calendar?'))
+    /** Controller with proposal 5 v1 on screen and a loaded range; `route` answers every request. */
+    const startQaController = async (seen, route) => {
+      reset({ [KEY]: 'fake-a' })
+      const { scheduleApi } = await load(server)
+      useFakeFetch((r) => route(r))
+      const controller = scheduleApi.createScheduleController((state) => {
+        seen.state = state
+      })
+      await controller.setRange('2026-11-29T17:00:00Z', '2026-12-06T17:00:00Z', HCM)
+      await controller.generate({})
+      await settle()
+      expectEqual(seen.state.proposal?.version, 1, 'proposal v1 on screen')
+      calls = []
+      return { controller, scheduleApi }
+    }
+    const qaRefusals = {
+      404: () =>
+        json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'Resource not found' }),
+      '409 STALE_VERSION': () => stale(),
+      '409 DATA_CONFLICT': () =>
+        json(409, {
+          success: false,
+          code: 'DATA_CONFLICT',
+          message: 'Proposal batch is no longer active',
+        }),
+    }
+    const qaActions = {
+      edit: (c) => c.editSession(1, '2026-12-02T02:00:00Z', '2026-12-02T03:00:00Z', 1),
+      delete: (c) => c.deleteSession(1, 1),
+      discard: (c) => c.discard(),
+    }
+
+    await check(
+      'T33a',
+      'Edit/Delete/Discard refused with 404 or 409 STALE_VERSION/DATA_CONFLICT: the write is sent once, the proposal is re-read by its ID, a PROPOSED answer replaces it, another status drops it and reloads Calendar',
+      async () => {
+        for (const [action, run] of Object.entries(qaActions)) {
+          for (const [answer, refuse] of Object.entries(qaRefusals)) {
+            for (const fresh of ['PROPOSED', 'CANCELLED']) {
+              const what = `${action} ${answer} → ${fresh}`
+              const seen = { state: null }
+              const { controller } = await startQaController(seen, (r) => {
+                if (r.url.includes('/schedules/generate')) return ok(proposalBatch(1))
+                if (r.url.includes('/calendar?')) return qaCalendar()
+                if (isProposalGet(r)) return ok(proposalBatch(2, { status: fresh }))
+                return refuse()
+              })
+              expectEqual(await run(controller), false, `${what}: refused`)
+              await settle()
+              await settle()
+              expectEqual(qaWrites().length, 1, `${what}: one write, never resent`)
+              expectEqual(proposalGets().length, 1, `${what}: one GET of proposal 5`)
+              if (fresh === 'PROPOSED') {
+                expectEqual(seen.state.proposal?.version, 2, `${what}: fresh version shown`)
+                expectEqual(qaCalendarGets().length, 0, `${what}: no Calendar reload needed`)
+              } else {
+                expectEqual(seen.state.proposal, null, `${what}: proposal dropped`)
+                expectEqual(
+                  seen.state.pageError,
+                  'Đề xuất này không còn khả dụng. Hãy tạo lịch mới nếu cần.',
+                  `${what}: gone message`,
+                )
+                expectEqual(qaCalendarGets().length, 1, `${what}: Calendar reloaded`)
+              }
+              expectEqual(seen.state.isBusy, false, `${what}: not busy`)
+            }
+          }
+        }
+      },
+    )
+
+    await check(
+      'T33b',
+      'Edit refused by 409 CONSTRAINT_VIOLATION keeps the reasons for the edit form (FIXED_EVENT_OVERLAP), does not reload, and Close clears them',
+      async () => {
+        const seen = { state: null }
+        const { controller } = await startQaController(seen, (r) => {
+          if (r.url.includes('/schedules/generate')) return ok(proposalBatch(1))
+          if (r.url.includes('/calendar?')) return qaCalendar()
+          return json(409, {
+            success: false,
+            code: 'CONSTRAINT_VIOLATION',
+            message: 'The schedule violates one or more constraints',
+            data: { conflicts: [{ sessionId: 1, code: 'FIXED_EVENT_OVERLAP', message: 'x' }] },
+          })
+        })
+        await qaActions.edit(controller)
+        await settle()
+        expectEqual(seen.state.sessionConflicts.length, 1, 'one reason kept')
+        expectEqual(seen.state.sessionConflicts[0].code, 'FIXED_EVENT_OVERLAP', 'the reason')
+        expectEqual(
+          seen.state.sessionError,
+          'Không lưu được: thời gian mới vi phạm ràng buộc lịch.',
+          'specific message, not the generic code',
+        )
+        expectEqual(seen.state.conflicts.length, 0, 'not shown as a Confirm rejection')
+        expectEqual(proposalGets().length, 0, 'nothing re-read: the proposal did not change')
+        controller.dismiss('sessionError')
+        expectEqual(seen.state.sessionConflicts.length, 0, 'cleared with the error')
+      },
+    )
+
+    const startRejectedConfirm = async (seen) => {
+      const route = { calendar: () => qaCalendar([qaActive]) }
+      const { controller, scheduleApi } = await startQaController(seen, (r) => {
+        if (r.url.includes('/schedules/generate')) return ok(proposalBatch(1))
+        if (r.url.includes('/calendar?')) return route.calendar(r)
+        if (isProposalGet(r)) return ok(proposalBatch(1))
+        if (isConfirmPost(r)) {
+          return json(409, {
+            success: false,
+            code: 'CONSTRAINT_VIOLATION',
+            message: 'The schedule violates one or more constraints',
+            data: { conflicts: [{ sessionId: 1, code: 'OUTSIDE_AVAILABILITY', message: 'x' }] },
+          })
+        }
+        return json(500, { success: false })
+      })
+      await controller.confirm()
+      await settle()
+      expectEqual(seen.state.conflicts.length, 1, 'Confirm rejection shown')
+      const view = scheduleApi.deriveScheduleView(seen.state)
+      expectEqual(view.calendarConflicts.length, 1, 'active server conflict shown')
+      return { controller, scheduleApi, route }
+    }
+
+    await check(
+      'T33c',
+      'Refresh succeeds: the rejected-Confirm conflicts are cleared and the active list is replaced by the server answer',
+      async () => {
+        const seen = { state: null }
+        const { controller, scheduleApi, route } = await startRejectedConfirm(seen)
+        route.calendar = () => qaCalendar([])
+        await controller.refresh()
+        await settle()
+        const view = scheduleApi.deriveScheduleView(seen.state)
+        expectEqual(seen.state.conflicts.length, 0, 'Confirm rejection cleared')
+        expectEqual(view.calendarConflicts.length, 0, 'resolved conflict gone')
+        expectEqual(view.calendarConflictsOutdated, false, 'not outdated')
+      },
+    )
+
+    await check(
+      'T33d',
+      'Refresh fails: nothing is shown as resolved: the rejection stays and the last active list of the same range is kept, marked outdated; another range keeps none',
+      async () => {
+        const seen = { state: null }
+        const { controller, scheduleApi, route } = await startRejectedConfirm(seen)
+        route.calendar = () =>
+          json(500, { success: false, code: 'INTERNAL_ERROR', message: 'boom' })
+        await controller.refresh()
+        await settle()
+        let view = scheduleApi.deriveScheduleView(seen.state)
+        expectEqual(seen.state.calendar.status, 'error', 'Calendar error shown')
+        expectEqual(seen.state.conflicts.length, 1, 'Confirm rejection kept')
+        expectEqual(view.calendarConflicts.length, 1, 'last active list kept')
+        expectEqual(view.calendarConflicts[0].conflictId, 70, 'the same conflict')
+        expectEqual(view.calendarConflictsOutdated, true, 'marked outdated')
+        await controller.setRange('2026-12-06T17:00:00Z', '2026-12-13T17:00:00Z', HCM)
+        await settle()
+        view = scheduleApi.deriveScheduleView(seen.state)
+        expectEqual(view.calendarConflicts.length, 0, 'never carried to another week')
+        expectEqual(view.calendarConflictsOutdated, false, 'nothing outdated to show')
+      },
+    )
+
+    await check(
+      'T33e',
+      'The re-read itself fails: the proposal stays with a note, and no write is resent',
+      async () => {
+        const seen = { state: null }
+        const { controller } = await startQaController(seen, (r) => {
+          if (r.url.includes('/schedules/generate')) return ok(proposalBatch(1))
+          if (r.url.includes('/calendar?')) return qaCalendar()
+          if (isProposalGet(r))
+            return json(500, { success: false, code: 'INTERNAL_ERROR', message: 'boom' })
+          return stale()
+        })
+        await qaActions.delete(controller)
+        await settle()
+        await settle()
+        expectEqual(qaWrites().length, 1, 'one write')
+        expectEqual(seen.state.proposal?.version, 1, 'proposal kept')
+        expectEqual(
+          seen.state.proposalError?.startsWith('Không tải lại được đề xuất.'),
+          true,
+          'retry note',
+        )
       },
     )
 

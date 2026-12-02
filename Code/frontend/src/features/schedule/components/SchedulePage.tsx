@@ -69,6 +69,12 @@ export function SchedulePage() {
   )
   const view = useMemo(() => deriveScheduleView(schedule), [schedule])
   const activeProposal = schedule.proposal
+  // QA BUG-02: a PROPOSED session is always shown as it is in the proposal on screen; after a reload it gets the
+  // fresh times, and when it is no longer in the proposal the form closes (the error then shows on the page).
+  const shownSession =
+    selectedSession === null || selectedSession.status !== 'PROPOSED'
+      ? selectedSession
+      : (activeProposal?.sessions.find((s) => s.sessionId === selectedSession.sessionId) ?? null)
 
   // The account zone decides every day, hour and query boundary; the browser zone is never used. Calendar is
   // requested only once the profile is ready (`zone` is null while it loads or failed).
@@ -333,6 +339,12 @@ export function SchedulePage() {
               Phát hiện {view.calendarConflicts.length} xung đột trên các phiên lịch đã xác nhận
             </span>
           </div>
+          {view.calendarConflictsOutdated && (
+            <p className="mt-1 text-xs">
+              Chưa cập nhật được danh sách này: đây là kết quả của lần tải lịch trước. Hãy thử Làm
+              mới.
+            </p>
+          )}
           <ul className="mt-2 space-y-1.5 text-xs">
             {view.calendarConflicts.map((c) => {
               const session = committedSessionById.get(c.sessionId)
@@ -504,7 +516,7 @@ export function SchedulePage() {
               setSelectedSession(s)
             }}
           />
-          {selectedSession === null && schedule.sessionError && (
+          {shownSession === null && schedule.sessionError && (
             <div
               role="alert"
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground"
@@ -551,8 +563,9 @@ export function SchedulePage() {
       {zone !== null && (
         <EditSessionModal
           key={zone}
-          session={selectedSession}
+          session={shownSession}
           batchVersion={activeProposal?.version ?? null}
+          conflicts={schedule.sessionConflicts}
           isBusy={schedule.isBusy}
           errorMessage={schedule.sessionError}
           timeZone={zone}

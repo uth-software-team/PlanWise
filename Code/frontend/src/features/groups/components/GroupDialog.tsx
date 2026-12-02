@@ -51,12 +51,12 @@ export function GroupDialog({
           {...(description ? {} : { 'aria-describedby': undefined })}
         >
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <DialogPrimitive.Title className="text-lg font-semibold text-foreground">
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="text-lg font-semibold wrap-anywhere text-foreground">
                 {title}
               </DialogPrimitive.Title>
               {description && (
-                <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
+                <DialogPrimitive.Description className="mt-1 text-sm wrap-anywhere text-muted-foreground">
                   {description}
                 </DialogPrimitive.Description>
               )}
