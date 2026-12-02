@@ -22,7 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class FixedEventService {
@@ -157,26 +159,53 @@ public class FixedEventService {
         return result;
     }
 
+    /**
+     * Fields of the other recurrence type must be absent (null) and the fields of this type present; every
+     * offending field is reported in one 400 INVALID_INPUT with data = { field: message } (BUG-06). Ordering
+     * (start before end, effectiveFrom not after effectiveUntil) is 400 INVALID_TIME_RANGE.
+     */
     private void validateRequest(FixedEventRequest request) {
         if (request.effectiveFrom() != null && request.effectiveUntil() != null
                 && request.effectiveFrom().isAfter(request.effectiveUntil())) {
             throw new AppException(ErrorCode.INVALID_TIME_RANGE);
         }
 
-        if (request.recurrenceType() == RecurrenceType.ONCE) {
-            if (request.dayOfWeek() != null || request.startTime() != null || request.endTime() != null) {
-                throw new AppException(ErrorCode.INVALID_INPUT);
-            }
-            if (request.startAt() == null || request.endAt() == null || !request.startAt().isBefore(request.endAt())) {
-                throw new AppException(ErrorCode.INVALID_TIME_RANGE);
-            }
-        } else if (request.recurrenceType() == RecurrenceType.WEEKLY) {
-            if (request.startAt() != null || request.endAt() != null) {
-                throw new AppException(ErrorCode.INVALID_INPUT);
-            }
-            if (request.startTime() == null || request.endTime() == null || !request.startTime().isBefore(request.endTime())) {
-                throw new AppException(ErrorCode.INVALID_TIME_RANGE);
-            }
+        RecurrenceType type = request.recurrenceType();
+        Map<String, String> errors = new LinkedHashMap<>();
+        if (type == RecurrenceType.ONCE) {
+            notAllowed(errors, type, "dayOfWeek", request.dayOfWeek());
+            notAllowed(errors, type, "startTime", request.startTime());
+            notAllowed(errors, type, "endTime", request.endTime());
+            required(errors, type, "startAt", request.startAt());
+            required(errors, type, "endAt", request.endAt());
+        } else if (type == RecurrenceType.WEEKLY) {
+            notAllowed(errors, type, "startAt", request.startAt());
+            notAllowed(errors, type, "endAt", request.endAt());
+            required(errors, type, "dayOfWeek", request.dayOfWeek());
+            required(errors, type, "startTime", request.startTime());
+            required(errors, type, "endTime", request.endTime());
+        }
+        if (!errors.isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_INPUT, ErrorCode.INVALID_INPUT.getMessage(), errors);
+        }
+
+        if (type == RecurrenceType.ONCE && !request.startAt().isBefore(request.endAt())) {
+            throw new AppException(ErrorCode.INVALID_TIME_RANGE);
+        }
+        if (type == RecurrenceType.WEEKLY && !request.startTime().isBefore(request.endTime())) {
+            throw new AppException(ErrorCode.INVALID_TIME_RANGE);
+        }
+    }
+
+    private static void notAllowed(Map<String, String> errors, RecurrenceType type, String field, Object value) {
+        if (value != null) {
+            errors.put(field, "must be empty when recurrenceType is " + type);
+        }
+    }
+
+    private static void required(Map<String, String> errors, RecurrenceType type, String field, Object value) {
+        if (value == null) {
+            errors.put(field, "is required when recurrenceType is " + type);
         }
     }
 

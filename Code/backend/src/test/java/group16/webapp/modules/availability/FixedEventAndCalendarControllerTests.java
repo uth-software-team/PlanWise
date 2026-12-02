@@ -37,6 +37,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
@@ -192,6 +193,66 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
         // Owner deletes event
         callAuthenticated(HttpMethod.DELETE, "/v1/fixed-events/" + eventId, null)
                 .andExpect(status().isNoContent());
+    }
+
+    /** BUG-06: every missing or not allowed recurrence field is named in data (the FE maps it onto the form). */
+    @Test
+    void recurrenceFieldErrorsNameEachField() throws Exception {
+        String onceWithWeeklyFields = "{\"title\":\"Bad\",\"recurrenceType\":\"ONCE\","
+                + "\"startAt\":\"2026-11-24T02:00:00Z\",\"endAt\":\"2026-11-24T03:00:00Z\","
+                + "\"dayOfWeek\":1,\"startTime\":\"09:00\",\"endTime\":\"10:00\"}";
+        callAuthenticated(HttpMethod.POST, "/v1/fixed-events", onceWithWeeklyFields)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.data", aMapWithSize(3)))
+                .andExpect(jsonPath("$.data.dayOfWeek").value("must be empty when recurrenceType is ONCE"))
+                .andExpect(jsonPath("$.data.startTime").value("must be empty when recurrenceType is ONCE"))
+                .andExpect(jsonPath("$.data.endTime").value("must be empty when recurrenceType is ONCE"));
+
+        String weeklyWithOnceFieldsNoStart = "{\"title\":\"Bad\",\"recurrenceType\":\"WEEKLY\",\"dayOfWeek\":1,"
+                + "\"endTime\":\"10:00\",\"startAt\":\"2026-11-24T02:00:00Z\",\"endAt\":\"2026-11-24T03:00:00Z\"}";
+        callAuthenticated(HttpMethod.POST, "/v1/fixed-events", weeklyWithOnceFieldsNoStart)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.data", aMapWithSize(3)))
+                .andExpect(jsonPath("$.data.startAt").value("must be empty when recurrenceType is WEEKLY"))
+                .andExpect(jsonPath("$.data.endAt").value("must be empty when recurrenceType is WEEKLY"))
+                .andExpect(jsonPath("$.data.startTime").value("is required when recurrenceType is WEEKLY"));
+
+        String onceWithoutEnd = "{\"title\":\"Bad\",\"recurrenceType\":\"ONCE\",\"startAt\":\"2026-11-24T02:00:00Z\"}";
+        callAuthenticated(HttpMethod.POST, "/v1/fixed-events", onceWithoutEnd)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.data", aMapWithSize(1)))
+                .andExpect(jsonPath("$.data.endAt").value("is required when recurrenceType is ONCE"));
+
+        String once = "{\"title\":\"Ok\",\"recurrenceType\":\"ONCE\","
+                + "\"startAt\":\"2026-11-24T02:00:00Z\",\"endAt\":\"2026-11-24T03:00:00Z\"}";
+        String created = callAuthenticated(HttpMethod.POST, "/v1/fixed-events", once)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long eventId = ((Number) JsonPath.read(created, "$.data.id")).longValue();
+
+        String weeklyWithoutDay = "{\"title\":\"Bad\",\"recurrenceType\":\"WEEKLY\","
+                + "\"startTime\":\"09:00\",\"endTime\":\"10:00\"}";
+        callAuthenticated(HttpMethod.PUT, "/v1/fixed-events/" + eventId, weeklyWithoutDay)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.data", aMapWithSize(1)))
+                .andExpect(jsonPath("$.data.dayOfWeek").value("is required when recurrenceType is WEEKLY"));
+
+        // Unchanged: explicit nulls count as absent, and ordering stays INVALID_TIME_RANGE.
+        String onceWithNullWeeklyFields = "{\"title\":\"Ok\",\"recurrenceType\":\"ONCE\","
+                + "\"startAt\":\"2026-11-25T02:00:00Z\",\"endAt\":\"2026-11-25T03:00:00Z\","
+                + "\"dayOfWeek\":null,\"startTime\":null,\"endTime\":null}";
+        callAuthenticated(HttpMethod.POST, "/v1/fixed-events", onceWithNullWeeklyFields)
+                .andExpect(status().isCreated());
+
+        String reversedWeekly = "{\"title\":\"Bad\",\"recurrenceType\":\"WEEKLY\",\"dayOfWeek\":1,"
+                + "\"startTime\":\"10:00\",\"endTime\":\"09:00\"}";
+        callAuthenticated(HttpMethod.POST, "/v1/fixed-events", reversedWeekly)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_TIME_RANGE"));
     }
 
     @Test
