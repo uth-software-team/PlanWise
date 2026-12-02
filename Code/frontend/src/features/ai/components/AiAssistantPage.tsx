@@ -127,6 +127,13 @@ export function AiAssistantPage() {
           message:
             'AI tạm thời không dùng được. Nội dung bạn nhập vẫn được giữ; bạn có thể thử lại sau hoặc nhập công việc thủ công.',
         })
+      } else if (err instanceof ApiError && err.status === 429) {
+        setParse({
+          status: 'error',
+          aiUnavailable: true,
+          message:
+            'Bạn đã dùng AI quá nhiều lần trong thời gian ngắn. Nội dung bạn nhập vẫn được giữ; hãy thử lại sau hoặc nhập công việc thủ công.',
+        })
       } else if (err instanceof ApiError && err.status === 401) {
         // The API client ended the session; the route guard goes to /login.
         setParse({ status: 'idle' })

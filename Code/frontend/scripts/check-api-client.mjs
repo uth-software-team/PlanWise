@@ -1292,6 +1292,21 @@ async function unitChecks() {
     )
 
     await check(
+      'T16e2',
+      'AI: 429 TOO_MANY_REQUESTS (AI-03 limit) is an ApiError and keeps the session',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { aiApi } = await load(server)
+        useFakeFetch(() =>
+          json(429, { success: false, code: 'TOO_MANY_REQUESTS', message: 'Too many requests' }),
+        )
+        await expectApiError(aiApi.parseTask('Ôn thi'), 429, 'TOO_MANY_REQUESTS')
+        expectEqual(store.get(KEY), 'tok-a', 'session kept on 429')
+        expectEqual(calls.length, 1, 'no retry')
+      },
+    )
+
+    await check(
       'T16f',
       'AI: a late result after a newer request or a token change is dropped',
       async () => {
