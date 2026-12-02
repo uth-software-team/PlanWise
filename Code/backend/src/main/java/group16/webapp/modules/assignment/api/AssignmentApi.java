@@ -80,4 +80,19 @@ public interface AssignmentApi {
                                         Instant now) {
         throw new UnsupportedOperationException("recordSessionCompleted");
     }
+
+    /** The assignment a deadline reminder of a group task is addressed to, as read under the locks. */
+    record ReminderRecipient(Long assignmentId, Long assigneeUserId) {
+    }
+
+    /**
+     * WP-6b: lock part of the reminder recheck for a group task, in the lock order: the task's group FOR SHARE, then
+     * the effective assignment FOR SHARE (re-read after the lock). Returns the assignment only when it is ACCEPTED,
+     * not legacy-ambiguous and its assignee is an ACTIVE member admitted no later than the assignment; empty
+     * otherwise (no assignment, PENDING, revoked, ineligible, deleted or personal task). Must run inside the
+     * caller's transaction; the caller takes the task row after it.
+     */
+    default java.util.Optional<ReminderRecipient> lockReminderRecipient(Long taskId) {
+        throw new UnsupportedOperationException("lockReminderRecipient");
+    }
 }

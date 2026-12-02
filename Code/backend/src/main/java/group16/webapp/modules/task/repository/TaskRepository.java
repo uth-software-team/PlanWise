@@ -45,6 +45,9 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     /** Non-deleted tasks of one group, any status (WP-2b read list). */
     Page<TaskEntity> findByGroupIdAndDeletedAtIsNull(Long groupId, Pageable pageable);
 
+    /** Same scope as above, one status; the filter applies before the page is cut (group dashboard drill-down). */
+    Page<TaskEntity> findByGroupIdAndStatusAndDeletedAtIsNull(Long groupId, TaskStatus status, Pageable pageable);
+
     /** Non-deleted task scoped to both group and task id (WP-2b read detail). */
     Optional<TaskEntity> findByIdAndGroupIdAndDeletedAtIsNull(Long id, Long groupId);
 
@@ -78,4 +81,14 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     List<TaskEntity> findPersonalSchedulable(
             @Param("userId") Long userId,
             @Param("statuses") Collection<TaskStatus> statuses);
+
+    /** Non-deleted task of any kind with a PESSIMISTIC_READ lock (SELECT ... FOR SHARE): deadline reminder recheck. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select t from TaskEntity t where t.id = :id and t.deletedAt is null")
+    Optional<TaskEntity> findActiveForShare(@Param("id") Long id);
+
+    /** Task count per status of a group's non-deleted tasks (group dashboard). */
+    @Query("select t.status, count(t) from TaskEntity t where t.groupId = :groupId and t.deletedAt is null "
+            + "group by t.status")
+    List<Object[]> countByStatusForGroup(@Param("groupId") Long groupId);
 }

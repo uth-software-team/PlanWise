@@ -23,6 +23,7 @@ import { getToken, subscribeToken } from '@/lib/auth-token'
 import {
   completedTaskReferenceId,
   NOTIFICATION_LINK_LABEL,
+  NOTIFICATION_TYPE_LABEL,
   notificationLink,
   resolveCompletedTaskDestination,
   resolveScheduleConflict,
@@ -258,6 +259,13 @@ function NotificationList() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
+                    {NOTIFICATION_TYPE_LABEL[item.type ?? ''] && (
+                      <div className="mb-1">
+                        <Badge variant={item.type === 'TASK_OVERDUE' ? 'danger' : 'proposed'}>
+                          {NOTIFICATION_TYPE_LABEL[item.type ?? '']}
+                        </Badge>
+                      </div>
+                    )}
                     <h2 className="font-semibold text-foreground">{item.title}</h2>
                     {item.content && (
                       <p className="mt-1 text-sm break-words text-muted-foreground">

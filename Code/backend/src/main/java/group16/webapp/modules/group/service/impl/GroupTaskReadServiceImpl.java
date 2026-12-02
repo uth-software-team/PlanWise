@@ -14,6 +14,7 @@ import group16.webapp.modules.group.dto.GroupTaskResponse;
 import group16.webapp.modules.group.service.GroupTaskReadService;
 import group16.webapp.modules.task.api.GroupTaskView;
 import group16.webapp.modules.task.api.TaskApi;
+import group16.webapp.modules.task.api.TaskStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -51,11 +52,11 @@ public class GroupTaskReadServiceImpl implements GroupTaskReadService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, int page, int size) {
+    public PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, TaskStatus status, int page, int size) {
         requireActiveCaller(callerId);
         groupAccessApi.requireMember(groupId, callerId);
 
-        Page<GroupTaskView> tasks = taskApi.groupTasks(groupId,
+        Page<GroupTaskView> tasks = taskApi.groupTasks(groupId, status,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
         Map<Long, GroupTaskAssigneeResponse> assignees = assigneesOf(groupId,
                 tasks.getContent().stream().map(GroupTaskView::taskId).toList());

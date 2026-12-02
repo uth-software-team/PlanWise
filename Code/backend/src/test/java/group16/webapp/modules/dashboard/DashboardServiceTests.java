@@ -75,23 +75,43 @@ class DashboardServiceTests {
     }
 
     @Test
-    void dueSoonWindowIsInclusiveAtNowAndExclusiveAt24Hours() {
-        TaskSummary atNow = new TaskSummary(
-                1L, null, "At now", FIXED_NOW, TaskPriority.MEDIUM, TaskStatus.TODO, 0);
-        TaskSummary at24h = new TaskSummary(
-                2L, null, "At 24h", FIXED_NOW.plus(Duration.ofHours(24)), TaskPriority.MEDIUM, TaskStatus.TODO, 0);
-        TaskSummary at24hPlus1s = new TaskSummary(
-                3L, null, "After 24h", FIXED_NOW.plus(Duration.ofHours(24)).plusSeconds(1), TaskPriority.MEDIUM, TaskStatus.TODO, 0);
-        TaskSummary noDeadline = new TaskSummary(
-                4L, null, "No deadline", null, TaskPriority.LOW, TaskStatus.TODO, 0);
+    void dueSoonIsUpcomingOnlyWithExactBoundariesAtAFixedClock() {
+        TaskSummary justOverdue = t(1L, FIXED_NOW.minusNanos(1));
+        TaskSummary exactlyNow = t(2L, FIXED_NOW);
+        TaskSummary justAfterNow = t(3L, FIXED_NOW.plusNanos(1));
+        TaskSummary at24h = t(4L, FIXED_NOW.plus(Duration.ofHours(24)));
+        TaskSummary after24h = t(5L, FIXED_NOW.plus(Duration.ofHours(24)).plusNanos(1));
+        TaskSummary noDeadline = t(6L, null);
 
-        when(taskApi.personalTaskSummaries(5L)).thenReturn(List.of(atNow, at24h, at24hPlus1s, noDeadline));
+        when(taskApi.personalTaskSummaries(5L)).thenReturn(
+                List.of(justOverdue, exactlyNow, justAfterNow, at24h, after24h, noDeadline));
         when(assignmentApi.acceptedTaskIds(5L)).thenReturn(Set.of());
 
         DashboardSummaryResponse summary = service.getSummary(5L);
 
-        assertThat(summary.total()).isEqualTo(4);
+        assertThat(summary.total()).isEqualTo(6);
+        assertThat(summary.overdue()).as("only before now").isEqualTo(1);
+        // now + 1ns and now + 24h are upcoming; exactly now is open but in neither bucket; beyond 24h is not.
+        assertThat(summary.dueSoon()).isEqualTo(2);
+    }
+
+    @Test
+    void aTaskDueExactlyNowIsStillOpenAndCountedInNeitherBucket() {
+        TaskSummary exactlyNow = new TaskSummary(
+                1L, null, "Due now", FIXED_NOW, TaskPriority.HIGH, TaskStatus.IN_PROGRESS, 0);
+        when(taskApi.personalTaskSummaries(5L)).thenReturn(List.of(exactlyNow));
+        when(assignmentApi.acceptedTaskIds(5L)).thenReturn(Set.of());
+
+        DashboardSummaryResponse summary = service.getSummary(5L);
+
+        assertThat(summary.total()).isEqualTo(1);
+        assertThat(summary.inProgress()).isEqualTo(1);
+        assertThat(summary.completed()).isZero();
         assertThat(summary.overdue()).isZero();
-        assertThat(summary.dueSoon()).isEqualTo(1);
+        assertThat(summary.dueSoon()).isZero();
+    }
+
+    private static TaskSummary t(long id, Instant deadline) {
+        return new TaskSummary(id, null, "Task " + id, deadline, TaskPriority.MEDIUM, TaskStatus.TODO, 0);
     }
 }

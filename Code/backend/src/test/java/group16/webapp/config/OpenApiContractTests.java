@@ -24,8 +24,8 @@ import java.util.TreeSet;
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	/**
-	 * The 65 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
-	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read).
+	 * The 69 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history).
 	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
@@ -54,10 +54,12 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"PATCH /v1/assignments/{id}/task-status",
 			"GET /v1/assignments/{id}", "POST /v1/assignments/{id}/reopen", "POST /v1/assignments/tasks/{taskId}/cancel",
 			"POST /v1/schedules/sessions/{id}/complete", "GET /v1/schedules/conflicts/{id}",
+			"GET /v1/groups/{groupId}/dashboard", "GET /v1/groups/{groupId}/assignment-history",
+			"GET /v1/assignments/history",
 			"POST /v1/schedules/generate", "GET /v1/schedules/proposals/{proposalId}",
 			"DELETE /v1/schedules/proposals/{proposalId}", "PUT /v1/schedules/sessions/{id}",
 			"DELETE /v1/schedules/sessions/{id}", "POST /v1/schedules/{proposalId}/confirm",
-			"POST /v1/ai/tasks/parse", "GET /v1/dashboard/summary",
+			"POST /v1/ai/tasks/parse", "GET /v1/dashboard/summary", "GET /v1/dashboard/tasks",
 			"GET /v1/notifications", "GET /v1/notifications/unread-count",
 			"PATCH /v1/notifications/{id}/read", "PATCH /v1/notifications/read-all");
 
@@ -76,7 +78,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(65);
+		assertThat(EXPECTED_OPERATIONS).hasSize(69);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 
@@ -112,6 +114,19 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 		Map<String, Object> logout = responses("/v1/auth/logout", "post");
 		assertThat(logout).containsKey("204").doesNotContainKey("200");
 		assertThat(asMap(logout.get("204"))).doesNotContainKey("content");
+	}
+
+	@Test
+	void groupTaskListHasAnOptionalStatusQueryFilterOnTheSameOperation() {
+		List<Object> parameters = asList(operation("/v1/groups/{groupId}/tasks", "get").get("parameters"));
+		Map<String, Object> status = parameters.stream().map(OpenApiContractTests::asMap)
+				.filter(p -> "status".equals(p.get("name"))).findFirst().orElseThrow();
+		assertThat(status).containsEntry("in", "query");
+		assertThat(status.get("required")).isIn(null, Boolean.FALSE);
+		assertThat(asList(asMap(status.get("schema")).get("enum")))
+				.containsExactlyInAnyOrder("TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED");
+		assertThat(parameters.stream().map(p -> asMap(p).get("name")).toList())
+				.contains("groupId", "page", "size");
 	}
 
 	@Test
@@ -181,6 +196,12 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 	private static Map<String, Object> asMap(Object value) {
 		assertThat(value).isInstanceOf(Map.class);
 		return (Map<String, Object>) value;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<Object> asList(Object value) {
+		assertThat(value).isInstanceOf(List.class);
+		return (List<Object>) value;
 	}
 
 	private Map<String, Object> operation(String path, String method) {

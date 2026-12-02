@@ -5,6 +5,7 @@ import { ChevronLeft, Crown, LogOut, Plus, RefreshCw, UserMinus } from 'lucide-r
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { GroupAssignmentsPanel } from '@/features/assignments/components/GroupAssignmentsPanel'
+import { AssignmentHistorySection } from '@/features/assignments/components/AssignmentHistorySection'
 import {
   refreshAssignments,
   useGroupAssignments,
@@ -23,10 +24,12 @@ import {
   type WriteResult,
 } from '../groupDetailStore'
 import { GroupAvailabilityPanel } from './GroupAvailabilityPanel'
+import { GroupDashboardPanel } from './GroupDashboardPanel'
 import { GroupInvitationsPanel } from './GroupInvitationsPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupInfoCard } from './GroupInfoCard'
 import { GroupTasksPanel } from './GroupTasksPanel'
+import { reloadGroupTasks } from '../groupTasksStore'
 import { LeaveGroupDialog } from './LeaveGroupDialog'
 import { MemberList } from './MemberList'
 
@@ -247,6 +250,19 @@ function GroupDetailView() {
 
       <GroupInfoCard group={group} myRole={myRole} />
 
+      {/* WP-6a + WP-6d: Group dashboard for every ACTIVE member. */}
+      {group.id !== undefined && (
+        <GroupDashboardPanel
+          groupId={group.id}
+          members={members}
+          isLeader={isLeader}
+          onTaskUpdated={() => {
+            reloadGroupTasks()
+            if (isLeader) void refreshAssignments()
+          }}
+        />
+      )}
+
       {/* Team design 03.09.34: assignments on the left (LEADER only here), members on the right. */}
       <div
         className={cn(
@@ -293,7 +309,7 @@ function GroupDetailView() {
         <GroupTasksPanel
           groupId={group.id}
           isLeader={isLeader}
-          initialTaskId={isLeader ? requestedTaskId : null}
+          initialTaskId={requestedTaskId}
           onClearInitialTaskId={clearRequestedTaskId}
           onTaskUpdated={
             isLeader
@@ -308,6 +324,11 @@ function GroupDetailView() {
       {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
       {group.id !== undefined && (
         <GroupAvailabilityPanel groupId={group.id} members={members} myUserId={myId} />
+      )}
+
+      {/* WP-6b: Leader-only assignment history. */}
+      {isLeader && group.id !== undefined && (
+        <AssignmentHistorySection mode="group" groupId={group.id} members={members} />
       )}
 
       {action && (

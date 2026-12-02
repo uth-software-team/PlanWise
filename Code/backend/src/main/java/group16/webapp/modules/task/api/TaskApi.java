@@ -3,8 +3,10 @@ package group16.webapp.modules.task.api;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -93,10 +95,38 @@ public interface TaskApi {
     }
 
     /**
+     * {@link #groupTasks(Long, Pageable)} restricted to one status; a null {@code status} means every status. The
+     * filter applies before pagination and uses the same task scope as {@link #groupStatusCounts}.
+     */
+    default Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Pageable pageable) {
+        return status == null ? groupTasks(groupId, pageable) : Page.empty(pageable);
+    }
+
+    /**
      * Non-deleted task with this id in this group; empty for a personal, deleted, missing or other-group task.
      * Default body for the same reason as {@link #groupTasks}.
      */
     default Optional<GroupTaskView> groupTask(Long groupId, Long taskId) {
         return Optional.empty();
+    }
+
+    /** Row of a task as the deadline reminder job rechecks it under the row lock (WP-6b). */
+    record DeadlineState(Long taskId, Long ownerUserId, Long groupId, String title, Instant deadline,
+                         int deadlineRevision, TaskStatus status) {
+    }
+
+    /**
+     * WP-6b, last rank of the lock order: the non-deleted task (personal or group) read FOR SHARE and re-read after
+     * the lock, so a deadline, status or delete that committed while this call waited is visible. Empty for a
+     * missing or deleted task. The caller already holds the group and assignment locks of a group task. Must run
+     * inside the caller's transaction.
+     */
+    default Optional<DeadlineState> lockDeadlineState(Long taskId) {
+        throw new UnsupportedOperationException("lockDeadlineState");
+    }
+
+    /** WP-6a: task count per status of a group's non-deleted tasks; statuses without a task are absent. */
+    default Map<TaskStatus, Long> groupStatusCounts(Long groupId) {
+        return Map.of();
     }
 }

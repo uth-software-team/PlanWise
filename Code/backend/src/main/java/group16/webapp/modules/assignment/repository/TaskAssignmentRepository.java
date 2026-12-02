@@ -134,4 +134,21 @@ public interface TaskAssignmentRepository extends JpaRepository<TaskAssignment, 
                                group16.webapp.modules.assignment.api.AssignmentStatus.ACCEPTED)
             """)
     int revoke(@Param("id") Long id, @Param("now") Instant now);
+
+    /**
+     * Current workload of a group: PENDING/ACCEPTED assignments of open (TODO/IN_PROGRESS), non-deleted tasks whose
+     * assignee is still an ACTIVE member admitted no later than the assignment and which are not legacy-ambiguous
+     * (the same eligibility as {@code AssignmentApi.acceptedTaskIds}). Rows are {@code [assigneeUserId, status, count]}.
+     */
+    @Query(nativeQuery = true, value = """
+            SELECT a.assignee_user_id, a.status, COUNT(*)
+            FROM task_assignments a
+            JOIN tasks t ON t.id = a.task_id
+            JOIN group_members gm ON gm.group_id = t.group_id AND gm.user_id = a.assignee_user_id
+                                 AND gm.status = 'ACTIVE' AND gm.joined_at <= a.created_at
+            WHERE t.group_id = :groupId AND t.deleted_at IS NULL AND t.status IN ('TODO', 'IN_PROGRESS')
+              AND a.status IN ('PENDING', 'ACCEPTED') AND a.legacy_ambiguous = FALSE
+            GROUP BY a.assignee_user_id, a.status
+            """)
+    List<Object[]> workloadByAssignee(@Param("groupId") Long groupId);
 }

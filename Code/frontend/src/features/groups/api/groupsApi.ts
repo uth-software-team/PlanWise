@@ -6,6 +6,9 @@ export type GroupDetail = components['schemas']['GroupResponse']
 export type GroupMember = components['schemas']['MemberResponse']
 export type GroupRequest = components['schemas']['GroupRequest']
 export type GroupRole = NonNullable<GroupMember['role']>
+export type GroupDashboard = components['schemas']['GroupDashboardResponse']
+export type GroupDashboardCompletedBy = components['schemas']['CompletedByItem']
+export type GroupDashboardWorkload = components['schemas']['WorkloadItem']
 
 /** GET /groups: the caller's ACTIVE memberships with the caller's role, ordered by group id. */
 export function listGroups(): Promise<GroupSummary[]> {
@@ -56,6 +59,11 @@ export function transferLeadership(groupId: number, newLeaderUserId: number): Pr
     method: 'POST',
     body: JSON.stringify({ newLeaderUserId }),
   })
+}
+
+/** GET /groups/{id}/dashboard: ACTIVE members only (403), 404 for a missing group. */
+export function getGroupDashboard(groupId: number): Promise<GroupDashboard> {
+  return apiRequest<GroupDashboard>(`/groups/${groupId}/dashboard`)
 }
 
 /** True when `userId` is the group's ACTIVE LEADER according to `members` (D16: at most one). */

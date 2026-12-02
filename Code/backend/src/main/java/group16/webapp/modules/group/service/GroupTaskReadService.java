@@ -3,6 +3,7 @@ package group16.webapp.modules.group.service;
 import group16.webapp.common.dto.PageResponse;
 import group16.webapp.modules.group.dto.GroupTaskDetailResponse;
 import group16.webapp.modules.group.dto.GroupTaskResponse;
+import group16.webapp.modules.task.api.TaskStatus;
 
 /**
  * Read-only group tasks (WP-2b). Both methods require the caller to be an ACTIVE member of the group: 401
@@ -11,8 +12,11 @@ import group16.webapp.modules.group.dto.GroupTaskResponse;
  */
 public interface GroupTaskReadService {
 
-    /** Non-deleted tasks of the group (any status, assigned or not), newest id first. */
-    PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, int page, int size);
+    /**
+     * Non-deleted tasks of the group (assigned or not), newest id first. A null {@code status} lists every status
+     * (the dashboard Total, cancelled included); otherwise only that status, filtered before pagination.
+     */
+    PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, TaskStatus status, int page, int size);
 
     GroupTaskDetailResponse getTask(Long callerId, Long groupId, Long taskId);
 }

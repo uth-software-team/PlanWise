@@ -86,4 +86,9 @@ public interface GroupAccessApi {
 
     /** {@link #activeJoinedAt} for every group the user is an ACTIVE member of (groupId to joinedAt). */
     Map<Long, Instant> activeJoinedAtByGroup(Long userId);
+
+    /** Current name of the group (WP-6a history snapshot); empty for a missing group. Unlocked read. */
+    default Optional<String> groupName(Long groupId) {
+        return Optional.empty();
+    }
 }

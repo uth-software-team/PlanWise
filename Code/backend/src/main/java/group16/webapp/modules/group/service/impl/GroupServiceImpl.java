@@ -314,6 +314,15 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
                 .collect(Collectors.toUnmodifiableMap(GroupMember::getGroupId, GroupMember::getJoinedAt));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> groupName(Long groupId) {
+        if (groupId == null) {
+            return Optional.empty();
+        }
+        return groupRepository.findById(groupId).map(TeamGroup::getGroupName);
+    }
+
     /** SELECT ... FOR UPDATE on the group; must run before any membership of the group is read. */
     private TeamGroup lockGroup(Long groupId) {
         return groupRepository.findByIdForUpdate(groupId)

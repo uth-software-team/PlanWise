@@ -91,6 +91,14 @@ export function notificationLink(
         ? `/groups/inbox?assignmentId=${id}`
         : '/groups/inbox'
     }
+    case 'DEADLINE_REMINDER':
+    case 'TASK_OVERDUE': {
+      const id = reference?.referenceId
+      if (!isValidNotificationId(id)) return null
+      if (reference?.referenceType === 'TASK') return `/tasks?taskId=${id}`
+      if (reference?.referenceType === 'TASK_ASSIGNMENT') return `/groups/inbox?assignmentId=${id}`
+      return null
+    }
     case 'SCHEDULE_PROPOSAL_READY':
       return '/schedule'
     default:
@@ -98,10 +106,17 @@ export function notificationLink(
   }
 }
 
+export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
+  DEADLINE_REMINDER: 'Nhắc hạn chót',
+  TASK_OVERDUE: 'Công việc quá hạn',
+}
+
 export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
   TASK_ASSIGNED: 'Mở việc được giao',
   TASK_REOPENED: 'Mở việc được giao',
   TASK_UPDATED: 'Mở hộp thư việc được giao',
+  DEADLINE_REMINDER: 'Xem công việc sắp đến hạn',
+  TASK_OVERDUE: 'Xem công việc quá hạn',
   SCHEDULE_PROPOSAL_READY: 'Mở lịch đề xuất',
   GROUP_INVITED: 'Xem lời mời',
   GROUP_INVITE_REVOKED: 'Xem lời mời',

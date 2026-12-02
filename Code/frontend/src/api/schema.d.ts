@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assignments/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["myHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assignments/tasks/{taskId}/cancel": {
         parameters: {
             query?: never;
@@ -324,6 +340,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboard/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/fixed-events": {
         parameters: {
             query?: never;
@@ -434,6 +466,38 @@ export interface paths {
         get: operations["listMyGroups"];
         put?: never;
         post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{groupId}/assignment-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["groupHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/groups/{groupId}/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDashboard"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -876,6 +940,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseGroupDashboardResponse: {
+            code?: string;
+            data?: components["schemas"]["GroupDashboardResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseGroupInvitationResponse: {
             code?: string;
             data?: components["schemas"]["GroupInvitationResponse"];
@@ -935,6 +1007,22 @@ export interface components {
         ApiResponseMemberResponse: {
             code?: string;
             data?: components["schemas"]["MemberResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponsePageResponseAssignmentHistoryItemResponse: {
+            code?: string;
+            data?: components["schemas"]["PageResponseAssignmentHistoryItemResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponsePageResponseDashboardTaskItemResponse: {
+            code?: string;
+            data?: components["schemas"]["PageResponseDashboardTaskItemResponse"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -1058,6 +1146,43 @@ export interface components {
             groupId?: number;
             /** Format: int64 */
             taskId?: number;
+        };
+        AssignmentHistoryItemResponse: {
+            actorType?: string;
+            /** Format: int64 */
+            actorUserId?: number;
+            /** Format: int64 */
+            assigneeUserId?: number;
+            /** Format: int64 */
+            assignmentId?: number;
+            /** Format: int32 */
+            budgetMinutes?: number;
+            canOpen?: boolean;
+            /** Format: int32 */
+            completedMinutes?: number;
+            eventType?: string;
+            fromStatus?: string;
+            /** Format: int64 */
+            groupId?: number;
+            groupName?: string;
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            occurredAt?: string;
+            reasonCode?: string;
+            reasonText?: string;
+            /** Format: int32 */
+            seq?: number;
+            /** Format: int32 */
+            sessionMinutes?: number;
+            snapshotAvailable?: boolean;
+            source?: string;
+            /** Format: int64 */
+            taskId?: number;
+            taskStatusAfter?: string;
+            taskStatusBefore?: string;
+            taskTitle?: string;
+            toStatus?: string;
         };
         AssignmentReasonRequest: {
             reason: string;
@@ -1193,6 +1318,12 @@ export interface components {
             /** Format: int32 */
             version?: number;
         };
+        CompletedByItem: {
+            /** Format: int64 */
+            completedTasks?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
         ConfirmRequest: {
             /** Format: int32 */
             version: number;
@@ -1208,6 +1339,17 @@ export interface components {
             overdue?: number;
             /** Format: int32 */
             total?: number;
+        };
+        DashboardTaskItemResponse: {
+            /** Format: date-time */
+            deadline?: string;
+            /** Format: int64 */
+            groupId?: number;
+            /** @enum {string} */
+            status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+            /** Format: int64 */
+            taskId?: number;
+            title?: string;
         };
         DeclineRequest: {
             reason: string;
@@ -1279,6 +1421,30 @@ export interface components {
         };
         GroupAvailabilityResponse: {
             members?: components["schemas"]["MemberBusy"][];
+        };
+        GroupDashboardResponse: {
+            /** Format: int32 */
+            cancelled?: number;
+            /** Format: int32 */
+            completed?: number;
+            completedBy?: components["schemas"]["CompletedByItem"][];
+            /** Format: int32 */
+            completedByFormerMembers?: number;
+            /** Format: int32 */
+            completedUnattributed?: number;
+            /** Format: int32 */
+            completionDenominator?: number;
+            /** Format: double */
+            completionRate?: number;
+            /** Format: int64 */
+            groupId?: number;
+            /** Format: int32 */
+            inProgress?: number;
+            /** Format: int32 */
+            todo?: number;
+            /** Format: int32 */
+            totalTasks?: number;
+            workloads?: components["schemas"]["WorkloadItem"][];
         };
         GroupInvitationRequest: {
             /** Format: email */
@@ -1452,6 +1618,30 @@ export interface components {
             title?: string;
             /** @enum {string} */
             type?: "TASK_ASSIGNED" | "ASSIGNMENT_ACCEPTED" | "ASSIGNMENT_DECLINED" | "ASSIGNMENT_REVOKED" | "DEADLINE_REMINDER" | "TASK_OVERDUE" | "SCHEDULE_PROPOSAL_READY" | "SCHEDULE_CONFLICT" | "GROUP_INVITED" | "GROUP_INVITE_ACCEPTED" | "GROUP_INVITE_DECLINED" | "GROUP_INVITE_REVOKED" | "TASK_COMPLETED" | "TASK_REOPENED" | "TASK_CANCELLED" | "ASSIGNMENT_MEMBERSHIP_ENDED" | "TASK_UPDATED";
+        };
+        PageResponseAssignmentHistoryItemResponse: {
+            content?: components["schemas"]["AssignmentHistoryItemResponse"][];
+            last?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        PageResponseDashboardTaskItemResponse: {
+            content?: components["schemas"]["DashboardTaskItemResponse"][];
+            last?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
         };
         PageResponseGroupInvitationResponse: {
             content?: components["schemas"]["GroupInvitationResponse"][];
@@ -1713,6 +1903,14 @@ export interface components {
         VerifyEmailRequest: {
             token: string;
         };
+        WorkloadItem: {
+            /** Format: int64 */
+            acceptedAssignments?: number;
+            /** Format: int64 */
+            assigneeUserId?: number;
+            /** Format: int64 */
+            pendingAssignments?: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -1789,6 +1987,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseAssignmentResponse"];
+                };
+            };
+        };
+    };
+    myHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseAssignmentHistoryItemResponse"];
                 };
             };
         };
@@ -2262,6 +2483,30 @@ export interface operations {
             };
         };
     };
+    getTasks: {
+        parameters: {
+            query: {
+                metric: "TOTAL" | "COMPLETED" | "IN_PROGRESS" | "DUE_SOON" | "OVERDUE";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseDashboardTaskItemResponse"];
+                };
+            };
+        };
+    };
     listFixedEvents: {
         parameters: {
             query?: never;
@@ -2486,6 +2731,53 @@ export interface operations {
             };
         };
     };
+    groupHistory: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                groupId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePageResponseAssignmentHistoryItemResponse"];
+                };
+            };
+        };
+    };
+    getDashboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                groupId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseGroupDashboardResponse"];
+                };
+            };
+        };
+    };
     listGroupInvitations: {
         parameters: {
             query?: {
@@ -2564,6 +2856,7 @@ export interface operations {
     listTasks_1: {
         parameters: {
             query?: {
+                status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
                 page?: number;
                 size?: number;
             };

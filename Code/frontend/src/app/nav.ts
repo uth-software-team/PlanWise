@@ -28,7 +28,7 @@ const MAIN_PAGES: NavItem[] = [
     label: 'Tổng quan',
     icon: LayoutGrid,
     description: 'Tổng quan công việc và lịch trong tuần.',
-    inNav: false,
+    inNav: true,
   },
   {
     path: '/tasks',

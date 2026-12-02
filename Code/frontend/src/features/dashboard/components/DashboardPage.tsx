@@ -4,32 +4,100 @@ import {
   ArrowRight,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  ExternalLink,
   Layers,
   ListTodo,
   RefreshCw,
   Sparkles,
+  X,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
 import { PageHeader } from '@/components/layout/PageHeader'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/features/auth/session'
-import { getDashboardSummary, type DashboardSummary } from '@/features/dashboard/api/dashboardApi'
+import {
+  DASHBOARD_METRIC_LABELS,
+  dashboardTaskDestination,
+  getDashboardSummary,
+  isDashboardMetric,
+  type DashboardMetric,
+  type DashboardSummary,
+} from '@/features/dashboard/api/dashboardApi'
+import {
+  clearDashboardTasks,
+  openDashboardTasks,
+  reloadDashboardTasks,
+  selectDashboardMetric,
+  useDashboardTasks,
+  type DashboardTasksErrorCode,
+} from '@/features/dashboard/dashboardTasksStore'
+import { StatusBadge } from '@/features/tasks/components/TaskBadges'
+import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
+import { cn } from '@/lib/utils'
 
 type LoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; summary: DashboardSummary }
 
+function parseMetricParam(raw: string | null): DashboardMetric | null {
+  return isDashboardMetric(raw) ? raw : null
+}
+
+function parsePageParam(raw: string | null): number {
+  if (!raw || !/^\d+$/.test(raw)) return 0
+  const parsed = Number(raw)
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0
+}
+
+function tasksErrorMessage(errorCode: DashboardTasksErrorCode | undefined, error: unknown): string {
+  if (errorCode === 'FORBIDDEN') return 'Bạn không có quyền xem danh sách công việc này.'
+  if (errorCode === 'RESOURCE_NOT_FOUND') return 'Không tìm thấy dữ liệu công việc yêu cầu.'
+  if (error instanceof ApiError) {
+    return `Không tải được danh sách công việc (${error.status}). Vui lòng thử lại.`
+  }
+  return 'Không thể tải danh sách công việc. Vui lòng thử lại.'
+}
+
 export function DashboardPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedMetric = parseMetricParam(searchParams.get('metric'))
+  const requestedPage = parsePageParam(searchParams.get('page'))
+
   const currentUser = useCurrentUser()
+  const timeZone = resolveTaskTimeZone(
+    currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
+  )
   const [state, setState] = useState<LoadState>({ status: 'loading' })
+  const tasksState = useDashboardTasks()
   const requestSeqRef = useRef(0)
+  const boundTokenRef = useRef<string | null>(getToken())
+
+  const clearMetricParams = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('metric') && !prev.has('page')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('metric')
+        next.delete('page')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setSearchParams])
 
   const fetchSummary = useCallback((seq: number, tokenAtStart: string | null) => {
+    if (!tokenAtStart) {
+      setState({ status: 'loading' })
+      return
+    }
     getDashboardSummary().then(
       (summary) => {
         if (requestSeqRef.current !== seq || getToken() !== tokenAtStart) return
@@ -50,16 +118,63 @@ export function DashboardPage() {
     const seq = ++requestSeqRef.current
     setState({ status: 'loading' })
     fetchSummary(seq, getToken())
-  }, [fetchSummary])
+    if (requestedMetric !== null) {
+      reloadDashboardTasks()
+    }
+  }, [fetchSummary, requestedMetric])
+
+  useEffect(() => {
+    return openDashboardTasks()
+  }, [])
+
+  useEffect(() => {
+    if (requestedMetric === null) {
+      clearDashboardTasks()
+      return
+    }
+    selectDashboardMetric(requestedMetric, requestedPage)
+  }, [requestedMetric, requestedPage])
 
   useEffect(() => {
     const initialSeq = ++requestSeqRef.current
-    fetchSummary(initialSeq, getToken())
+    boundTokenRef.current = getToken()
+    fetchSummary(initialSeq, boundTokenRef.current)
 
     return subscribeToken(() => {
-      triggerReload()
+      const nextToken = getToken()
+      if (nextToken === boundTokenRef.current) return
+      boundTokenRef.current = nextToken
+      clearMetricParams()
+      const seq = ++requestSeqRef.current
+      setState({ status: 'loading' })
+      fetchSummary(seq, nextToken)
     })
-  }, [fetchSummary, triggerReload])
+  }, [fetchSummary, clearMetricParams])
+
+  function handleSelectMetric(metric: DashboardMetric) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('metric', metric)
+        next.set('page', '0')
+        return next
+      },
+      { replace: false },
+    )
+  }
+
+  function handlePageChange(nextPage: number) {
+    if (requestedMetric === null || nextPage < 0) return
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('metric', requestedMetric)
+        next.set('page', String(nextPage))
+        return next
+      },
+      { replace: false },
+    )
+  }
 
   const greetingName =
     currentUser.status === 'ready' && currentUser.user.fullName
@@ -70,6 +185,12 @@ export function DashboardPage() {
     state.status === 'ready' && state.summary.total > 0
       ? Math.round((state.summary.completed / state.summary.total) * 100)
       : 0
+
+  const listLoading = tasksState.status === 'loading'
+  const listBlocked =
+    tasksState.status === 'error' &&
+    (tasksState.errorCode === 'FORBIDDEN' || tasksState.errorCode === 'RESOURCE_NOT_FOUND')
+  const lastPage = Math.max(tasksState.totalPages - 1, 0)
 
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl space-y-8">
@@ -83,11 +204,13 @@ export function DashboardPage() {
               type="button"
               variant="outline"
               onClick={triggerReload}
-              disabled={state.status === 'loading'}
+              disabled={state.status === 'loading' || listLoading}
             >
               <RefreshCw
                 aria-hidden="true"
-                className={state.status === 'loading' ? 'size-4 animate-spin' : 'size-4'}
+                className={
+                  state.status === 'loading' || listLoading ? 'size-4 animate-spin' : 'size-4'
+                }
               />
               Làm mới
             </Button>
@@ -136,39 +259,20 @@ export function DashboardPage() {
         </div>
       )}
 
-      {state.status === 'ready' && state.summary.total === 0 && (
-        <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-          <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Layers aria-hidden="true" className="size-6" />
-          </div>
-          <h2 className="mt-4 text-lg font-semibold text-foreground">
-            Chưa có công việc nào trong không gian của bạn
-          </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Bắt đầu bằng cách tạo công việc mới hoặc dùng Trợ lý AI để phân tích nhanh kế hoạch học
-            tập và làm việc.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <Button asChild>
-              <Link to="/tasks">
-                Tạo công việc đầu tiên
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/ai">
-                <Sparkles aria-hidden="true" className="size-4" />
-                Tạo bằng Trợ lý AI
-              </Link>
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {state.status === 'ready' && state.summary.total > 0 && (
+      {state.status === 'ready' && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <article className="rounded-xl border border-border bg-card p-5 shadow-xs">
+            <button
+              type="button"
+              aria-pressed={requestedMetric === 'TOTAL'}
+              onClick={() => handleSelectMetric('TOTAL')}
+              className={cn(
+                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                requestedMetric === 'TOTAL'
+                  ? 'border-primary ring-2 ring-primary/20'
+                  : 'border-border',
+              )}
+            >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
                 <span>Tổng công việc</span>
                 <Layers aria-hidden="true" className="size-4 text-primary" />
@@ -177,9 +281,19 @@ export function DashboardPage() {
                 {state.summary.total}
               </p>
               <p className="mt-1 text-xs text-muted-foreground">Cá nhân &amp; việc nhóm đã nhận</p>
-            </article>
+            </button>
 
-            <article className="rounded-xl border border-success-border bg-card p-5 shadow-xs">
+            <button
+              type="button"
+              aria-pressed={requestedMetric === 'COMPLETED'}
+              onClick={() => handleSelectMetric('COMPLETED')}
+              className={cn(
+                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-success focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                requestedMetric === 'COMPLETED'
+                  ? 'border-success ring-2 ring-success/25'
+                  : 'border-success-border',
+              )}
+            >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
                 <span>Đã hoàn thành</span>
                 <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
@@ -190,9 +304,19 @@ export function DashboardPage() {
               <p className="mt-1 text-xs text-success-soft-foreground">
                 Tỷ lệ hoàn thành {completionRate}%
               </p>
-            </article>
+            </button>
 
-            <article className="rounded-xl border border-border bg-card p-5 shadow-xs">
+            <button
+              type="button"
+              aria-pressed={requestedMetric === 'IN_PROGRESS'}
+              onClick={() => handleSelectMetric('IN_PROGRESS')}
+              className={cn(
+                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                requestedMetric === 'IN_PROGRESS'
+                  ? 'border-primary ring-2 ring-primary/20'
+                  : 'border-border',
+              )}
+            >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
                 <span>Đang thực hiện</span>
                 <ListTodo aria-hidden="true" className="size-4 text-primary" />
@@ -200,10 +324,20 @@ export function DashboardPage() {
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.inProgress}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Trạng thái IN_PROGRESS</p>
-            </article>
+              <p className="mt-1 text-xs text-muted-foreground">Trạng thái đang làm</p>
+            </button>
 
-            <article className="rounded-xl border border-warning-border bg-card p-5 shadow-xs">
+            <button
+              type="button"
+              aria-pressed={requestedMetric === 'DUE_SOON'}
+              onClick={() => handleSelectMetric('DUE_SOON')}
+              className={cn(
+                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-warning focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                requestedMetric === 'DUE_SOON'
+                  ? 'border-warning ring-2 ring-warning/25'
+                  : 'border-warning-border',
+              )}
+            >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
                 <span>Sắp đến hạn (24h)</span>
                 <Clock aria-hidden="true" className="size-4 text-warning" />
@@ -212,9 +346,19 @@ export function DashboardPage() {
                 {state.summary.dueSoon}
               </p>
               <p className="mt-1 text-xs text-warning-soft-foreground">Cần ưu tiên hoàn tất sớm</p>
-            </article>
+            </button>
 
-            <article className="rounded-xl border border-destructive-border bg-card p-5 shadow-xs">
+            <button
+              type="button"
+              aria-pressed={requestedMetric === 'OVERDUE'}
+              onClick={() => handleSelectMetric('OVERDUE')}
+              className={cn(
+                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-destructive focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                requestedMetric === 'OVERDUE'
+                  ? 'border-destructive ring-2 ring-destructive/25'
+                  : 'border-destructive-border',
+              )}
+            >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
                 <span>Quá hạn</span>
                 <AlertTriangle aria-hidden="true" className="size-4 text-destructive" />
@@ -225,96 +369,261 @@ export function DashboardPage() {
               <p className="mt-1 text-xs text-destructive-soft-foreground">
                 Chưa hoàn thành sau deadline
               </p>
-            </article>
+            </button>
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
-              <div className="flex items-center justify-between gap-4">
+          {tasksState.metric !== null && (
+            <section
+              aria-labelledby="dashboard-metric-panel-title"
+              aria-busy={listLoading}
+              className="rounded-xl border border-border bg-card p-6 shadow-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-foreground">Tiến độ hoàn thành</h2>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Tổng hợp dựa trên danh sách công việc cá nhân và công việc nhóm đã chấp nhận
-                    (BR-15).
+                  <h2
+                    id="dashboard-metric-panel-title"
+                    className="text-lg font-semibold text-foreground"
+                  >
+                    {DASHBOARD_METRIC_LABELS[tasksState.metric]}
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
+                    {tasksState.status === 'ready'
+                      ? `${tasksState.totalElements} công việc · Múi giờ ${timeZone}`
+                      : `Múi giờ ${timeZone}`}
                   </p>
                 </div>
-                <span className="rounded-full bg-success-soft px-3 py-1 text-sm font-semibold text-success-soft-foreground">
-                  {completionRate}%
-                </span>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11"
+                  onClick={clearMetricParams}
+                >
+                  <X aria-hidden="true" className="size-4" />
+                  Đóng
+                </Button>
               </div>
 
-              <div
-                role="progressbar"
-                aria-valuenow={completionRate}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Tỷ lệ hoàn thành công việc"
-                className="mt-5 h-3 w-full overflow-hidden rounded-full bg-muted"
-              >
-                <div
-                  className="h-full rounded-full bg-success transition-all duration-300"
-                  style={{ width: `${completionRate}%` }}
-                />
-              </div>
-
-              <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-4 text-sm sm:grid-cols-4">
-                <div>
-                  <dt className="text-muted-foreground">Tổng số</dt>
-                  <dd className="mt-1 font-semibold text-foreground">{state.summary.total}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Hoàn thành</dt>
-                  <dd className="mt-1 font-semibold text-success">{state.summary.completed}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Sắp đến hạn</dt>
-                  <dd className="mt-1 font-semibold text-warning">{state.summary.dueSoon}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">Quá hạn</dt>
-                  <dd className="mt-1 font-semibold text-destructive">{state.summary.overdue}</dd>
-                </div>
-              </dl>
-            </div>
-
-            <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-6">
-              <div>
-                <h2 className="text-base font-semibold text-foreground">Thao tác nhanh</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Chuyển nhanh sang các phân hệ chính để sắp xếp lịch và xử lý công việc.
+              {listLoading && tasksState.items.length === 0 && (
+                <p role="status" className="mt-4 text-sm text-muted-foreground">
+                  Đang tải danh sách công việc…
                 </p>
+              )}
+
+              {tasksState.status === 'error' && (
+                <div
+                  role="alert"
+                  className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+                >
+                  <span>{tasksErrorMessage(tasksState.errorCode, tasksState.error)}</span>
+                  {!listBlocked && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-11"
+                      onClick={reloadDashboardTasks}
+                    >
+                      Thử lại
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {tasksState.status === 'ready' && tasksState.items.length === 0 && (
+                <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+                  Không có công việc nào thuộc mục này.
+                </p>
+              )}
+
+              {tasksState.items.length > 0 && (
+                <ul className="mt-4 divide-y divide-border rounded-lg border border-border">
+                  {tasksState.items.map((item, index) => {
+                    const dest = dashboardTaskDestination(item)
+                    const isPersonal = item.groupId === null || item.groupId === undefined
+                    return (
+                      <li
+                        key={`${item.groupId ?? 'personal'}-${item.taskId ?? index}`}
+                        className="flex flex-wrap items-center justify-between gap-3 p-4"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-foreground">
+                              {item.title?.trim() || 'Không có tiêu đề'}
+                            </span>
+                            <Badge variant="neutral">
+                              {isPersonal ? 'Công việc cá nhân' : 'Công việc nhóm'}
+                            </Badge>
+                            {item.status && <StatusBadge status={item.status} />}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            Hạn chót:{' '}
+                            {formatTaskDateTime(item.deadline, timeZone, 'Không đặt hạn chót')}
+                          </p>
+                        </div>
+
+                        {dest && (
+                          <Button asChild variant="outline" size="sm" className="h-10">
+                            <Link to={dest}>
+                              Xem chi tiết
+                              <ExternalLink aria-hidden="true" className="size-3.5" />
+                            </Link>
+                          </Button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+
+              {tasksState.totalPages > 1 && (
+                <nav
+                  aria-label="Phân trang danh sách công việc tổng quan"
+                  className="mt-4 flex items-center justify-between gap-3"
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11"
+                    disabled={listLoading || tasksState.page <= 0}
+                    onClick={() => handlePageChange(tasksState.page - 1)}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                    Trang trước
+                  </Button>
+                  <span className="text-sm text-muted-foreground" aria-live="polite">
+                    Trang {tasksState.page + 1} / {tasksState.totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11"
+                    disabled={listLoading || tasksState.page >= lastPage}
+                    onClick={() => handlePageChange(tasksState.page + 1)}
+                  >
+                    Trang sau
+                    <ChevronRight aria-hidden="true" />
+                  </Button>
+                </nav>
+              )}
+            </section>
+          )}
+
+          {state.summary.total === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Layers aria-hidden="true" className="size-6" />
               </div>
-              <div className="mt-6 space-y-3">
-                <Button asChild variant="outline" className="w-full justify-between">
+              <h2 className="mt-4 text-lg font-semibold text-foreground">
+                Chưa có công việc nào trong không gian của bạn
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+                Bắt đầu bằng cách tạo công việc mới hoặc dùng Trợ lý AI để phân tích nhanh kế hoạch
+                học tập và làm việc.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <Button asChild>
                   <Link to="/tasks">
-                    <span className="flex items-center gap-2">
-                      <ListTodo aria-hidden="true" className="size-4 text-primary" />
-                      Xem danh sách công việc
-                    </span>
+                    Tạo công việc đầu tiên
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </Link>
                 </Button>
-                <Button asChild variant="outline" className="w-full justify-between">
-                  <Link to="/schedule">
-                    <span className="flex items-center gap-2">
-                      <CalendarDays aria-hidden="true" className="size-4 text-primary" />
-                      Lập lịch thông minh
-                    </span>
-                    <ArrowRight aria-hidden="true" className="size-4" />
-                  </Link>
-                </Button>
-                <Button asChild variant="outline" className="w-full justify-between">
+                <Button asChild variant="outline">
                   <Link to="/ai">
-                    <span className="flex items-center gap-2">
-                      <Sparkles aria-hidden="true" className="size-4 text-primary" />
-                      Phân tích việc bằng AI
-                    </span>
-                    <ArrowRight aria-hidden="true" className="size-4" />
+                    <Sparkles aria-hidden="true" className="size-4" />
+                    Tạo bằng Trợ lý AI
                   </Link>
                 </Button>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-3">
+              <div className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-semibold text-foreground">Tiến độ hoàn thành</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Tổng hợp dựa trên danh sách công việc cá nhân và công việc nhóm đã chấp nhận
+                      (BR-15).
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-success-soft px-3 py-1 text-sm font-semibold text-success-soft-foreground">
+                    {completionRate}%
+                  </span>
+                </div>
+
+                <div
+                  role="progressbar"
+                  aria-valuenow={completionRate}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Tỷ lệ hoàn thành công việc"
+                  className="mt-5 h-3 w-full overflow-hidden rounded-full bg-muted"
+                >
+                  <div
+                    className="h-full rounded-full bg-success transition-all duration-300"
+                    style={{ width: `${completionRate}%` }}
+                  />
+                </div>
+
+                <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-4 text-sm sm:grid-cols-4">
+                  <div>
+                    <dt className="text-muted-foreground">Tổng số</dt>
+                    <dd className="mt-1 font-semibold text-foreground">{state.summary.total}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Hoàn thành</dt>
+                    <dd className="mt-1 font-semibold text-success">{state.summary.completed}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Sắp đến hạn</dt>
+                    <dd className="mt-1 font-semibold text-warning">{state.summary.dueSoon}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">Quá hạn</dt>
+                    <dd className="mt-1 font-semibold text-destructive">{state.summary.overdue}</dd>
+                  </div>
+                </dl>
+              </div>
+
+              <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-6">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">Thao tác nhanh</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Chuyển nhanh sang các phân hệ chính để sắp xếp lịch và xử lý công việc.
+                  </p>
+                </div>
+                <div className="mt-6 space-y-3">
+                  <Button asChild variant="outline" className="w-full justify-between">
+                    <Link to="/tasks">
+                      <span className="flex items-center gap-2">
+                        <ListTodo aria-hidden="true" className="size-4 text-primary" />
+                        Xem danh sách công việc
+                      </span>
+                      <ArrowRight aria-hidden="true" className="size-4" />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline" className="w-full justify-between">
+                    <Link to="/schedule">
+                      <span className="flex items-center gap-2">
+                        <CalendarDays aria-hidden="true" className="size-4 text-primary" />
+                        Lập lịch thông minh
+                      </span>
+                      <ArrowRight aria-hidden="true" className="size-4" />
+                    </Link>
+                  </Button>
+                  <Button asChild variant="outline" className="w-full justify-between">
+                    <Link to="/ai">
+                      <span className="flex items-center gap-2">
+                        <Sparkles aria-hidden="true" className="size-4 text-primary" />
+                        Phân tích việc bằng AI
+                      </span>
+                      <ArrowRight aria-hidden="true" className="size-4" />
+                    </Link>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </section>

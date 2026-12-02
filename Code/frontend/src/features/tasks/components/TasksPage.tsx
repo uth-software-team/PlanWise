@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   CalendarClock,
@@ -20,6 +21,7 @@ import { Label } from '@/components/ui/label'
 import { useCurrentUser } from '@/features/auth/session'
 import { refreshAccepted } from '@/features/assignments/acceptedTasksStore'
 import { AcceptedTasksSection } from '@/features/assignments/components/AcceptedTasksSection'
+import { AssignmentHistorySection } from '@/features/assignments/components/AssignmentHistorySection'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 import {
@@ -51,7 +53,15 @@ import { TaskFormDialog } from './TaskFormDialog'
 
 const PAGE_SIZE = 10
 
+function parseTaskIdParam(raw: string | null): number | null {
+  if (!raw || !/^\d+$/.test(raw)) return null
+  const id = Number(raw)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
 export function TasksPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTaskId = parseTaskIdParam(searchParams.get('taskId'))
   const current = useCurrentUser()
   // Account zone (fallback Asia/Ho_Chi_Minh) for deadlines and filters; the browser zone is never used.
   const timeZone = resolveTaskTimeZone(
@@ -77,9 +87,15 @@ export function TasksPage() {
   const [deleteTarget, setDeleteTarget] = useState<TaskResponse | null>(null)
   const [isDeleting, setIsDeleting] = useState<boolean>(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deepLinkNotice, setDeepLinkNotice] = useState<{
+    message: string
+    retryable: boolean
+  } | null>(null)
+  const [deepLinkLoading, setDeepLinkLoading] = useState<boolean>(false)
 
   const headingRef = useRef<HTMLHeadingElement | null>(null)
   const requestSeqRef = useRef<number>(0)
+  const deepLinkSeqRef = useRef<number>(0)
   const contextEpochRef = useRef<number>(0)
   const modalCounterRef = useRef<number>(0)
 
@@ -141,6 +157,62 @@ export function TasksPage() {
     isCurrentContext,
   ])
 
+  const clearRequestedTaskId = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('taskId')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('taskId')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setSearchParams])
+
+  const openTaskById = useCallback(
+    async (taskId: number) => {
+      const seq = ++deepLinkSeqRef.current
+      const startToken = getToken()
+      const startEpoch = contextEpochRef.current
+      setDeepLinkLoading(true)
+      setDeepLinkNotice(null)
+      try {
+        const fetched = await getTask(taskId)
+        if (seq !== deepLinkSeqRef.current || !isCurrentContext(startToken, startEpoch)) return
+        setDetailTask(fetched)
+        clearRequestedTaskId()
+      } catch (error) {
+        if (seq !== deepLinkSeqRef.current || !isCurrentContext(startToken, startEpoch)) return
+        const isUnavailable =
+          error instanceof Error &&
+          'status' in error &&
+          (error.status === 403 || error.status === 404)
+        if (isUnavailable) {
+          clearRequestedTaskId()
+          setDeepLinkNotice({
+            message: 'Công việc này không còn khả dụng hoặc không thuộc tài khoản hiện tại.',
+            retryable: false,
+          })
+        } else {
+          setDeepLinkNotice({
+            message: 'Không thể mở công việc từ thông báo lúc này. Vui lòng thử lại.',
+            retryable: true,
+          })
+        }
+      } finally {
+        if (seq === deepLinkSeqRef.current && isCurrentContext(startToken, startEpoch)) {
+          setDeepLinkLoading(false)
+        }
+      }
+    },
+    [clearRequestedTaskId, isCurrentContext],
+  )
+
+  useEffect(() => {
+    if (requestedTaskId === null) return
+    void Promise.resolve().then(() => openTaskById(requestedTaskId))
+  }, [requestedTaskId, openTaskById])
+
   useEffect(() => {
     void Promise.resolve().then(() => {
       void fetchTasks()
@@ -157,8 +229,11 @@ export function TasksPage() {
       boundTokenRef.current = next
       contextEpochRef.current += 1
       requestSeqRef.current += 1
+      deepLinkSeqRef.current += 1
       setPageData(null)
       setActionError(null)
+      setDeepLinkNotice(null)
+      setDeepLinkLoading(false)
       setBusyTaskIds(new Set())
       setFormModal({ open: false })
       setDetailTask(null)
@@ -338,6 +413,31 @@ export function TasksPage() {
       </div>
 
       {/* Filters */}
+      {deepLinkLoading && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Đang mở chi tiết công việc từ thông báo…
+        </p>
+      )}
+
+      {deepLinkNotice && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft px-4 py-3 text-sm text-destructive-soft-foreground"
+        >
+          <span>{deepLinkNotice.message}</span>
+          {deepLinkNotice.retryable && requestedTaskId !== null && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void openTaskById(requestedTaskId)}
+            >
+              Thử lại
+            </Button>
+          )}
+        </div>
+      )}
+
       <section
         aria-label="Bộ lọc công việc"
         className="rounded-xl border border-border bg-card p-4 shadow-xs"
@@ -696,6 +796,8 @@ export function TasksPage() {
       />
 
       <AcceptedTasksSection />
+
+      <AssignmentHistorySection mode="personal" />
     </div>
   )
 }
