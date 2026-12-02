@@ -186,9 +186,18 @@ public class TaskService implements TaskApi {
 
     @Transactional
     public void deleteTask(Long userId, Long taskId) {
+        // QA BUG-09: same lock order as updateTask (owner schedule lock, then the task row), so a Delete and a
+        // Confirm of this owner are serialized; the task's sessions that still occupy time are then cancelled.
+        TaskScheduleImpactListener listener = impactListener();
+        if (listener != null) {
+            listener.lockOwner(userId);
+        }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
         entity.setDeletedAt(Instant.now(clock));
         taskRepository.saveAndFlush(entity);
+        if (listener != null) {
+            listener.taskDeleted(userId, taskId);
+        }
     }
 
     @Transactional

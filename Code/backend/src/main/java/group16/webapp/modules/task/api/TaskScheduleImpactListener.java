@@ -11,4 +11,12 @@ public interface TaskScheduleImpactListener {
 
     /** The task's deadline or estimate changed: the owner's committed sessions are validated again (same transaction). */
     void taskInputsChanged(Long ownerUserId, Long taskId);
+
+    /**
+     * The personal task was soft-deleted (same transaction, after {@link #lockOwner} and the task row write): its
+     * CONFIRMED sessions that have not ended are cancelled with their original times, the owner's open draft is
+     * cancelled as a whole when it holds a PROPOSED session of the task, and the conflicts of the cancelled sessions
+     * are resolved. Ended and COMPLETED sessions are kept.
+     */
+    void taskDeleted(Long ownerUserId, Long taskId);
 }
