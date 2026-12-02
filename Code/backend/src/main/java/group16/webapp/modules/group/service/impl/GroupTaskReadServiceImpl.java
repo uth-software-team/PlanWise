@@ -72,8 +72,16 @@ public class GroupTaskReadServiceImpl implements GroupTaskReadService {
         GroupTaskView t = taskApi.groupTask(groupId, taskId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
         GroupTaskAssigneeResponse assignee = assigneesOf(groupId, List.of(taskId)).get(taskId);
+        // The reassign requirement is for the current LEADER only; other members get null.
+        GroupTaskDetailResponse.Reassign reassign = groupAccessApi.activeLeaderId(groupId)
+                .filter(callerId::equals)
+                .flatMap(leader -> assignmentReadApi.reassignRequirement(groupId, taskId))
+                .map(r -> new GroupTaskDetailResponse.Reassign(r.required(), r.remainingMinutesMin(),
+                        r.remainingMinutesMax()))
+                .orElse(null);
         return new GroupTaskDetailResponse(t.taskId(), t.title(), t.description(), t.deadline(), t.priority(),
-                t.status(), t.estimatedDurationMinutes(), assignee);
+                t.status(), t.estimatedDurationMinutes(), assignee, t.version(), t.category(),
+                t.categoryOtherLabel(), t.referenceLinks(), reassign);
     }
 
     private void requireActiveCaller(Long callerId) {

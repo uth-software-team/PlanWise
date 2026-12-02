@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * UC-03 task assignment (AS-01, AS-02) and the WP-4 lifecycle commands. Rights are checked on every call (D16),
  * never from stored data. Lock order of every command (WP-3, replaces the D17 order): group, then assignment,
- * then proposal, then task, then session rows.
+ * then the owner schedule lock (WP-5), then the owner's proposal, then the session rows, then the task row.
  */
 public interface AssignmentService {
 
@@ -29,7 +29,8 @@ public interface AssignmentService {
     /** First assignment ({@code newTask}) or reassignment ({@code taskId}, optional {@code remainingMinutes}). */
     AssignmentResponse create(Long callerId, AssignmentCreateRequest request);
 
-    AssignmentResponse accept(Long callerId, Long assignmentId);
+    /** PENDING -> ACCEPTED if {@code taskVersion} (the version the assignee viewed) is still the task's version. */
+    AssignmentResponse accept(Long callerId, Long assignmentId, Integer taskVersion);
 
     AssignmentResponse decline(Long callerId, Long assignmentId, String reason);
 

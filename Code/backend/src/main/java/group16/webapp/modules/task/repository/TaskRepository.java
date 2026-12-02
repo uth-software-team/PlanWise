@@ -34,6 +34,14 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     @Query("select t from TaskEntity t where t.id = :id and t.groupId is not null and t.deletedAt is null")
     Optional<TaskEntity> findGroupTaskForUpdate(@Param("id") Long id);
 
+    /**
+     * Bumps the version of a task whose row the caller holds FOR UPDATE, when only its links changed (no column of the
+     * entity is dirty, so Hibernate would not increment the version). The caller refreshes the entity afterwards.
+     */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("update TaskEntity t set t.version = t.version + 1, t.updatedAt = :now where t.id = :id")
+    int bumpVersion(@Param("id") Long id, @Param("now") java.time.Instant now);
+
     /** Non-deleted tasks of one group, any status (WP-2b read list). */
     Page<TaskEntity> findByGroupIdAndDeletedAtIsNull(Long groupId, Pageable pageable);
 

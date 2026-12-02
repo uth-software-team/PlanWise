@@ -78,7 +78,7 @@ export function CalendarAgenda({
             <ul className="mt-2 space-y-2">
               {agendaRows(layout).map((row) => {
                 const proposed = row.proposed
-                const conflict = proposed !== null && conflictSessionIds.has(proposed.sessionId)
+                const conflict = row.sessionId !== null && conflictSessionIds.has(row.sessionId)
                 const rowClass = cn(
                   'block w-full rounded-lg border bg-background px-3 py-2 text-left',
                   conflict ? 'border-destructive ring-2 ring-destructive' : 'border-border',

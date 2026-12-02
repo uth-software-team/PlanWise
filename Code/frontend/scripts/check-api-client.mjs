@@ -108,6 +108,7 @@ async function load(server) {
   )
   const inbox = await server.ssrLoadModule('/src/features/assignments/pendingInboxStore.ts')
   const accepted = await server.ssrLoadModule('/src/features/assignments/acceptedTasksStore.ts')
+  const inboxDeepLink = await server.ssrLoadModule('/src/features/assignments/inboxDeepLink.ts')
   const taskTime = await server.ssrLoadModule('/src/features/tasks/taskTime.ts')
   const availability = await server.ssrLoadModule('/src/features/groups/availability.ts')
   const availabilityStore = await server.ssrLoadModule(
@@ -125,6 +126,8 @@ async function load(server) {
     '/src/features/notifications/api/notificationsApi.ts',
   )
   const groupTasksStore = await server.ssrLoadModule('/src/features/groups/groupTasksStore.ts')
+  const groupTasksApi = await server.ssrLoadModule('/src/features/groups/api/groupTasksApi.ts')
+  const groupTaskContent = await server.ssrLoadModule('/src/features/groups/groupTaskContent.ts')
   const groupTaskLabels = await server.ssrLoadModule('/src/features/groups/groupTaskLabels.ts')
   const invitationsApi = await server.ssrLoadModule('/src/features/groups/api/invitationsApi.ts')
   const leaderInvitations = await server.ssrLoadModule(
@@ -149,6 +152,7 @@ async function load(server) {
     assignmentsApi,
     inbox,
     accepted,
+    inboxDeepLink,
     taskTime,
     availability,
     availabilityStore,
@@ -160,6 +164,8 @@ async function load(server) {
     notifications,
     notificationsApi,
     groupTasksStore,
+    groupTasksApi,
+    groupTaskContent,
     groupTaskLabels,
     invitationsApi,
     leaderInvitations,
@@ -1936,12 +1942,35 @@ async function unitChecks() {
       req.method === 'POST' && req.url === `/api/v1/assignments/${id}/accept`
     const isDecline = (req, id) =>
       req.method === 'POST' && req.url === `/api/v1/assignments/${id}/decline`
-    const inboxItem = (id) => ({
+    const inboxItem = (id, taskVersion = 1, groupId = 7) => ({
       id,
       assigneeUserId: 1,
       assignmentStatus: 'PENDING',
-      task: { taskId: id + 100, title: `T${id}`, priority: 'HIGH', taskStatus: 'TODO' },
+      task: {
+        taskId: id + 100,
+        groupId,
+        title: `T${id}`,
+        priority: 'HIGH',
+        taskStatus: 'TODO',
+        taskVersion,
+      },
     })
+    const taskDetailBody = (_groupId, taskId, taskVersion = 1, title = `T${taskId - 100}`) =>
+      json(200, {
+        success: true,
+        data: {
+          id: taskId,
+          title,
+          description: `Description for ${title}`,
+          priority: 'HIGH',
+          status: 'TODO',
+          estimatedDurationMinutes: 45,
+          taskVersion,
+          category: 'WORK',
+        },
+      })
+    const isTaskDetailGet = (req) =>
+      req.method === 'GET' ? /^\/api\/v1\/groups\/(\d+)\/tasks\/(\d+)$/.exec(req.url) : null
     const answered = (id, status) =>
       json(200, { success: true, data: { ...inboxItem(id), assignmentStatus: status } })
     const serverError = () => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
@@ -1955,10 +1984,14 @@ async function unitChecks() {
     async function openInboxAs(custom = () => undefined) {
       reset({ [KEY]: 'fake-a' })
       const modules = await load(server)
-      useFakeFetch(
-        (req) =>
-          custom(req) ?? (isInbox(req) ? listBody(inboxItem(5), inboxItem(6)) : serverError()),
-      )
+      useFakeFetch((req) => {
+        const overridden = custom(req)
+        if (overridden !== undefined) return overridden
+        if (isInbox(req)) return listBody(inboxItem(5), inboxItem(6))
+        const match = isTaskDetailGet(req)
+        if (match) return taskDetailBody(Number(match[1]), Number(match[2]))
+        return serverError()
+      })
       modules.inbox.openInbox()
       await settleMany()
       return modules
@@ -1973,10 +2006,15 @@ async function unitChecks() {
         expectEqual(calls[0].url, '/api/v1/assignments?status=PENDING', 'GET URL (no groupId)')
         expectEqual(calls[0].auth, 'Bearer fake-a', 'GET Authorization')
         expectEqual(inboxIds(m), '5,6', 'items')
+        expectEqual(await m.inbox.openPendingDetail(5), true, 'detail loaded before accept')
         expectEqual((await m.inbox.acceptInboxAssignment(5)).status, 'ok', 'accept')
         const accept = calls.find((c) => c.method === 'POST')
         expectEqual(accept.url, '/api/v1/assignments/5/accept', 'accept URL (id 5, not taskId 105)')
-        expectEqual(accept.body, undefined, 'accept has no body')
+        expectEqual(
+          accept.body,
+          JSON.stringify({ taskVersion: 1 }),
+          'accept sends displayed taskVersion',
+        )
         expectEqual(accept.auth, 'Bearer fake-a', 'accept Authorization')
         const declined = await m.inbox.declineInboxAssignment(6, '  Đang bận thi  ')
         expectEqual(declined.status, 'ok', 'decline')
@@ -2021,6 +2059,7 @@ async function unitChecks() {
       const post = deferred()
       const m = await openInboxAs((req) => (isAccept(req, 5) ? post.promise : undefined))
       try {
+        expectEqual(await m.inbox.openPendingDetail(5), true, 'detail loaded')
         const pending = m.inbox.acceptInboxAssignment(5)
         expectEqual(m.inbox.getInboxSnapshot().busyIds.join(), '5', 'busyIds during the POST')
         expectEqual(inboxIds(m), '5,6', 'item stays until the POST is confirmed')
@@ -2053,6 +2092,7 @@ async function unitChecks() {
             }
           })
           try {
+            expectEqual(await m.inbox.openPendingDetail(5), true, 'detail loaded before accept')
             const result = await m.inbox.acceptInboxAssignment(5)
             expectEqual(result.status, 'recovered', 'status')
             expectEqual(result.outcome, outcome, 'outcome')
@@ -2081,6 +2121,7 @@ async function unitChecks() {
           if (isInbox(req) && mode === 'fail') return serverError()
         })
         try {
+          expectEqual(await m.inbox.openPendingDetail(5), true, 'detail loaded before accept')
           mode = 'fail'
           const result = await m.inbox.acceptInboxAssignment(5)
           expectEqual(result.status, 'recovered', 'status')
@@ -2148,6 +2189,7 @@ async function unitChecks() {
           if (isInbox(req) && req.auth === 'Bearer fake-b') return listBody(inboxItem(7))
         })
         try {
+          expectEqual(await m.inbox.openPendingDetail(5), true, 'detail loaded')
           const pending = m.inbox.acceptInboxAssignment(5)
           m.auth.setToken('fake-b')
           await settleMany()
@@ -2183,6 +2225,7 @@ async function unitChecks() {
         const post = deferred()
         const m2 = await openInboxAs((req) => (isAccept(req, 5) ? post.promise : undefined))
         try {
+          expectEqual(await m2.inbox.openPendingDetail(5), true, 'detail loaded before accept')
           const pending = m2.inbox.acceptInboxAssignment(5)
           m2.inbox.closeInbox()
           const sent = calls.length
@@ -2208,6 +2251,7 @@ async function unitChecks() {
           if (isAccept(req, 5)) return post.promise
         })
         try {
+          expectEqual(await m.inbox.openPendingDetail(5), true, 'detail loaded before accept')
           const refresh = m.inbox.refreshInbox()
           const pending = m.inbox.acceptInboxAssignment(5)
           post.release(answered(5, 'ACCEPTED'))
@@ -6363,6 +6407,1106 @@ async function unitChecks() {
           1,
           'one direct POST after planned end',
         )
+      },
+    )
+
+    // ---------- T31: WP-5 frontend (accept taskVersion, reassign bounds, links/OTHER, members, conflicts) ----------
+
+    await check(
+      'T31a',
+      'WP-5 accept: requires viewed GroupTaskDetail, submits its taskVersion, reloads detail on 409 STALE_VERSION without auto-retry, and clears viewed state on change',
+      async () => {
+        let currentVersion = 2
+        let gets = 0
+        let detailGets = 0
+        const m = await openInboxAs((req) => {
+          if (isInbox(req)) {
+            gets += 1
+            return listBody(inboxItem(5, currentVersion), {
+              id: 6,
+              assigneeUserId: 1,
+              assignmentStatus: 'PENDING',
+              task: {
+                taskId: 106,
+                groupId: 7,
+                title: 'NoVer',
+                priority: 'LOW',
+                taskStatus: 'TODO',
+              },
+            })
+          }
+          const match = isTaskDetailGet(req)
+          if (match) {
+            detailGets += 1
+            const taskId = Number(match[2])
+            if (taskId === 106) {
+              return json(200, {
+                success: true,
+                data: {
+                  id: 106,
+                  title: 'NoVer',
+                  description: 'Task without version',
+                  priority: 'LOW',
+                  status: 'TODO',
+                  estimatedDurationMinutes: 30,
+                  category: 'WORK',
+                },
+              })
+            }
+            return taskDetailBody(7, taskId, currentVersion, `Task v${currentVersion}`)
+          }
+          if (isAccept(req, 5)) {
+            const parsed = JSON.parse(req.body ?? '{}')
+            if (parsed.taskVersion !== currentVersion) {
+              return conflict('STALE_VERSION')
+            }
+            return answered(5, 'ACCEPTED')
+          }
+        })
+        try {
+          // Accepting before full detail is opened/loaded is blocked (0 POSTs).
+          expectEqual(
+            (await m.inbox.acceptInboxAssignment(5)).status,
+            'detail-required',
+            'accept blocked until full detail is shown',
+          )
+          expectEqual(postCount(), 0, 'no POST before detail')
+
+          // Even after loading detail for item 6 without taskVersion, Accept stays blocked.
+          expectEqual(await m.inbox.openPendingDetail(6), true, 'detail without taskVersion loads')
+          expectEqual(
+            (await m.inbox.acceptInboxAssignment(6)).status,
+            'detail-required',
+            'missing version blocked',
+          )
+          expectEqual(postCount(), 0, 'no POST without taskVersion')
+
+          // Assignee opens full detail for item 5 -> loads v2 via GET /groups/7/tasks/105.
+          expectEqual(await m.inbox.openPendingDetail(5), true, 'detail v2 loaded')
+          expectEqual(
+            m.inbox.getInboxSnapshot().viewedTasks[5]?.taskVersion,
+            2,
+            'viewed v2 recorded from detail',
+          )
+
+          // Leader updates task to v3 before assignee accepts v2 -> 409 STALE_VERSION.
+          currentVersion = 3
+          const stale = await m.inbox.acceptInboxAssignment(5)
+          expectEqual(stale.status, 'recovered', 'recovered on STALE_VERSION')
+          expectEqual(stale.outcome, 'pending', 'still pending after reload')
+          expectEqual(stale.staleVersion, true, 'flagged as staleVersion')
+          expectEqual(stale.detailRefreshed, true, 'reloaded revised detail after STALE_VERSION')
+          expectEqual(postCount(), 1, 'never auto-retries accept')
+          expectEqual(gets, 2, 'reloaded inbox via GET')
+          expectEqual(detailGets, 3, 'detail fetched for 106, initial 105 v2, revised 105 v3')
+          expectEqual(
+            calls.find((c) => c.method === 'POST').body,
+            JSON.stringify({ taskVersion: 2 }),
+            'sent displayed detail version 2',
+          )
+          const snapAfterStale = m.inbox.getInboxSnapshot()
+          expectEqual(snapAfterStale.detail.status, 'ready', 'revised detail is shown')
+          expectEqual(
+            snapAfterStale.detail.status === 'ready' ? snapAfterStale.detail.task.taskVersion : -1,
+            3,
+            'revised detail shows v3',
+          )
+
+          // Fresh deliberate decision with the refreshed detail version succeeds.
+          const fresh = await m.inbox.acceptInboxAssignment(5)
+          expectEqual(fresh.status, 'ok', 'fresh accept succeeds')
+          expectEqual(postCount(), 2, 'second POST only after user action')
+          expectEqual(
+            calls.filter((c) => c.method === 'POST')[1].body,
+            JSON.stringify({ taskVersion: 3 }),
+            'sent refreshed detail version 3',
+          )
+        } finally {
+          m.inbox.closeInbox()
+        }
+
+        // Viewed state clears when list refreshes with a newer taskVersion or on account switch.
+        let listVer = 2
+        const m2 = await openInboxAs((req) => {
+          if (isInbox(req) && req.auth === 'Bearer fake-a') return listBody(inboxItem(5, listVer))
+          if (isInbox(req) && req.auth === 'Bearer fake-b') return listBody(inboxItem(8, 1, 9))
+          const match = isTaskDetailGet(req)
+          if (match) return taskDetailBody(Number(match[1]), Number(match[2]), listVer)
+        })
+        try {
+          expectEqual(
+            await m2.inbox.openPendingDetail(5),
+            true,
+            'open detail before version change',
+          )
+          expectEqual(m2.inbox.getInboxSnapshot().viewedTasks[5]?.taskVersion, 2, 'viewed v2')
+          listVer = 4
+          expectEqual(await m2.inbox.refreshInbox(), 'ok', 'refresh detects version change')
+          expectEqual(
+            m2.inbox.getInboxSnapshot().viewedTasks[5],
+            undefined,
+            'viewed state cleared when assignment taskVersion changed',
+          )
+          expectEqual(
+            m2.inbox.getInboxSnapshot().detail.status,
+            'closed',
+            'open stale detail closed on version change',
+          )
+          expectEqual(
+            (await m2.inbox.acceptInboxAssignment(5)).status,
+            'detail-required',
+            'must re-view revised version before accept',
+          )
+
+          expectEqual(await m2.inbox.openPendingDetail(5), true, 're-view v4 before account switch')
+          m2.auth.setToken('fake-b')
+          await settleMany()
+          expectEqual(
+            Object.keys(m2.inbox.getInboxSnapshot().viewedTasks).length,
+            0,
+            'viewed state cleared on account switch',
+          )
+          expectEqual(
+            m2.inbox.getInboxSnapshot().detail.status,
+            'closed',
+            'detail closed on account switch',
+          )
+        } finally {
+          m2.inbox.closeInbox()
+        }
+      },
+    )
+
+    await check(
+      'T31b',
+      'WP-5 reassign: bounds enforced when required, remainingMinutes omitted when not required',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/groups/7') {
+            return groupWith('G', [
+              [1, 'LEADER'],
+              [2, 'MEMBER'],
+            ])
+          }
+          if (req.url === '/api/v1/assignments?groupId=7') {
+            return listBody(assignment(5, 'REVOKED'))
+          }
+          if (req.url === '/api/v1/groups/7/tasks/55') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 55,
+                title: 'T55',
+                description: 'Desc',
+                priority: 'HIGH',
+                status: 'TODO',
+                estimatedDurationMinutes: 120,
+                taskVersion: 4,
+                category: 'PROJECT',
+                referenceLinks: [],
+                reassign: {
+                  required: true,
+                  remainingMinutesMin: 15,
+                  remainingMinutesMax: 90,
+                },
+              },
+            })
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/assignments') {
+            return createdBody(9)
+          }
+          return serverError()
+        })
+        try {
+          const detail = await m.groupTasksApi.getGroupTask(7, 55)
+          expectEqual(detail.reassign?.required, true, 'reassign required')
+          expectEqual(detail.reassign?.remainingMinutesMin, 15, 'min bound')
+          expectEqual(detail.reassign?.remainingMinutesMax, 90, 'max bound')
+
+          const bounds = {
+            min: detail.reassign.remainingMinutesMin,
+            max: detail.reassign.remainingMinutesMax,
+          }
+          expectEqual(
+            m.assignmentsApi.parseRemainingMinutes('14', bounds).ok,
+            false,
+            'below min rejected',
+          )
+          expectEqual(
+            m.assignmentsApi.parseRemainingMinutes('91', bounds).ok,
+            false,
+            'above max rejected',
+          )
+          expectEqual(
+            m.assignmentsApi.parseRemainingMinutes('15', bounds).value,
+            15,
+            'min accepted',
+          )
+          expectEqual(
+            m.assignmentsApi.parseRemainingMinutes('90', bounds).value,
+            90,
+            'max accepted',
+          )
+
+          m.groups.openGroup(7)
+          m.assignments.openAssignments(7, 1)
+          await settleMany()
+
+          // Without remainingMinutes: field omitted from JSON body.
+          const omitted = await m.assignments.reassignAssignment(2, 55)
+          expectEqual(omitted.status, 'created', 'reassign without remainingMinutes')
+          await settleMany()
+          const firstBody = JSON.parse(calls.filter((c) => c.method === 'POST')[0].body)
+          expectEqual('remainingMinutes' in firstBody, false, 'remainingMinutes omitted')
+          expectEqual(firstBody.taskId, 55, 'taskId')
+          expectEqual(firstBody.assigneeUserId, 2, 'assigneeUserId')
+
+          // With remainingMinutes: field sent verbatim.
+          const withRemaining = await m.assignments.reassignAssignment(2, 55, 45)
+          expectEqual(withRemaining.status, 'created', 'reassign with remainingMinutes')
+          await settleMany()
+          const secondBody = JSON.parse(calls.filter((c) => c.method === 'POST')[1].body)
+          expectEqual(secondBody.remainingMinutes, 45, 'remainingMinutes sent')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T31c',
+      'WP-5 content & edit: custom category OTHER, link limits/serialization, PUT taskVersion & STALE_VERSION compare',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+
+        // Legacy unlabeled OTHER displays "Khác"; standard category clears custom label.
+        expectEqual(m.groupTaskContent.formatTaskCategory('OTHER', null), 'Khác', 'legacy OTHER')
+        expectEqual(
+          m.groupTaskContent.formatTaskCategory('OTHER', '  Nghiên cứu  '),
+          'Nghiên cứu',
+          'custom OTHER label',
+        )
+        const stdCat = m.groupTaskContent.normalizeCategorySelection('WORK', 'Old custom')
+        expectEqual(stdCat.ok, true, 'standard category valid')
+        expectEqual(stdCat.categoryOtherLabel, null, 'custom label cleared for standard category')
+        expectEqual(
+          m.groupTaskContent.normalizeCategorySelection('OTHER', 'x'.repeat(81)).ok,
+          false,
+          'OTHER label > 80 chars rejected',
+        )
+
+        // Create payload serialization with description, OTHER label and ordered links.
+        const tooLongDesc = 'a'.repeat(5001)
+        expectEqual(
+          m.assignmentsApi.buildNewTask(
+            {
+              title: 'Task',
+              description: tooLongDesc,
+              priority: 'HIGH',
+              category: 'WORK',
+              duration: '30',
+              deadline: '',
+            },
+            7,
+          ).ok,
+          false,
+          'description > 5000 rejected',
+        )
+        const elevenLinks = Array.from({ length: 11 }, (_, i) => ({
+          url: `https://example.com/${i}`,
+          label: '',
+        }))
+        expectEqual(
+          m.assignmentsApi.buildNewTask(
+            {
+              title: 'Task',
+              priority: 'HIGH',
+              category: 'WORK',
+              duration: '30',
+              deadline: '',
+              referenceLinks: elevenLinks,
+            },
+            7,
+          ).ok,
+          false,
+          '> 10 links rejected',
+        )
+        expectEqual(
+          m.assignmentsApi.buildNewTask(
+            {
+              title: 'Task',
+              priority: 'HIGH',
+              category: 'WORK',
+              duration: '30',
+              deadline: '',
+              referenceLinks: [{ url: 'javascript:alert(1)', label: 'bad' }],
+            },
+            7,
+          ).ok,
+          false,
+          'javascript: URL rejected',
+        )
+        const builtCreate = m.assignmentsApi.buildNewTask(
+          {
+            title: '  Task WP5 ',
+            description: '  Chi tiết\r\ndòng 2  ',
+            priority: 'URGENT',
+            category: 'OTHER',
+            categoryOtherLabel: '  Thiết kế hệ thống  ',
+            duration: '60',
+            deadline: '',
+            referenceLinks: [
+              { url: ' https://example.com/a ', label: '  Tài liệu A ' },
+              { url: 'http://localhost:8080/b', label: '' },
+            ],
+          },
+          7,
+        )
+        expectEqual(builtCreate.ok, true, 'valid create with links and OTHER label')
+        expectEqual(builtCreate.task.category, 'OTHER', 'category OTHER')
+        expectEqual(builtCreate.task.categoryOtherLabel, 'Thiết kế hệ thống', 'trimmed OTHER label')
+        expectEqual(builtCreate.task.description, 'Chi tiết\ndòng 2', 'normalized description')
+        expectEqual(
+          JSON.stringify(builtCreate.task.referenceLinks),
+          JSON.stringify([
+            { url: 'https://example.com/a', label: 'Tài liệu A' },
+            { url: 'http://localhost:8080/b' },
+          ]),
+          'ordered links serialized',
+        )
+
+        // Update payload + store STALE_VERSION handling.
+        const builtUpdate = m.groupTaskContent.buildGroupTaskUpdate(
+          {
+            title: 'Updated',
+            description: 'New desc',
+            priority: 'HIGH',
+            category: 'STUDY',
+            categoryOtherLabel: 'should clear',
+            duration: '45',
+            deadline: '',
+            referenceLinks: [{ url: 'https://example.com/spec', label: 'Spec' }],
+          },
+          { taskVersion: 2, description: 'Old', category: 'OTHER', categoryOtherLabel: 'Old' },
+          () => null,
+        )
+        expectEqual(builtUpdate.ok, true, 'valid update payload')
+        expectEqual(builtUpdate.payload.taskVersion, 2, 'taskVersion sent')
+        expectEqual(builtUpdate.payload.deadline, null, 'explicit null deadline')
+        expectEqual('deadline' in builtUpdate.payload, true, 'deadline key present')
+        expectEqual(builtUpdate.payload.categoryOtherLabel, null, 'custom label cleared on STUDY')
+
+        let serverVersion = 3
+        useFakeFetch((req) => {
+          if (req.url.startsWith('/api/v1/groups/7/tasks?')) return gtPage([55], 0, 1, 1)
+          if (req.method === 'GET' && req.url === '/api/v1/groups/7/tasks/55') {
+            return json(200, {
+              success: true,
+              data: {
+                ...gtTask(55),
+                description: 'Server text',
+                taskVersion: serverVersion,
+                category: 'OTHER',
+                categoryOtherLabel: null,
+                referenceLinks: [],
+              },
+            })
+          }
+          if (req.method === 'PUT' && req.url === '/api/v1/groups/7/tasks/55') {
+            const body = JSON.parse(req.body)
+            if (body.taskVersion !== serverVersion) return conflict('STALE_VERSION')
+            serverVersion += 1
+            return json(200, {
+              success: true,
+              data: {
+                ...gtTask(55, { title: body.title }),
+                description: body.description,
+                taskVersion: serverVersion,
+                category: body.category,
+                categoryOtherLabel: body.categoryOtherLabel,
+                referenceLinks: body.referenceLinks,
+              },
+            })
+          }
+          return serverError()
+        })
+        try {
+          m.groupTasksStore.openGroupTasks(7)
+          m.groupTasksStore.openTaskDetail(55)
+          await settleMany()
+          const staleSave = await m.groupTasksStore.saveTaskDetail(55, builtUpdate.payload)
+          expectEqual(staleSave.status, 'stale-version', '409 STALE_VERSION reported')
+          expectEqual(
+            m.groupTasksStore.getGroupTasksSnapshot().detail.task.taskVersion,
+            3,
+            'open detail preserved until explicit reload',
+          )
+          const latest = await m.groupTasksStore.fetchLatestTaskDetail(55)
+          expectEqual(latest?.taskVersion, 3, 'fetchLatestTaskDetail returns fresh version')
+          const okSave = await m.groupTasksStore.saveTaskDetail(55, {
+            ...builtUpdate.payload,
+            taskVersion: 3,
+          })
+          expectEqual(okSave.status, 'ok', 'save succeeds with fresh taskVersion')
+          expectEqual(okSave.task?.taskVersion, 4, 'new version after PUT')
+        } finally {
+          m.groupTasksStore.closeGroupTasks()
+        }
+      },
+    )
+
+    await check(
+      'T31d',
+      'WP-5 recipient selection: name/partial email filter and paginated member collection beyond page 0',
+      async () => {
+        reset()
+        const m = await load(server)
+        const page0 = {
+          content: [
+            {
+              userId: 1,
+              fullName: 'Nguyen Van A',
+              email: 'a.nguyen@planwise.dev',
+              status: 'ACTIVE',
+            },
+            { userId: 2, fullName: 'Tran Thi B', email: 'b.tran@planwise.dev', status: 'INACTIVE' },
+          ],
+          page: 0,
+          size: 2,
+          totalElements: 4,
+          totalPages: 2,
+          last: false,
+        }
+        const page1 = {
+          content: [
+            { userId: 3, fullName: 'Le Minh C', email: 'minhc@example.org', status: 'ACTIVE' },
+            {
+              userId: 1,
+              fullName: 'Nguyen Van A',
+              email: 'a.nguyen@planwise.dev',
+              status: 'ACTIVE',
+            },
+          ],
+          page: 1,
+          size: 2,
+          totalElements: 4,
+          totalPages: 2,
+          last: true,
+        }
+        const all = await m.assignmentsApi.loadAllAssignableMembers(async (p) =>
+          p === 0 ? page0 : page1,
+        )
+        expectEqual(
+          all.map((u) => u.userId).join(','),
+          '1,3',
+          'includes page 1 active member, skips inactive & duplicates',
+        )
+        expectEqual(
+          m.assignmentsApi
+            .filterAssignableMembers(all, 'minhc@ex')
+            .map((u) => u.userId)
+            .join(','),
+          '3',
+          'matches partial email',
+        )
+        expectEqual(
+          m.assignmentsApi
+            .filterAssignableMembers(all, 'nguyen van')
+            .map((u) => u.userId)
+            .join(','),
+          '1',
+          'matches display name',
+        )
+      },
+    )
+
+    await check(
+      'T31e',
+      'WP-5 notifications: TASK_UPDATED routes to inbox with assignmentId without Leader lookup; SCHEDULE_CONFLICT resolves with 403/404/RESOLVED and account isolation',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        expectEqual(
+          m.notificationsApi.notificationLink('TASK_UPDATED', {
+            referenceType: 'TASK_ASSIGNMENT',
+            referenceId: 42,
+          }),
+          '/groups/inbox?assignmentId=42',
+          'TASK_UPDATED routes to assignee inbox with assignmentId',
+        )
+        expectEqual(
+          m.notificationsApi.completedTaskReferenceId({
+            type: 'TASK_UPDATED',
+            referenceType: 'TASK_ASSIGNMENT',
+            referenceId: 42,
+          }),
+          null,
+          'TASK_UPDATED never uses Leader-only completed destination lookup',
+        )
+        expectEqual(
+          m.notificationsApi.scheduleConflictReferenceId({
+            type: 'SCHEDULE_CONFLICT',
+            referenceType: 'SCHEDULE_CONFLICT',
+            referenceId: 88,
+          }),
+          88,
+          'SCHEDULE_CONFLICT reference id extracted',
+        )
+
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/schedules/conflicts/88') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 88,
+                status: 'RESOLVED',
+                reasonCode: 'DEADLINE_EXCEEDED',
+                cause: 'TASK_UPDATE',
+                sessionId: 12,
+                taskId: 55,
+                taskTitle: 'Task 55',
+                sessionStartAt: '2026-12-08T02:00:00Z',
+                sessionEndAt: '2026-12-08T03:00:00Z',
+                sessionStatus: 'CANCELLED',
+                detectedAt: '2026-12-02T01:00:00Z',
+                resolvedAt: '2026-12-02T02:00:00Z',
+              },
+            })
+          }
+          if (req.url === '/api/v1/schedules/conflicts/89') return forbidden()
+          if (req.url === '/api/v1/schedules/conflicts/90') return notFound()
+          return serverError()
+        })
+        const resolved = await m.notificationsApi.resolveScheduleConflict(88)
+        expectEqual(resolved.status, 'ok', 'conflict lookup ok')
+        expectEqual(resolved.conflict.status, 'RESOLVED', 'RESOLVED status preserved')
+        expectEqual(resolved.conflict.taskTitle, 'Task 55', 'taskTitle')
+        expectEqual(calls[0].url, '/api/v1/schedules/conflicts/88', 'conflict GET URL')
+
+        const denied = await m.notificationsApi.resolveScheduleConflict(89)
+        expectEqual(denied.status, 'error', '403 status')
+        expectEqual(denied.kind, 'forbidden', '403 kind')
+
+        const missing = await m.notificationsApi.resolveScheduleConflict(90)
+        expectEqual(missing.status, 'error', '404 status')
+        expectEqual(missing.kind, 'not-found', '404 kind')
+
+        // Account switch while lookup is in flight drops late result as stale.
+        const gate = deferred()
+        useFakeFetch(() => gate.promise)
+        const inflight = m.notificationsApi.resolveScheduleConflict(88)
+        m.auth.setToken('fake-b')
+        gate.release(
+          json(200, {
+            success: true,
+            data: {
+              id: 88,
+              status: 'ACTIVE',
+              reasonCode: 'FIXED_EVENT_OVERLAP',
+              cause: 'FIXED_EVENT',
+              sessionId: 12,
+              taskId: 55,
+            },
+          }),
+        )
+        expectEqual((await inflight).status, 'stale', 'late conflict dropped on account switch')
+      },
+    )
+
+    await check(
+      'T31f',
+      'WP-5 calendar conflicts: CalendarResponse.conflicts exposed, cleared on account switch, and kept active after marking notification read',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        useFakeFetch((req) => {
+          if (req.url.startsWith('/api/v1/calendar')) {
+            return json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                fixedEvents: [],
+                sessions: [
+                  {
+                    sessionId: 88,
+                    taskId: 12,
+                    taskTitle: 'Conflicted Task',
+                    startAt: '2026-12-07T09:00:00Z',
+                    endAt: '2026-12-07T10:00:00Z',
+                    status: 'CONFIRMED',
+                    version: 1,
+                  },
+                ],
+                conflicts: [
+                  {
+                    conflictId: 501,
+                    sessionId: 88,
+                    taskId: 12,
+                    reasonCode: 'FIXED_EVENT_OVERLAP',
+                    cause: 'FIXED_EVENT',
+                    detectedAt: '2026-12-02T01:00:00Z',
+                  },
+                ],
+              },
+            })
+          }
+          if (req.url === '/api/v1/notifications/unread-count')
+            return json(200, { success: true, data: { count: 1 } })
+          if (req.url.startsWith('/api/v1/notifications?')) {
+            return json(200, {
+              success: true,
+              data: {
+                content: [
+                  {
+                    id: 77,
+                    type: 'SCHEDULE_CONFLICT',
+                    title: 'Conflict',
+                    referenceType: 'SCHEDULE_CONFLICT',
+                    referenceId: 501,
+                    isRead: false,
+                  },
+                ],
+                page: 0,
+                size: 20,
+                totalElements: 1,
+                totalPages: 1,
+              },
+            })
+          }
+          if (req.method === 'PATCH' && req.url === '/api/v1/notifications/77/read') {
+            return noContent()
+          }
+          return serverError()
+        })
+
+        let latestState = m.scheduleApi.INITIAL_SCHEDULE_STATE
+        const controller = m.scheduleApi.createScheduleController((s) => {
+          latestState = s
+        })
+        await controller.setRange(
+          '2026-12-06T17:00:00.000Z',
+          '2026-12-13T17:00:00.000Z',
+          'Asia/Ho_Chi_Minh',
+        )
+        expectEqual(latestState.calendar.status, 'ready', 'calendar ready')
+        expectEqual(latestState.calendar.conflicts.length, 1, '1 active conflict')
+        expectEqual(latestState.calendar.conflicts[0].sessionId, 88, 'conflict sessionId')
+        expectEqual(
+          m.scheduleApi.deriveScheduleView(latestState).calendarConflicts[0].reasonCode,
+          'FIXED_EVENT_OVERLAP',
+          'deriveScheduleView exposes calendarConflicts',
+        )
+
+        // Marking the SCHEDULE_CONFLICT notification as read leaves active calendar conflicts visible.
+        m.notifications.startNotifications()
+        m.notifications.openNotificationList()
+        await settleMany()
+        expectEqual((await m.notifications.markNotificationAsRead(77)).status, 'ok', 'mark read')
+        expectEqual(
+          latestState.calendar.conflicts.length,
+          1,
+          'active calendar conflict remains visible after mark-read',
+        )
+        m.notifications.stopNotifications()
+
+        // Account switch immediately clears calendar conflicts.
+        store.set(KEY, 'fake-b')
+        controller.syncWithStorage()
+        expectEqual(latestState.calendar.status, 'loading', 'calendar cleared on account switch')
+        expectEqual(
+          m.scheduleApi.deriveScheduleView(latestState).calendarConflicts.length,
+          0,
+          'conflicts cleared on account switch',
+        )
+      },
+    )
+
+    await check(
+      'T31g',
+      'WP-5 accepted detail & TASK_UPDATED deep link: uses task.groupId, handles available/missing/foreign-account assignments without Leader lookup',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        const pendingItemA = {
+          id: 5,
+          assigneeUserId: 1,
+          assignmentStatus: 'PENDING',
+          task: {
+            taskId: 105,
+            groupId: 7,
+            title: 'Pending A',
+            priority: 'HIGH',
+            taskStatus: 'TODO',
+            taskVersion: 2,
+          },
+        }
+        const acceptedItemA = {
+          id: 12,
+          assigneeUserId: 1,
+          assignmentStatus: 'ACCEPTED',
+          task: {
+            taskId: 202,
+            groupId: 9,
+            title: 'Accepted A',
+            priority: 'MEDIUM',
+            taskStatus: 'TODO',
+            taskVersion: 4,
+          },
+        }
+        const acceptedItemB = {
+          id: 21,
+          assigneeUserId: 2,
+          assignmentStatus: 'ACCEPTED',
+          task: {
+            taskId: 301,
+            groupId: 11,
+            title: 'Accepted B',
+            priority: 'LOW',
+            taskStatus: 'TODO',
+            taskVersion: 1,
+          },
+        }
+
+        useFakeFetch((req) => {
+          const auth = req.auth
+          if (req.method === 'GET' && req.url === '/api/v1/assignments?status=PENDING') {
+            return auth === 'Bearer fake-a' ? listBody(pendingItemA) : listBody()
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/assignments?status=ACCEPTED') {
+            return auth === 'Bearer fake-a' ? listBody(acceptedItemA) : listBody(acceptedItemB)
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/groups/7/tasks/105') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 105,
+                title: 'Pending A',
+                description: 'Full pending description',
+                priority: 'HIGH',
+                status: 'TODO',
+                estimatedDurationMinutes: 45,
+                taskVersion: 2,
+                category: 'STUDY',
+              },
+            })
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/groups/9/tasks/202') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 202,
+                title: 'Accepted A',
+                description: 'Full accepted description',
+                priority: 'MEDIUM',
+                status: 'TODO',
+                estimatedDurationMinutes: 60,
+                taskVersion: 4,
+                category: 'WORK',
+                referenceLinks: [{ label: 'Spec', url: 'https://example.com/spec' }],
+              },
+            })
+          }
+          if (req.method === 'PATCH' && req.url === '/api/v1/assignments/12/task-status') {
+            return json(200, {
+              success: true,
+              data: {
+                ...acceptedItemA,
+                task: { ...acceptedItemA.task, taskStatus: 'IN_PROGRESS', taskVersion: 5 },
+              },
+            })
+          }
+          return json(500, { success: false, code: 'INTERNAL_ERROR', message: 'unexpected' })
+        })
+
+        // Deep-link query param validation
+        expectEqual(m.inboxDeepLink.parseAssignmentReferenceParam('42'), 42, 'valid assignmentId')
+        expectEqual(m.inboxDeepLink.parseAssignmentReferenceParam('0'), null, 'zero rejected')
+        expectEqual(m.inboxDeepLink.parseAssignmentReferenceParam('-5'), null, 'negative rejected')
+        expectEqual(
+          m.inboxDeepLink.parseAssignmentReferenceParam('abc'),
+          null,
+          'non-numeric rejected',
+        )
+
+        m.inbox.openInbox()
+        m.accepted.openAccepted()
+        await settleMany()
+
+        try {
+          // 1. Available in Pending -> opens GroupTaskDetail using task.groupId (7) & task.taskId (105).
+          const pendingMatch = m.inboxDeepLink.resolveAssignmentDeepLink(
+            5,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(pendingMatch.status, 'found-pending', 'deep link finds Pending assignment')
+          expectEqual(await m.inbox.openPendingDetail(5), true, 'opens Pending GroupTaskDetail')
+          const pDetail = m.inbox.getInboxSnapshot().detail
+          expectEqual(pDetail.status, 'ready', 'Pending detail ready')
+          expectEqual(
+            pDetail.status === 'ready' ? pDetail.task.description : '',
+            'Full pending description',
+            'Pending full description shown',
+          )
+
+          // 2. Available in Accepted -> opens GroupTaskDetail using task.groupId (9) & task.taskId (202).
+          const acceptedMatch = m.inboxDeepLink.resolveAssignmentDeepLink(
+            12,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(acceptedMatch.status, 'found-accepted', 'deep link finds Accepted assignment')
+          expectEqual(
+            await m.accepted.openAcceptedDetail(12),
+            true,
+            'opens Accepted GroupTaskDetail',
+          )
+          const aDetail = m.accepted.getAcceptedSnapshot().detail
+          expectEqual(aDetail.status, 'ready', 'Accepted detail ready')
+          expectEqual(
+            aDetail.status === 'ready' ? aDetail.task.referenceLinks?.[0]?.url : '',
+            'https://example.com/spec',
+            'Accepted referenceLinks loaded',
+          )
+
+          // Status transition keeps open Accepted detail version & status synced.
+          expectEqual(
+            (await m.accepted.changeTaskStatus(12, 'IN_PROGRESS')).status,
+            'ok',
+            'status updated',
+          )
+          const aDetailAfterPatch = m.accepted.getAcceptedSnapshot().detail
+          expectEqual(
+            aDetailAfterPatch.status === 'ready' ? aDetailAfterPatch.task.status : '',
+            'IN_PROGRESS',
+            'Accepted detail synced new status',
+          )
+          expectEqual(
+            aDetailAfterPatch.status === 'ready' ? aDetailAfterPatch.task.taskVersion : -1,
+            5,
+            'Accepted detail synced new version',
+          )
+
+          // 3. Missing assignment -> clear unavailable status without Leader lookup (/assignments/{id}).
+          const missing = m.inboxDeepLink.resolveAssignmentDeepLink(
+            999,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(missing.status, 'unavailable', 'missing assignment unavailable')
+          expectEqual(
+            missing.status === 'unavailable' ? missing.reason : '',
+            'missing-or-foreign',
+            'missing reason',
+          )
+          expectEqual(m.inbox.getInboxSnapshot().status, 'ready', 'inbox remains usable')
+
+          // 4. Assignment belonging to another account -> isolated & unavailable after account switch.
+          m.auth.setToken('fake-b')
+          await settleMany()
+          expectEqual(
+            m.accepted.getAcceptedSnapshot().detail.status,
+            'closed',
+            'Accepted detail cleared on account switch',
+          )
+          const foreign = m.inboxDeepLink.resolveAssignmentDeepLink(
+            5,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(foreign.status, 'unavailable', 'foreign assignment unavailable to account b')
+          expectEqual(
+            foreign.status === 'unavailable' ? foreign.reason : '',
+            'missing-or-foreign',
+            'foreign reason',
+          )
+          expectEqual(
+            calls.some((c) => /^\/api\/v1\/assignments\/\d+$/.test(c.url)),
+            false,
+            'never calls Leader-only GET /v1/assignments/{id} for assignee detail or TASK_UPDATED',
+          )
+        } finally {
+          m.inbox.closeInbox()
+          m.accepted.closeAccepted()
+        }
+      },
+    )
+
+    await check(
+      'T31h',
+      'WP-5 TASK_UPDATED deep-link retry: retains assignmentId on load failure, retries on Reload to open exact authorized task, and clears on resolution or missing/foreign',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        const pendingA = {
+          id: 5,
+          assigneeUserId: 1,
+          assignmentStatus: 'PENDING',
+          task: {
+            taskId: 105,
+            groupId: 7,
+            title: 'Pending A',
+            priority: 'HIGH',
+            taskStatus: 'TODO',
+            taskVersion: 2,
+          },
+        }
+        const acceptedA = {
+          id: 12,
+          assigneeUserId: 1,
+          assignmentStatus: 'ACCEPTED',
+          task: {
+            taskId: 202,
+            groupId: 9,
+            title: 'Accepted A',
+            priority: 'MEDIUM',
+            taskStatus: 'TODO',
+            taskVersion: 4,
+          },
+        }
+
+        let pendingFail = true
+        let acceptedFail = true
+        useFakeFetch((req) => {
+          const auth = req.auth
+          if (req.method === 'GET' && req.url === '/api/v1/assignments?status=PENDING') {
+            if (auth !== 'Bearer fake-a') return listBody()
+            return pendingFail
+              ? json(500, { success: false, code: 'INTERNAL_ERROR', message: 'down' })
+              : listBody(pendingA)
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/assignments?status=ACCEPTED') {
+            if (auth !== 'Bearer fake-a') return listBody()
+            return acceptedFail
+              ? json(500, { success: false, code: 'INTERNAL_ERROR', message: 'down' })
+              : listBody(acceptedA)
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/groups/7/tasks/105') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 105,
+                title: 'Pending A',
+                description: 'Retried pending detail',
+                priority: 'HIGH',
+                status: 'TODO',
+                estimatedDurationMinutes: 45,
+                taskVersion: 2,
+                category: 'STUDY',
+              },
+            })
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/groups/9/tasks/202') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 202,
+                title: 'Accepted A',
+                description: 'Retried accepted detail',
+                priority: 'MEDIUM',
+                status: 'TODO',
+                estimatedDurationMinutes: 60,
+                taskVersion: 4,
+                category: 'WORK',
+              },
+            })
+          }
+          return json(500, { success: false, code: 'INTERNAL_ERROR', message: 'unexpected' })
+        })
+
+        m.inbox.openInbox()
+        m.accepted.openAccepted()
+        await settleMany()
+
+        try {
+          // 1. Initial load fails -> retains assignmentId so Reload can retry.
+          const onError = m.inboxDeepLink.evaluateAssignmentDeepLink(
+            5,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(onError.action, 'retry-on-reload', 'enters retry-on-reload on load failure')
+          expectEqual(onError.clearParam, false, 'retains assignmentId when load fails')
+
+          // 2. Reload succeeds -> resolves Pending assignment and clears assignmentId.
+          pendingFail = false
+          await Promise.all([m.accepted.refreshAccepted(), m.inbox.refreshInbox()])
+          const afterReloadPending = m.inboxDeepLink.evaluateAssignmentDeepLink(
+            5,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(afterReloadPending.action, 'open-pending', 'opens pending after Reload')
+          expectEqual(afterReloadPending.clearParam, true, 'clears assignmentId after resolution')
+          expectEqual(afterReloadPending.notice, null, 'clears prior load-error notice')
+          expectEqual(await m.inbox.openPendingDetail(5), true, 'loads exact pending task detail')
+          const pDetail = m.inbox.getInboxSnapshot().detail
+          expectEqual(
+            pDetail.status === 'ready' ? pDetail.task.description : '',
+            'Retried pending detail',
+            'exact authorized pending detail opened after Reload',
+          )
+
+          // 3. Accepted list failed while Pending succeeded -> retains ID -> Reload opens Accepted detail.
+          const onAcceptedError = m.inboxDeepLink.evaluateAssignmentDeepLink(
+            12,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(
+            onAcceptedError.action,
+            'retry-on-reload',
+            'retains assignmentId while Accepted list is in error',
+          )
+          expectEqual(onAcceptedError.clearParam, false, 'keeps param on Accepted error')
+
+          acceptedFail = false
+          await m.accepted.refreshAccepted()
+          const afterReloadAccepted = m.inboxDeepLink.evaluateAssignmentDeepLink(
+            12,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(afterReloadAccepted.action, 'open-accepted', 'opens accepted after Reload')
+          expectEqual(afterReloadAccepted.clearParam, true, 'clears assignmentId after accepted')
+          expectEqual(await m.accepted.openAcceptedDetail(12), true, 'loads exact accepted detail')
+          const aDetail = m.accepted.getAcceptedSnapshot().detail
+          expectEqual(
+            aDetail.status === 'ready' ? aDetail.task.description : '',
+            'Retried accepted detail',
+            'exact authorized accepted detail opened after Reload',
+          )
+
+          // 4. Both lists ready & item absent or belongs to another account -> clears param & shows unavailable.
+          const missingOutcome = m.inboxDeepLink.evaluateAssignmentDeepLink(
+            999,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(missingOutcome.action, 'unavailable', 'missing item unavailable')
+          expectEqual(missingOutcome.clearParam, true, 'clears param when confirmed unavailable')
+
+          m.auth.setToken('fake-b')
+          await settleMany()
+          const foreignOutcome = m.inboxDeepLink.evaluateAssignmentDeepLink(
+            5,
+            m.inbox.getInboxSnapshot(),
+            m.accepted.getAcceptedSnapshot(),
+          )
+          expectEqual(foreignOutcome.action, 'unavailable', 'foreign account item unavailable')
+          expectEqual(foreignOutcome.clearParam, true, 'clears param on foreign account')
+          expectEqual(
+            calls.some((c) => /^\/api\/v1\/assignments\/\d+$/.test(c.url)),
+            false,
+            'never calls Leader-only assignment lookup',
+          )
+        } finally {
+          m.inbox.closeInbox()
+          m.accepted.closeAccepted()
+        }
       },
     )
   } finally {

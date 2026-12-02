@@ -1,14 +1,16 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { RefreshCw, Send } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
 import type { GroupMember } from '@/features/groups/api/groupsApi'
+import {
+  getGroupTask,
+  type GroupTaskReassignRequirement,
+} from '@/features/groups/api/groupTasksApi'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
-import { memberName } from '@/features/groups/labels'
 import { ApiError } from '@/lib/apiClient'
-import { cn } from '@/lib/utils'
+import { getToken } from '@/lib/auth-token'
 
 import { assignableMembers, parseRemainingMinutes, type Assignment } from '../api/assignmentsApi'
 import {
@@ -16,6 +18,7 @@ import {
   refreshAssignments,
   type RefreshResult,
 } from '../groupAssignmentsStore'
+import { MemberCombobox } from './MemberCombobox'
 
 const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
 
@@ -50,9 +53,15 @@ function remainingMinutesServerFeedback(error: unknown): string | undefined {
   return undefined
 }
 
+type RequirementState =
+  | { status: 'loading' }
+  | { status: 'ready'; reassign: GroupTaskReassignRequirement }
+  | { status: 'error'; message: string }
+
 type ReassignTaskDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
+  groupId: number
   target: Assignment | null
   members: readonly GroupMember[]
   myUserId: number
@@ -64,13 +73,15 @@ type ReassignTaskDialogProps = {
 
 /**
  * LEADER reassigns an existing `taskId` through `POST /v1/assignments`.
- * `remainingMinutes` is optional and clearable: the backend DTO carries no signal for whether it is
- * required or forbidden, and `fieldErrors.remainingMinutes` does not distinguish required, out-of-range,
- * or forbidden input, so server feedback is shown verbatim and the form stays editable.
+ * Loads `GroupTaskDetailResponse.reassign` from `GET /v1/groups/{groupId}/tasks/{taskId}`:
+ * - When `required`, displays and validates `[remainingMinutesMin, remainingMinutesMax]`.
+ * - Otherwise omits `remainingMinutes` from the request.
+ * On a state change (409/404/400), reloads the requirement while preserving the selected recipient.
  */
 export function ReassignTaskDialog({
   open,
   onOpenChange,
+  groupId,
   target,
   members,
   myUserId,
@@ -79,7 +90,7 @@ export function ReassignTaskDialog({
   onReassigned,
   focusFallback,
 }: ReassignTaskDialogProps) {
-  const [assignee, setAssignee] = useState('')
+  const [assigneeId, setAssigneeId] = useState<number | null>(null)
   const [remaining, setRemaining] = useState('')
   const [assigneeError, setAssigneeError] = useState<string | undefined>()
   const [remainingError, setRemainingError] = useState<string | undefined>()
@@ -88,13 +99,53 @@ export function ReassignTaskDialog({
   const [refreshNote, setRefreshNote] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [reqState, setReqState] = useState<RequirementState>({ status: 'loading' })
   const submittingRef = useRef(false)
+  const loadSeqRef = useRef(0)
 
   const candidates = assignableMembers(members)
   const taskId = target?.task?.taskId
 
+  const loadRequirement = useCallback(async () => {
+    if (!open || !taskId) return
+    const seq = ++loadSeqRef.current
+    const sentToken = getToken()
+    setReqState({ status: 'loading' })
+    try {
+      const detail = await getGroupTask(groupId, taskId)
+      if (seq !== loadSeqRef.current || getToken() !== sentToken) return
+      const reassign = detail.reassign ?? {
+        required: false,
+        remainingMinutesMin: 1,
+        remainingMinutesMax: detail.estimatedDurationMinutes,
+      }
+      setReqState({ status: 'ready', reassign })
+      if (!reassign.required) {
+        setRemaining('')
+        setRemainingError(undefined)
+      }
+    } catch (error) {
+      if (seq !== loadSeqRef.current || getToken() !== sentToken) return
+      const message =
+        error instanceof ApiError && error.status === 403
+          ? 'Bạn không có quyền xem yêu cầu giao lại của công việc này.'
+          : error instanceof ApiError && error.status === 404
+            ? 'Không tìm thấy công việc trong nhóm.'
+            : 'Không tải được yêu cầu thời lượng còn lại. Vui lòng thử lại.'
+      setReqState({ status: 'error', message })
+    }
+  }, [open, groupId, taskId])
+
+  useEffect(() => {
+    if (open && taskId) {
+      void Promise.resolve().then(() => loadRequirement())
+    } else {
+      loadSeqRef.current += 1
+    }
+  }, [open, taskId, loadRequirement])
+
   function resetForm() {
-    setAssignee('')
+    setAssigneeId(null)
     setRemaining('')
     setAssigneeError(undefined)
     setRemainingError(undefined)
@@ -111,21 +162,31 @@ export function ReassignTaskDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submittingRef.current || refreshing || listPending || !taskId) return
+    if (
+      submittingRef.current ||
+      refreshing ||
+      listPending ||
+      !taskId ||
+      reqState.status !== 'ready'
+    ) {
+      return
+    }
     setFormError(null)
     setRefreshNote(null)
     setAssigneeError(undefined)
     setRemainingError(undefined)
 
-    const assigneeId = Number(assignee)
-    if (!candidates.some((member) => member.userId === assigneeId)) {
+    if (assigneeId === null || !candidates.some((member) => member.userId === assigneeId)) {
       setAssigneeError('Chọn người nhận việc.')
       return
     }
 
     let remainingMinutes: number | undefined
-    if (remaining.trim() !== '') {
-      const parsed = parseRemainingMinutes(remaining)
+    if (reqState.reassign.required) {
+      const parsed = parseRemainingMinutes(remaining, {
+        min: reqState.reassign.remainingMinutesMin,
+        max: reqState.reassign.remainingMinutesMax,
+      })
       if (!parsed.ok) {
         setRemainingError(parsed.error)
         return
@@ -157,6 +218,13 @@ export function ReassignTaskDialog({
       const fieldMsg = remainingMinutesServerFeedback(result.error)
       if (fieldMsg) setRemainingError(fieldMsg)
       setFormError(reassignErrorText(result.error))
+      // Reload reassign requirement on state change while preserving the selected recipient.
+      if (
+        result.error instanceof ApiError &&
+        (result.error.status === 409 || result.error.status === 400 || result.error.status === 404)
+      ) {
+        void loadRequirement()
+      }
     }
   }
 
@@ -175,6 +243,8 @@ export function ReassignTaskDialog({
       setRefreshNote('Bạn không còn quyền xem danh sách giao việc của nhóm này.')
     }
   }
+
+  const requireRemaining = reqState.status === 'ready' && reqState.reassign.required
 
   return (
     <GroupDialog
@@ -213,57 +283,65 @@ export function ReassignTaskDialog({
           </div>
         )}
 
-        <div className="space-y-2">
-          <Label htmlFor="reassign-assignee">Người nhận</Label>
-          <select
-            id="reassign-assignee"
-            value={assignee}
-            aria-invalid={assigneeError ? true : undefined}
-            aria-describedby={assigneeError ? 'reassign-assignee-error' : undefined}
-            onChange={(event) => setAssignee(event.target.value)}
-            className={cn(
-              'h-11 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm outline-none',
-              'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-              'aria-invalid:border-destructive',
-            )}
-          >
-            <option value="">Chọn thành viên</option>
-            {candidates.map((member) => {
-              const name = memberName(member, 'Thành viên')
-              const label = member.userId === myUserId ? `${name} (bạn)` : name
-              return (
-                <option key={member.userId} value={member.userId}>
-                  {label}
-                </option>
-              )
-            })}
-          </select>
-          {assigneeError && (
-            <p id="reassign-assignee-error" className="text-sm text-destructive">
-              {assigneeError}
-            </p>
-          )}
-        </div>
+        <MemberCombobox
+          id="reassign-assignee"
+          label="Người nhận"
+          members={members}
+          myUserId={myUserId}
+          selectedUserId={assigneeId}
+          onSelect={(nextId) => {
+            setAssigneeId(nextId)
+            if (assigneeError) setAssigneeError(undefined)
+          }}
+          error={assigneeError}
+          disabled={submitting}
+        />
 
-        <div className="space-y-1.5">
-          <FormField
-            id="reassign-remaining-minutes"
-            label="Thời lượng còn lại (phút, tùy chọn)"
-            type="number"
-            min={1}
-            step={1}
-            value={remaining}
-            onChange={(event) => {
-              setRemaining(event.target.value)
-              if (remainingError) setRemainingError(undefined)
-            }}
-            error={remainingError}
-          />
-          <p className="text-xs text-muted-foreground">
-            Để trống nếu không cần đặt lại thời lượng; có thể chỉnh sửa hoặc xóa trống theo phản hồi
-            từ máy chủ.
+        {reqState.status === 'loading' && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Đang kiểm tra điều kiện giao lại…
           </p>
-        </div>
+        )}
+
+        {reqState.status === 'error' && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground"
+          >
+            <span>{reqState.message}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void loadRequirement()}
+            >
+              Thử lại
+            </Button>
+          </div>
+        )}
+
+        {requireRemaining && (
+          <div className="space-y-1.5">
+            <FormField
+              id="reassign-remaining-minutes"
+              label="Thời lượng còn lại (phút)"
+              type="number"
+              min={reqState.reassign.remainingMinutesMin}
+              max={reqState.reassign.remainingMinutesMax}
+              step={1}
+              value={remaining}
+              onChange={(event) => {
+                setRemaining(event.target.value)
+                if (remainingError) setRemainingError(undefined)
+              }}
+              error={remainingError}
+            />
+            <p className="text-xs text-muted-foreground">
+              Công việc đã có tiến độ trước đó. Nhập từ {reqState.reassign.remainingMinutesMin} đến{' '}
+              {reqState.reassign.remainingMinutesMax} phút.
+            </p>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-2">
           <Button
@@ -278,7 +356,9 @@ export function ReassignTaskDialog({
           <Button
             type="submit"
             className="h-11"
-            disabled={submitting || pendingWrite || refreshing || listPending}
+            disabled={
+              submitting || pendingWrite || refreshing || listPending || reqState.status !== 'ready'
+            }
           >
             <Send aria-hidden="true" />
             {submitting ? 'Đang giao lại…' : 'Giao lại'}

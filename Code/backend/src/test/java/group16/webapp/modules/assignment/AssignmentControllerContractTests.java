@@ -33,7 +33,7 @@ class AssignmentControllerContractTests extends AuthenticatedMvcTest {
 				Arguments.of(HttpMethod.GET, "/v1/assignments?status=PENDING&groupId=1", null),
 				Arguments.of(HttpMethod.POST, "/v1/assignments", "{\"assigneeUserId\":2,\"newTask\":" + NEW_TASK + "}"),
 				Arguments.of(HttpMethod.POST, "/v1/assignments", "{\"assigneeUserId\":2,\"taskId\":5}"),
-				Arguments.of(HttpMethod.POST, "/v1/assignments/1/accept", null),
+				Arguments.of(HttpMethod.POST, "/v1/assignments/1/accept", "{\"taskVersion\":0}"),
 				Arguments.of(HttpMethod.POST, "/v1/assignments/1/decline", "{\"reason\":\"Busy this week\"}"),
 				Arguments.of(HttpMethod.POST, "/v1/assignments/1/revoke", null));
 	}
@@ -127,8 +127,11 @@ class AssignmentControllerContractTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.components.schemas.AssignmentCreateRequest.properties.exactlyOneTaskSource")
 						.doesNotExist())
 				.andExpect(jsonPath("$.components.schemas.AssignmentTaskSummary.properties.*")
-						.value(hasSize(6)))
+						.value(hasSize(7)))
 				.andExpect(jsonPath("$.components.schemas.AssignmentTaskSummary.properties.taskVersion.type")
+						.value("integer"))
+				// WP-5: the task's actual group, so the inbox can open GET /v1/groups/{groupId}/tasks/{taskId}.
+				.andExpect(jsonPath("$.components.schemas.AssignmentTaskSummary.properties.groupId.type")
 						.value("integer"))
 				// AS-03 (D17): the assignee may not send CANCELLED.
 				.andExpect(jsonPath("$.components.schemas.AssignmentTaskStatusRequest.properties.status.enum")

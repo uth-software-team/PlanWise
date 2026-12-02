@@ -3,6 +3,7 @@ package group16.webapp.modules.assignment.controller;
 import group16.webapp.common.dto.ApiResponse;
 import group16.webapp.common.util.SecurityUtils;
 import group16.webapp.modules.assignment.api.AssignmentStatus;
+import group16.webapp.modules.assignment.dto.AssignmentAcceptRequest;
 import group16.webapp.modules.assignment.dto.AssignmentCreateRequest;
 import group16.webapp.modules.assignment.dto.AssignmentDestinationResponse;
 import group16.webapp.modules.assignment.dto.AssignmentReasonRequest;
@@ -74,10 +75,16 @@ public class AssignmentController {
         return ApiResponse.ok(assignmentService.create(SecurityUtils.requireCurrentUserId(), request));
     }
 
-    /** Assignee only, still an ACTIVE member of the group (else 403, D18); PENDING -> ACCEPTED, sets respondedAt. */
+    /**
+     * Assignee only, still an ACTIVE member of the group (else 403, D18); PENDING -> ACCEPTED, sets respondedAt.
+     * The body {@code {taskVersion}} is the version of the content the assignee viewed (WP-5): missing -> 400
+     * INVALID_INPUT; no longer current -> 409 STALE_VERSION, the assignment stays PENDING and nothing is written.
+     */
     @PostMapping("/{id}/accept")
-    public ApiResponse<AssignmentResponse> acceptAssignment(@PathVariable Long id) {
-        return ApiResponse.ok(assignmentService.accept(SecurityUtils.requireCurrentUserId(), id));
+    public ApiResponse<AssignmentResponse> acceptAssignment(@PathVariable Long id,
+                                                            @Valid @RequestBody AssignmentAcceptRequest request) {
+        return ApiResponse.ok(assignmentService.accept(SecurityUtils.requireCurrentUserId(), id,
+                request.taskVersion()));
     }
 
     /** Assignee only, still an ACTIVE member of the group (else 403, D18); PENDING -> DECLINED with a reason. */

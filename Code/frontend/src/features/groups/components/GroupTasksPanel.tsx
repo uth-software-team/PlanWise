@@ -20,18 +20,22 @@ const HEADING_ID = 'group-tasks-heading'
 
 type PanelProps = {
   groupId: number
+  isLeader?: boolean
   initialTaskId?: number | null
   onClearInitialTaskId?: () => void
+  onTaskUpdated?: () => void
 }
 
 /**
- * Read-only "Công việc chung" panel (WP-2b): the non-deleted tasks of the group with their effective assignee.
- * No create/edit/reassign here. Deadlines use the account zone, never the browser's.
+ * "Công việc chung" panel (WP-2b + WP-5): the non-deleted tasks of the group with their effective assignee.
+ * Leader can edit tasks from the shared detail dialog; deadlines use the account zone, never the browser's.
  */
 export function GroupTasksPanel({
   groupId,
+  isLeader = false,
   initialTaskId = null,
   onClearInitialTaskId,
+  onTaskUpdated,
 }: PanelProps) {
   const state = useGroupTasks()
   const current = useCurrentUser()
@@ -173,7 +177,9 @@ export function GroupTasksPanel({
       <GroupTaskDetailDialog
         detail={state.detail}
         timeZone={timeZone}
+        canEdit={isLeader}
         onClose={onClearInitialTaskId}
+        onTaskUpdated={onTaskUpdated}
       />
     </section>
   )

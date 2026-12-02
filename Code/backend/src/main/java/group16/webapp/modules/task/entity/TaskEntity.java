@@ -40,6 +40,10 @@ public class TaskEntity extends AuditableEntity {
     @Column(name = "category", nullable = false, length = 16)
     private TaskCategory category;
 
+    /** Label of the OTHER category (V19): at most 80 characters, only while the category is OTHER. */
+    @Column(name = "category_other_label", length = 80)
+    private String categoryOtherLabel;
+
     @Column(name = "estimated_duration_minutes", nullable = false)
     private Integer estimatedDurationMinutes;
 
@@ -111,6 +115,14 @@ public class TaskEntity extends AuditableEntity {
 
     public void setCategory(TaskCategory category) {
         this.category = category;
+    }
+
+    public String getCategoryOtherLabel() {
+        return categoryOtherLabel;
+    }
+
+    public void setCategoryOtherLabel(String categoryOtherLabel) {
+        this.categoryOtherLabel = categoryOtherLabel;
     }
 
     public Integer getEstimatedDurationMinutes() {

@@ -18,6 +18,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCurrentUser } from '@/features/auth/session'
+import { refreshAccepted } from '@/features/assignments/acceptedTasksStore'
+import { AcceptedTasksSection } from '@/features/assignments/components/AcceptedTasksSection'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 import {
@@ -320,7 +322,10 @@ export function TasksPage() {
             variant="outline"
             size="sm"
             disabled={isLoading}
-            onClick={() => void fetchTasks()}
+            onClick={() => {
+              void fetchTasks()
+              void refreshAccepted()
+            }}
           >
             <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
             Làm mới
@@ -689,6 +694,8 @@ export function TasksPage() {
         }}
         onConfirm={handleConfirmDelete}
       />
+
+      <AcceptedTasksSection />
     </div>
   )
 }

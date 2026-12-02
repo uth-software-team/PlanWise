@@ -180,9 +180,10 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 	@Test
 	void removalInProgressBeforeAcceptRejectsTheAccept() throws Exception {
 		long pending = pendingAssignment();
+		int version = taskVersion();
 		List<String> results = race(
 				() -> groupService.removeMember(leader, groupId, assignee, null),
-				() -> assignmentService.accept(assignee, pending));
+				() -> assignmentService.accept(assignee, pending, version));
 
 		assertThat(results).containsExactly("OK", ErrorCode.FORBIDDEN.name());
 		assertThat(jdbc.queryForObject("SELECT status FROM task_assignments WHERE id = ?", String.class, pending))
@@ -194,8 +195,9 @@ class AssignmentTaskStatusPgTests extends PostgresContainerTest {
 	@Test
 	void acceptBeforeRemovalSucceedsAndTheRemovalStillApplies() throws Exception {
 		long pending = pendingAssignment();
+		int version = taskVersion();
 		List<String> results = race(
-				() -> assignmentService.accept(assignee, pending),
+				() -> assignmentService.accept(assignee, pending, version),
 				() -> groupService.removeMember(leader, groupId, assignee, null));
 
 		assertThat(results).containsExactly("OK", "OK");

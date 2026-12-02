@@ -21,7 +21,10 @@ import group16.webapp.modules.group.api.GroupAccessApi;
 import group16.webapp.modules.group.api.GroupMembershipEndListener;
 import group16.webapp.modules.notification.api.NotificationApi;
 import group16.webapp.modules.notification.api.NotificationType;
+import group16.webapp.modules.schedule.api.ConflictCause;
 import group16.webapp.modules.schedule.api.ScheduleApi;
+import group16.webapp.modules.task.api.GroupTaskUpdateCommand;
+import group16.webapp.modules.task.api.GroupTaskUpdateResult;
 import group16.webapp.modules.task.api.GroupTaskView;
 import group16.webapp.modules.task.api.NewGroupTaskCommand;
 import group16.webapp.modules.task.api.TaskApi;
@@ -59,7 +62,9 @@ import java.util.stream.Collectors;
  *
  * <p><b>Lock order of every command (WP-3; replaces the D17 order assignment, group, task):</b> group row
  * (FOR SHARE, or FOR UPDATE for membership mutations and the task cancel), then assignment rows (id ascending),
- * then the owner's proposal and the session rows (inside {@link ScheduleApi}), then the task row. The group of a
+ * then the owner schedule lock (WP-5, user id ascending), then the owner's proposal and the session rows (inside
+ * {@link ScheduleApi}), then the task row. Confirm reads the task row without locking it and locks no session row
+ * before it writes them; the Group Task update takes the owner lock and the task row only. The group of a
  * command is discovered from immutable data (assignment.task_id, tasks.group_id) before any lock; everything that
  * decides the outcome is read again after the locks. A command never takes an earlier-ranked lock while it holds
  * a later-ranked one.
@@ -206,7 +211,9 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
                     newTask.deadline(),
                     TaskPriority.valueOf(newTask.priority()),
                     TaskCategory.valueOf(newTask.category()),
-                    newTask.estimatedDurationMinutes()));
+                    newTask.estimatedDurationMinutes(),
+                    newTask.categoryOtherLabel(),
+                    newTask.referenceLinks()));
             budget = newTask.estimatedDurationMinutes();
         } else {
             taskId = request.taskId();
@@ -276,30 +283,10 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
         GroupTaskView view = taskApi.groupTask(groupId, taskId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
 
-        boolean priorProgress = current.status() != TaskStatus.TODO;
-        if (!priorProgress) {
-            for (TaskAssignment previous : repository.findByTaskIdInOrderByCreatedAtDescIdDesc(List.of(taskId))) {
-                if (scheduleApi.completedMinutes(previous.getId()) > 0) {
-                    priorProgress = true;
-                    break;
-                }
-            }
-        }
-        Integer budget;
-        if (priorProgress) {
-            if (remainingMinutes == null || remainingMinutes > view.estimatedDurationMinutes()) {
-                throw new AppException(ErrorCode.INVALID_INPUT, ErrorCode.INVALID_INPUT.getMessage(),
-                        Map.of("remainingMinutes", "required for a task with earlier progress, "
-                                + "between 1 and the task estimate"));
-            }
-            budget = remainingMinutes;
-        } else {
-            if (remainingMinutes != null) {
-                throw new AppException(ErrorCode.INVALID_INPUT, ErrorCode.INVALID_INPUT.getMessage(),
-                        Map.of("remainingMinutes", "only valid for a task with earlier progress"));
-            }
-            budget = view.estimatedDurationMinutes();
-        }
+        // The same policy the Leader-only reassign requirement of the Group Task detail reports (ReassignPolicy).
+        boolean priorProgress = ReassignPolicy.requiresRemaining(current.status(),
+                repository.findByTaskIdInOrderByCreatedAtDescIdDesc(List.of(taskId)), scheduleApi);
+        Integer budget = ReassignPolicy.budget(priorProgress, remainingMinutes, view.estimatedDurationMinutes());
         if (current.status() == TaskStatus.IN_PROGRESS) {
             // The new attempt starts in TODO; completed minutes stay with the original assignment.
             taskApi.transitionGroupTask(taskId, EnumSet.of(TaskStatus.IN_PROGRESS), TaskStatus.TODO, null);
@@ -307,16 +294,78 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
         return budget;
     }
 
+    // ------------------------------------------------------------------------------------ group task update
+
+    /**
+     * WP-5 Leader-only, versioned update of a Group Task ({@code PUT /v1/groups/{groupId}/tasks/{taskId}}). Lock
+     * order: the group FOR UPDATE (like the task cancel: Accept, Decline, Revoke, Reassign and every membership
+     * command take it SHARE or stronger, so none runs in between and the effective assignment cannot change), then the
+     * effective assignment FOR UPDATE, then the recipient's owner schedule lock, then the task row (inside
+     * {@link TaskApi#updateGroupTask}), where the version is compared. The task keeps its identity and the
+     * assignment keeps its status and history (PENDING stays PENDING, ACCEPTED stays ACCEPTED); changing the person
+     * still needs revoke and reassign. Only the current eligible recipient is notified, once, and only when the
+     * normalized content changed; a deadline or estimate change revalidates the recipient's CONFIRMED sessions.
+     */
+    @Override
+    @Transactional
+    public GroupTaskUpdateResult updateGroupTask(Long callerId, Long groupId, Long taskId,
+                                                 GroupTaskUpdateCommand command) {
+        requireActiveCaller(callerId);
+        groupAccessApi.lockGroupExclusive(groupId);
+        groupAccessApi.requireLeader(groupId, callerId);
+        Long taskGroup = taskApi.findActiveGroupTaskGroupId(taskId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (!taskGroup.equals(groupId)) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+
+        TaskAssignment recipient = null;
+        Optional<Long> activeId = repository.findActiveIdByTaskId(taskId);
+        if (activeId.isPresent()) {
+            TaskAssignment locked = lockAssignment(activeId.get());
+            if (ACTIVE_STATUSES.contains(locked.getStatus())) {
+                Optional<Instant> joinedAt = groupAccessApi.activeJoinedAt(groupId, locked.getAssigneeUserId());
+                if (joinedAt.isPresent() && admissionOk(locked, joinedAt.get())) {
+                    recipient = locked;
+                }
+            }
+        }
+        if (recipient != null) {
+            scheduleApi.lockOwnersForSourceWrite(List.of(recipient.getAssigneeUserId()));
+        }
+
+        GroupTaskUpdateResult result = taskApi.updateGroupTask(taskId, command);
+        if (!result.changed() || recipient == null) {
+            return result;
+        }
+        // Event identity: the new task version, so a retried delivery is a no-op and every real edit is distinct.
+        notifyEvent(recipient.getAssigneeUserId(), recipient, result.task().version(), NotificationType.TASK_UPDATED,
+                "Công việc được giao cho bạn đã thay đổi",
+                "Nội dung công việc nhóm đã được chỉnh sửa (" + String.join(", ", result.changedFields())
+                        + "). Hãy mở lại chi tiết để xem bản mới.");
+        if (recipient.getStatus() == AssignmentStatus.ACCEPTED && result.schedulingInputsChanged()) {
+            scheduleApi.sourcesChanged(recipient.getAssigneeUserId(), ConflictCause.TASK_UPDATE);
+        }
+        return result;
+    }
+
     // ------------------------------------------------------------------------------------ accept / decline
 
     @Override
     @Transactional
-    public AssignmentResponse accept(Long callerId, Long assignmentId) {
+    public AssignmentResponse accept(Long callerId, Long assignmentId, Integer taskVersion) {
         requireActiveCaller(callerId);
         Instant now = now();
         TaskAssignment assignment = lockForAssigneeInActiveGroup(callerId, assignmentId);
         if (assignment.getStatus() != AssignmentStatus.PENDING || !eligibleAdmission(assignment)) {
             throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        // WP-5 (P0-OP-10): the assignee accepts the content they viewed. The task row is locked (rank after the
+        // assignment), so an edit that committed before this point is seen and one that comes later waits for us.
+        // A stale version leaves the assignment PENDING: nothing is written, no history, no notification.
+        TaskSummary current = taskApi.lockGroupTask(assignment.getTaskId());
+        if (!java.util.Objects.equals(current.version(), taskVersion)) {
+            throw new AppException(ErrorCode.STALE_VERSION);
         }
         assignment.accept(now);
         int seq = assignment.nextLifecycleSeq();
@@ -406,7 +455,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
             return toResponse(assignment, task);
         }
 
-        // Completion: sessions that have not ended are cancelled (rank 3, before the task row, rank 4).
+        // Completion: sessions that have not ended are cancelled (owner lock, proposal and session rows, all before the task row).
         Long groupId = groupOf(assignment);
         TaskSummary before = currentTask(assignment.getTaskId());
         ScheduleApi.SessionInvalidation invalidation = scheduleApi.invalidateForEndedAssignment(
@@ -736,7 +785,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
     }
 
     /**
-     * Ends a PENDING/ACCEPTED assignment: invalidates its schedule (rank 3), marks it REVOKED with the terminal
+     * Ends a PENDING/ACCEPTED assignment: invalidates its schedule (owner lock, proposal, session rows), marks it REVOKED with the terminal
      * reason, and appends the history row. Returns the new lifecycle_seq. The caller holds the group and the
      * assignment row locks.
      */
@@ -805,6 +854,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
     private static AssignmentTaskSummary toTaskSummary(TaskSummary task) {
         return task == null ? null : new AssignmentTaskSummary(
                 task.taskId(),
+                task.groupId(),
                 task.title(),
                 task.deadline(),
                 task.priority() == null ? null : task.priority().name(),

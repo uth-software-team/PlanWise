@@ -4,17 +4,24 @@ import { RefreshCw, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
-import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { useCurrentUser } from '@/features/auth/session'
 import type { GroupMember } from '@/features/groups/api/groupsApi'
-import { memberName } from '@/features/groups/labels'
+import { CategoryCombobox } from '@/features/groups/components/CategoryCombobox'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { ReferenceLinksEditor } from '@/features/groups/components/ReferenceLinksEditor'
+import {
+  codePointCount,
+  GROUP_TASK_DESCRIPTION_MAX,
+  type LinkDraft,
+  type LinkRowError,
+} from '@/features/groups/groupTaskContent'
+import { deadlineFromInput, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
 import { cn } from '@/lib/utils'
 
 import {
   assignableMembers,
   buildNewTask,
-  CATEGORIES,
-  CATEGORY_LABEL,
   labelOf,
   PRIORITIES,
   PRIORITY_LABEL,
@@ -22,14 +29,18 @@ import {
   type NewTaskForm,
 } from '../api/assignmentsApi'
 import { createAssignment, refreshAssignments, type RefreshResult } from '../groupAssignmentsStore'
+import { MemberCombobox } from './MemberCombobox'
 
 const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
 const EMPTY_FORM: NewTaskForm = {
   title: '',
+  description: '',
   priority: 'MEDIUM',
   category: '',
+  categoryOtherLabel: '',
   duration: '',
   deadline: '',
+  referenceLinks: [],
 }
 
 /** Text for a definite create failure (the list was reloaded first for 403/404/409). */
@@ -51,18 +62,30 @@ function createErrorText(error: unknown): string {
   }
 }
 
-/** Field errors of a 400 (`newTask.title`, `estimatedDurationMinutes`, …) mapped onto the form fields. */
+/** Field errors of a 400 (`newTask.title`, `newTask.referenceLinks[i].url`, …) mapped onto the form fields. */
 function serverFieldErrors(error: unknown): NewTaskErrors {
   if (!(error instanceof ApiError)) return {}
   const result: NewTaskErrors = {}
-  for (const key of Object.keys(error.fieldErrors)) {
+  const linkRows: Record<number, LinkRowError> = {}
+  for (const [key, msg] of Object.entries(error.fieldErrors)) {
+    const linkMatch = /^(?:newTask\.)?referenceLinks\[(\d+)\]\.(url|label)$/.exec(key)
+    if (linkMatch) {
+      const idx = Number(linkMatch[1])
+      linkRows[idx] = { ...linkRows[idx], [linkMatch[2]]: msg }
+      continue
+    }
     const name = key.split('.').pop() ?? key
     if (name === 'title') result.title = 'Tiêu đề không hợp lệ (tối đa 255 ký tự).'
+    else if (name === 'description') result.description = msg || 'Mô tả tối đa 5000 ký tự.'
     else if (name === 'priority') result.priority = 'Mức ưu tiên không hợp lệ.'
     else if (name === 'category') result.category = 'Loại công việc không hợp lệ.'
-    else if (name === 'estimatedDurationMinutes') result.duration = 'Thời lượng không hợp lệ.'
+    else if (name === 'categoryOtherLabel') {
+      result.categoryOtherLabel = msg || 'Tên loại Khác không hợp lệ (tối đa 80 ký tự).'
+    } else if (name === 'estimatedDurationMinutes') result.duration = 'Thời lượng không hợp lệ.'
     else if (name === 'deadline') result.deadline = 'Hạn chót không hợp lệ.'
+    else if (name === 'referenceLinks') result.referenceLinks = msg || 'Liên kết chưa hợp lệ.'
   }
+  if (Object.keys(linkRows).length > 0) result.linkRows = linkRows
   return result
 }
 
@@ -137,7 +160,12 @@ export function AssignTaskDialog({
   onCreated,
   onDraftChange,
 }: AssignTaskDialogProps) {
-  const [assignee, setAssignee] = useState('')
+  const currentUser = useCurrentUser()
+  const timeZone = resolveTaskTimeZone(
+    currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
+  )
+
+  const [assigneeId, setAssigneeId] = useState<number | null>(null)
   const [form, setForm] = useState<NewTaskForm>(EMPTY_FORM)
   const [errors, setErrors] = useState<NewTaskErrors & { assignee?: string }>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -155,7 +183,7 @@ export function AssignTaskDialog({
   const candidates = assignableMembers(members)
 
   function resetForm() {
-    setAssignee('')
+    setAssigneeId(null)
     setForm(EMPTY_FORM)
     setErrors({})
     setFormError(null)
@@ -171,7 +199,7 @@ export function AssignTaskDialog({
     onOpenChange(next)
   }
 
-  function setField(name: keyof NewTaskForm, value: string) {
+  function setField<K extends keyof NewTaskForm>(name: K, value: NewTaskForm[K]) {
     setForm((current) => ({ ...current, [name]: value }))
   }
 
@@ -180,15 +208,14 @@ export function AssignTaskDialog({
     if (submittingRef.current || refreshing || listPending) return
     setFormError(null)
     setRefreshNote(null)
-    const assigneeId = Number(assignee)
     const nextErrors: NewTaskErrors & { assignee?: string } = {}
-    if (!candidates.some((member) => member.userId === assigneeId)) {
+    if (assigneeId === null || !candidates.some((member) => member.userId === assigneeId)) {
       nextErrors.assignee = 'Chọn người nhận việc.'
     }
-    const built = buildNewTask(form, groupId)
+    const built = buildNewTask(form, groupId, (local) => deadlineFromInput(local, timeZone))
     if (!built.ok) Object.assign(nextErrors, built.errors)
     setErrors(nextErrors)
-    if (!built.ok || nextErrors.assignee) return
+    if (!built.ok || nextErrors.assignee || assigneeId === null) return
 
     submittingRef.current = true
     setSubmitting(true)
@@ -236,6 +263,9 @@ export function AssignTaskDialog({
     }
   }
 
+  const descriptionText = form.description ?? ''
+  const linkDrafts: LinkDraft[] = form.referenceLinks ?? []
+
   return (
     <GroupDialog
       open={open}
@@ -243,129 +273,163 @@ export function AssignTaskDialog({
       title="Giao việc mới"
       description="Tạo công việc cho nhóm và giao ngay cho một thành viên."
     >
-      <form noValidate onSubmit={handleSubmit} className="space-y-4">
-        <FormAlert message={formError} />
-        {unconfirmed && (
-          <div
-            role="alert"
-            className="space-y-3 rounded-md border border-border bg-muted px-3 py-3 text-sm text-foreground"
-          >
-            <p>
-              Chưa xác nhận được kết quả giao việc: công việc có thể đã được tạo. Hãy tải lại danh
-              sách để kiểm tra trước khi gửi lại; gửi lại có thể tạo công việc trùng. Bản nháp của
-              bạn được giữ nguyên khi xem danh sách.
-            </p>
+      <div className="max-h-[75vh] overflow-y-auto pr-1">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormAlert message={formError} />
+          {unconfirmed && (
+            <div
+              role="alert"
+              className="space-y-3 rounded-md border border-border bg-muted px-3 py-3 text-sm text-foreground"
+            >
+              <p>
+                Chưa xác nhận được kết quả giao việc: công việc có thể đã được tạo. Hãy tải lại danh
+                sách để kiểm tra trước khi gửi lại; gửi lại có thể tạo công việc trùng. Bản nháp của
+                bạn được giữ nguyên khi xem danh sách.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11"
+                disabled={refreshing}
+                onClick={() => void handleRefresh()}
+              >
+                <RefreshCw aria-hidden="true" />
+                {refreshing ? 'Đang tải…' : 'Tải lại và xem danh sách'}
+              </Button>
+            </div>
+          )}
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {refreshNote ?? ''}
+          </p>
+
+          {/* While the POST is pending the fields are locked, so an unconfirmed draft holds what was sent. */}
+          <fieldset disabled={submitting} className="m-0 min-w-0 space-y-4 border-0 p-0">
+            <MemberCombobox
+              id="assign-assignee"
+              label="Giao cho"
+              members={members}
+              myUserId={myUserId}
+              selectedUserId={assigneeId}
+              onSelect={setAssigneeId}
+              error={errors.assignee}
+              disabled={submitting}
+            />
+            <FormField
+              id="assign-title"
+              label="Tiêu đề"
+              value={form.title}
+              onChange={(event) => setField('title', event.target.value)}
+              error={errors.title}
+              maxLength={255}
+            />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="assign-description">Mô tả (tùy chọn)</Label>
+                <span className="text-xs text-muted-foreground">
+                  {codePointCount(descriptionText.trim())}/{GROUP_TASK_DESCRIPTION_MAX}
+                </span>
+              </div>
+              <textarea
+                id="assign-description"
+                rows={3}
+                value={descriptionText}
+                placeholder="Mô tả chi tiết yêu cầu công việc..."
+                aria-invalid={errors.description ? true : undefined}
+                onChange={(event) => setField('description', event.target.value)}
+                className={cn(
+                  'w-full rounded-md border border-muted-foreground/70 bg-background p-3 text-sm text-foreground outline-none',
+                  'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
+                  errors.description && 'border-destructive',
+                )}
+              />
+              {errors.description && (
+                <p className="text-sm text-destructive">{errors.description}</p>
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                id="assign-priority"
+                label="Mức ưu tiên"
+                value={form.priority}
+                onChange={(value) => setField('priority', value)}
+                error={errors.priority}
+              >
+                {PRIORITIES.map((priority) => (
+                  <option key={priority} value={priority}>
+                    {labelOf(PRIORITY_LABEL, priority)}
+                  </option>
+                ))}
+              </SelectField>
+              <CategoryCombobox
+                id="assign-category"
+                category={form.category}
+                categoryOtherLabel={form.categoryOtherLabel ?? ''}
+                categoryError={errors.category}
+                otherLabelError={errors.categoryOtherLabel}
+                disabled={submitting}
+                onChange={(nextCategory, nextOtherLabel) =>
+                  setForm((cur) => ({
+                    ...cur,
+                    category: nextCategory,
+                    categoryOtherLabel: nextOtherLabel,
+                  }))
+                }
+              />
+              <FormField
+                id="assign-duration"
+                label="Thời lượng (phút)"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                value={form.duration}
+                onChange={(event) => setField('duration', event.target.value)}
+                error={errors.duration}
+              />
+              <div className="space-y-1">
+                <FormField
+                  id="assign-deadline"
+                  label="Hạn chót (tùy chọn)"
+                  type="datetime-local"
+                  value={form.deadline}
+                  onChange={(event) => setField('deadline', event.target.value)}
+                  error={errors.deadline}
+                />
+                <p className="text-xs text-muted-foreground">Theo múi giờ {timeZone}</p>
+              </div>
+            </div>
+
+            <ReferenceLinksEditor
+              idPrefix="assign-link"
+              links={linkDrafts}
+              rowErrors={errors.linkRows}
+              listError={errors.referenceLinks}
+              disabled={submitting}
+              onChange={(nextLinks) => setField('referenceLinks', nextLinks)}
+            />
+          </fieldset>
+
+          <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="outline"
               className="h-11"
-              disabled={refreshing}
-              onClick={() => void handleRefresh()}
+              disabled={submitting}
+              onClick={() => handleOpenChange(false)}
             >
-              <RefreshCw aria-hidden="true" />
-              {refreshing ? 'Đang tải…' : 'Tải lại và xem danh sách'}
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              className="h-11"
+              disabled={pendingWrite || submitting || refreshing || listPending}
+            >
+              <Send aria-hidden="true" />
+              {pendingWrite || submitting ? 'Đang giao…' : unconfirmed ? 'Gửi lại' : 'Giao việc'}
             </Button>
           </div>
-        )}
-        <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-          {refreshNote ?? ''}
-        </p>
-
-        {/* While the POST is pending the fields are locked, so an unconfirmed draft holds what was sent. */}
-        <fieldset disabled={submitting} className="m-0 min-w-0 space-y-4 border-0 p-0">
-          <SelectField
-            id="assign-assignee"
-            label="Giao cho"
-            value={assignee}
-            onChange={setAssignee}
-            error={errors.assignee}
-          >
-            <option value="">Chọn thành viên…</option>
-            {candidates.map((member) => (
-              <option key={member.userId} value={String(member.userId)}>
-                {memberName(member)}
-                {member.userId === myUserId ? ' (bạn)' : ''}
-              </option>
-            ))}
-          </SelectField>
-          <FormField
-            id="assign-title"
-            label="Tiêu đề"
-            value={form.title}
-            onChange={(event) => setField('title', event.target.value)}
-            error={errors.title}
-            maxLength={255}
-          />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField
-              id="assign-priority"
-              label="Mức ưu tiên"
-              value={form.priority}
-              onChange={(value) => setField('priority', value)}
-              error={errors.priority}
-            >
-              {PRIORITIES.map((priority) => (
-                <option key={priority} value={priority}>
-                  {labelOf(PRIORITY_LABEL, priority)}
-                </option>
-              ))}
-            </SelectField>
-            <SelectField
-              id="assign-category"
-              label="Loại công việc"
-              value={form.category}
-              onChange={(value) => setField('category', value)}
-              error={errors.category}
-            >
-              <option value="">Chọn loại…</option>
-              {CATEGORIES.map((category) => (
-                <option key={category} value={category}>
-                  {labelOf(CATEGORY_LABEL, category)}
-                </option>
-              ))}
-            </SelectField>
-            <FormField
-              id="assign-duration"
-              label="Thời lượng (phút)"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              step={1}
-              value={form.duration}
-              onChange={(event) => setField('duration', event.target.value)}
-              error={errors.duration}
-            />
-            <FormField
-              id="assign-deadline"
-              label="Hạn chót (tùy chọn)"
-              type="datetime-local"
-              value={form.deadline}
-              onChange={(event) => setField('deadline', event.target.value)}
-              error={errors.deadline}
-            />
-          </div>
-        </fieldset>
-
-        <div className="flex justify-end gap-2 pt-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11"
-            disabled={submitting}
-            onClick={() => handleOpenChange(false)}
-          >
-            Hủy
-          </Button>
-          <Button
-            type="submit"
-            className="h-11"
-            disabled={pendingWrite || submitting || refreshing || listPending}
-          >
-            <Send aria-hidden="true" />
-            {pendingWrite || submitting ? 'Đang giao…' : unconfirmed ? 'Gửi lại' : 'Giao việc'}
-          </Button>
-        </div>
-      </form>
+        </form>
+      </div>
     </GroupDialog>
   )
 }

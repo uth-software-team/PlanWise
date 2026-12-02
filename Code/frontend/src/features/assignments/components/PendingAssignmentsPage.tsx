@@ -1,22 +1,35 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowLeft, Check, RefreshCw, X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Check, Eye, RefreshCw, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { CONTROL_CLASS } from '@/features/ai/fieldStyles'
+import { useCurrentUser } from '@/features/auth/session'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { GroupTaskDetailDialog } from '@/features/groups/components/GroupTaskDetailDialog'
+import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
-import { refreshAccepted } from '../acceptedTasksStore'
-import { labelOf, PRIORITY_LABEL, type Assignment } from '../api/assignmentsApi'
+import { openAcceptedDetail, refreshAccepted, useAcceptedTasks } from '../acceptedTasksStore'
+import {
+  isValidAssignmentId,
+  isValidTaskVersion,
+  labelOf,
+  PRIORITY_LABEL,
+  type Assignment,
+} from '../api/assignmentsApi'
+import { evaluateAssignmentDeepLink, parseAssignmentReferenceParam } from '../inboxDeepLink'
 import {
   acceptInboxAssignment,
+  closePendingDetail,
   declineInboxAssignment,
   getInboxSnapshot,
   openInbox,
+  openPendingDetail,
   refreshInbox,
+  reloadPendingDetail,
   usePendingInbox,
   type RespondResult,
 } from '../pendingInboxStore'
@@ -25,6 +38,8 @@ import { AcceptedTasksSection } from './AcceptedTasksSection'
 const HEADING_ID = 'inbox-heading'
 const GONE_NOTICE = 'Việc này không còn ở trạng thái chờ phản hồi.'
 const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+const STALE_DETAIL_NOTICE =
+  'Công việc vừa được cập nhật lên phiên bản mới. Vui lòng đọc kỹ nội dung mới nhất bên dưới rồi bấm "Nhận việc" lại nếu bạn đồng ý.'
 
 function headingElement(): HTMLElement | null {
   return document.getElementById(HEADING_ID)
@@ -37,18 +52,21 @@ function listErrorText(error: unknown): string {
   return error === undefined ? 'Không tải được danh sách việc được giao.' : NETWORK
 }
 
-function formatDeadline(iso: string | undefined): string {
-  if (!iso) return 'Không có hạn chót'
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? 'Không có hạn chót' : date.toLocaleString('vi-VN')
-}
-
 /** Message for a finished accept/decline: null = success or nothing to say (dropped, ignored). */
 function resultMessage(result: RespondResult): string | null {
   switch (result.status) {
+    case 'detail-required':
+      return 'Vui lòng mở và xem chi tiết công việc trước khi bấm "Nhận việc".'
+    case 'invalid':
+      return 'Thiếu phiên bản công việc hiển thị. Hãy bấm "Tải lại" trước khi nhận việc.'
     case 'recovered':
       if (result.outcome === 'gone') return GONE_NOTICE
       if (result.outcome === 'pending') {
+        if (result.staleVersion) {
+          return result.detailRefreshed
+            ? 'Công việc vừa được cập nhật. Chi tiết mới nhất đã được tải lại; hãy xem lại trước khi xác nhận nhận việc.'
+            : 'Công việc vừa được cập nhật nhưng chưa tải được chi tiết mới. Hãy mở lại chi tiết trước khi nhận việc.'
+        }
         return 'Chưa ghi nhận được phản hồi của bạn; việc này vẫn đang chờ. Bạn có thể thử lại.'
       }
       return 'Chưa xác nhận được trạng thái của việc này. Hãy bấm "Tải lại"; bạn chưa thể thao tác với việc này.'
@@ -61,21 +79,59 @@ function resultMessage(result: RespondResult): string | null {
   }
 }
 
-/** "Việc được giao" (FE-AS-02): the signed-in user's PENDING assignments, accept or decline. */
+/** "Việc được giao" (FE-AS-02 + WP-5): the signed-in user's PENDING assignments, detail-gated Accept, and Accepted tasks. */
 export function PendingAssignmentsPage() {
   const token = useSyncExternalStore(subscribeToken, getToken)
-  // The inner page is remounted for another account, so its dialog and messages never carry over.
+  // The inner page is remounted for another account, so its dialog, viewed state and messages never carry over.
   return <PendingInbox key={token ?? ''} />
 }
 
 function PendingInbox() {
-  const { status, items, error, busyIds, lockedIds } = usePendingInbox()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedAssignmentId = parseAssignmentReferenceParam(searchParams.get('assignmentId'))
+  const { status, items, error, busyIds, lockedIds, detail, viewedTasks } = usePendingInbox()
+  const accepted = useAcceptedTasks()
+  const currentUser = useCurrentUser()
+  const timeZone = resolveTaskTimeZone(
+    currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
+  )
   const [notice, setNotice] = useState<string | null>(null)
+  const [detailStaleNotice, setDetailStaleNotice] = useState<string | null>(null)
   const [target, setTarget] = useState<{ id: number; title: string } | null>(null)
   const [reason, setReason] = useState('')
   const [dialogError, setDialogError] = useState<string | null>(null)
 
   useEffect(() => openInbox(), [])
+
+  useEffect(() => {
+    if (requestedAssignmentId === null) return
+    const outcome = evaluateAssignmentDeepLink(
+      requestedAssignmentId,
+      { status, items },
+      { status: accepted.status, items: accepted.items },
+    )
+    if (outcome.action === 'wait') return
+
+    // Retain ?assignmentId= on load errors so Reload can retry; clear it once resolved or confirmed unavailable.
+    if (outcome.clearParam) {
+      setSearchParams(
+        (prev) => {
+          if (!prev.has('assignmentId')) return prev
+          const next = new URLSearchParams(prev)
+          next.delete('assignmentId')
+          return next
+        },
+        { replace: true },
+      )
+    }
+
+    void Promise.resolve().then(() => setNotice(outcome.notice))
+    if (outcome.action === 'open-pending') {
+      void openPendingDetail(outcome.assignmentId)
+    } else if (outcome.action === 'open-accepted') {
+      void openAcceptedDetail(outcome.assignmentId)
+    }
+  }, [requestedAssignmentId, status, items, accepted.status, accepted.items, setSearchParams])
 
   // The dialog closes by itself when its item leaves the list (removed, or gone after a reload).
   const dialogOpen = target !== null && items.some((item) => item.id === target.id)
@@ -98,16 +154,25 @@ function PendingInbox() {
     setDialogError(null)
   }
 
-  async function accept(item: Assignment) {
-    if (item.id === undefined) return
+  async function openDetail(assignmentId: number) {
     showNotice(null)
-    const result = await acceptInboxAssignment(item.id)
+    setDetailStaleNotice(null)
+    await openPendingDetail(assignmentId)
+  }
+
+  async function accept(assignmentId: number) {
+    showNotice(null)
+    setDetailStaleNotice(null)
+    const result = await acceptInboxAssignment(assignmentId)
     if (result.status === 'ok') {
       // The accepted item now belongs to "Đã nhận" below (GET only).
       void refreshAccepted()
       showNotice('Đã nhận việc.')
       headingElement()?.focus()
       return
+    }
+    if (result.status === 'recovered' && result.staleVersion && result.outcome === 'pending') {
+      setDetailStaleNotice(result.detailRefreshed ? STALE_DETAIL_NOTICE : null)
     }
     showNotice(resultMessage(result))
   }
@@ -130,6 +195,13 @@ function PendingInbox() {
   }
 
   const loading = status === 'idle' || (status === 'loading' && items.length === 0)
+  const detailAssignmentId = detail.status === 'closed' ? null : detail.assignmentId
+  const detailBusy = detailAssignmentId !== null && busyIds.includes(detailAssignmentId)
+  const detailLocked = detailAssignmentId !== null && lockedIds.includes(detailAssignmentId)
+  const detailViewed =
+    detailAssignmentId !== null &&
+    detail.status === 'ready' &&
+    viewedTasks[detailAssignmentId] !== undefined
 
   return (
     <section aria-labelledby={HEADING_ID} className="mx-auto w-full max-w-4xl">
@@ -200,32 +272,66 @@ function PendingInbox() {
 
         {items.length > 0 && (
           <ul className="divide-y divide-border rounded-xl border border-border bg-card">
-            {items.map((item) => {
+            {items.map((item: Assignment) => {
               const id = item.id as number
               const busy = busyIds.includes(id)
               const locked = lockedIds.includes(id)
               const title = item.task?.title ?? 'Công việc không có tiêu đề'
+              const canOpenDetail =
+                isValidAssignmentId(item.task?.groupId) && isValidAssignmentId(item.task?.taskId)
+              const viewed = viewedTasks[id]
+              const canAccept = Boolean(viewed) && isValidTaskVersion(viewed?.taskVersion)
               return (
                 <li key={id} className="flex flex-wrap items-start justify-between gap-3 p-5">
-                  <div className="min-w-0 space-y-1">
-                    <p className="font-medium text-foreground">{title}</p>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {canOpenDetail ? (
+                      <button
+                        type="button"
+                        onClick={() => void openDetail(id)}
+                        className="min-h-11 max-w-full truncate rounded text-left font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {title}
+                      </button>
+                    ) : (
+                      <p className="font-medium text-foreground">{title}</p>
+                    )}
                     <p className="text-sm text-muted-foreground">
                       Ưu tiên {labelOf(PRIORITY_LABEL, item.task?.priority)} ·{' '}
-                      {formatDeadline(item.task?.deadline)}
+                      {formatTaskDateTime(item.task?.deadline, timeZone, 'Không có hạn chót')}
+                      {viewed ? ` · Đã xem v${viewed.taskVersion}` : ''}
                     </p>
+                    {!viewed && canOpenDetail && (
+                      <p className="text-xs text-muted-foreground">
+                        Mở và xem chi tiết công việc trước khi nhận việc.
+                      </p>
+                    )}
                     {locked && (
                       <p className="text-sm text-foreground">
                         Chưa xác nhận được trạng thái. Hãy bấm &quot;Tải lại&quot; để kiểm tra.
                       </p>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {canOpenDetail && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-11"
+                        disabled={busy}
+                        aria-label={`Xem chi tiết ${title}`}
+                        onClick={() => void openDetail(id)}
+                      >
+                        <Eye aria-hidden="true" />
+                        Xem chi tiết
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       className="h-11"
-                      disabled={busy || locked}
+                      disabled={busy || locked || !canAccept}
+                      title={!canAccept ? 'Hãy xem chi tiết công việc trước khi nhận' : undefined}
                       aria-label={`Nhận việc ${title}`}
-                      onClick={() => void accept(item)}
+                      onClick={() => void accept(id)}
                     >
                       <Check aria-hidden="true" />
                       Nhận việc
@@ -255,6 +361,58 @@ function PendingInbox() {
       </div>
 
       <AcceptedTasksSection />
+
+      <GroupTaskDetailDialog
+        detail={detail}
+        timeZone={timeZone}
+        canEdit={false}
+        focusFallback={headingElement}
+        detailNotice={detailStaleNotice}
+        onRequestClose={() => {
+          setDetailStaleNotice(null)
+          closePendingDetail()
+        }}
+        onReload={() => {
+          setDetailStaleNotice(null)
+          void reloadPendingDetail()
+        }}
+        footerActions={(task) => {
+          if (detailAssignmentId === null) return null
+          const canAcceptDetail =
+            detailViewed && !detailBusy && !detailLocked && isValidTaskVersion(task.taskVersion)
+          return (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11"
+                disabled={detailBusy || detailLocked}
+                onClick={() => {
+                  const title = task.title || 'Công việc không có tiêu đề'
+                  setDetailStaleNotice(null)
+                  closePendingDetail()
+                  showNotice(null)
+                  setReason('')
+                  setDialogError(null)
+                  setTarget({ id: detailAssignmentId, title })
+                }}
+              >
+                <X aria-hidden="true" />
+                Từ chối
+              </Button>
+              <Button
+                type="button"
+                className="h-11"
+                disabled={!canAcceptDetail}
+                onClick={() => void accept(detailAssignmentId)}
+              >
+                <Check aria-hidden="true" />
+                {detailBusy ? 'Đang xử lý…' : 'Nhận việc'}
+              </Button>
+            </>
+          )
+        }}
+      />
 
       <GroupDialog
         open={dialogOpen}
