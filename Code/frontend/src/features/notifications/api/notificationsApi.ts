@@ -63,6 +63,12 @@ const INVITATION_TYPES: ReadonlySet<string> = new Set([
   'GROUP_INVITE_REVOKED',
 ])
 
+const GROUP_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'GROUP_EVENT_INVITED',
+  'GROUP_EVENT_RESPONDED',
+  'GROUP_EVENT_CANCELLED',
+])
+
 /**
  * In-app destination of a notification (the destination page enforces its own authorization).
  * - Group invitation types link to `/groups/invitations/{id}`.
@@ -79,6 +85,13 @@ export function notificationLink(
     const id = reference?.referenceId
     return reference?.referenceType === 'GROUP_INVITATION' && isValidNotificationId(id)
       ? `/groups/invitations/${id}`
+      : null
+  }
+  if (type && GROUP_EVENT_TYPES.has(type)) {
+    const id = reference?.referenceId
+    return (!reference?.referenceType || reference.referenceType === 'GROUP_EVENT') &&
+      isValidNotificationId(id)
+      ? `/groups/events/${id}`
       : null
   }
   switch (type) {
@@ -109,6 +122,9 @@ export function notificationLink(
 export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   DEADLINE_REMINDER: 'Nhắc hạn chót',
   TASK_OVERDUE: 'Công việc quá hạn',
+  GROUP_EVENT_INVITED: 'Lời mời sự kiện nhóm',
+  GROUP_EVENT_RESPONDED: 'Phản hồi sự kiện nhóm',
+  GROUP_EVENT_CANCELLED: 'Hủy sự kiện nhóm',
 }
 
 export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
@@ -118,6 +134,9 @@ export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
   DEADLINE_REMINDER: 'Xem công việc sắp đến hạn',
   TASK_OVERDUE: 'Xem công việc quá hạn',
   SCHEDULE_PROPOSAL_READY: 'Mở lịch đề xuất',
+  GROUP_EVENT_INVITED: 'Xem sự kiện chung',
+  GROUP_EVENT_RESPONDED: 'Xem sự kiện chung',
+  GROUP_EVENT_CANCELLED: 'Xem sự kiện chung',
   GROUP_INVITED: 'Xem lời mời',
   GROUP_INVITE_REVOKED: 'Xem lời mời',
   GROUP_INVITE_ACCEPTED: 'Xem lời mời đã được chấp nhận',

@@ -151,6 +151,9 @@ async function load(server) {
   const assignmentHistoryStore = await server.ssrLoadModule(
     '/src/features/assignments/assignmentHistoryStore.ts',
   )
+  const commonTimesStore = await server.ssrLoadModule('/src/features/groups/commonTimesStore.ts')
+  const groupEventsApi = await server.ssrLoadModule('/src/features/groups/api/groupEventsApi.ts')
+  const groupEventsStore = await server.ssrLoadModule('/src/features/groups/groupEventsStore.ts')
   return {
     nav,
     dashboardApi,
@@ -158,6 +161,9 @@ async function load(server) {
     groupDashboardStore,
     groupDashboardTasksStore,
     assignmentHistoryStore,
+    commonTimesStore,
+    groupEventsApi,
+    groupEventsStore,
     api,
     auth,
     session,
@@ -8422,6 +8428,793 @@ async function unitChecks() {
         } finally {
           close()
         }
+      },
+    )
+
+    // ---------- T33: upgraded group availability planner (exactResults, alternativeClusters, DST, paging) ----------
+
+    await check(
+      'T33a',
+      'common-times: exact POST body, server order for exactResults/alternativeClusters, zero availability, and paging',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { commonTimesStore } = await load(server)
+        const page0 = {
+          timezone: 'Asia/Ho_Chi_Minh',
+          participantCount: 3,
+          exactPage: 0,
+          exactTotal: 2,
+          alternativePage: 0,
+          alternativeTotal: 2,
+          exactResults: [
+            {
+              date: '2026-12-03',
+              localTime: '09:00',
+              timeStatus: 'VALID',
+              availableCount: 0,
+              satisfiesRequired: false,
+              occurrences: [
+                {
+                  occurrence: 'FIRST',
+                  utcOffset: '+07:00',
+                  startAt: '2026-12-03T02:00:00Z',
+                  endAt: '2026-12-03T03:00:00Z',
+                  availableCount: 0,
+                  satisfiesRequired: false,
+                  participants: [
+                    { userId: 1, status: 'UNCONFIRMED' },
+                    { userId: 2, status: 'UNCONFIRMED' },
+                    { userId: 3, status: 'UNCONFIRMED' },
+                  ],
+                },
+              ],
+            },
+          ],
+          alternativeClusters: [
+            {
+              startAt: '2026-12-03T03:00:00Z',
+              endAt: '2026-12-03T04:00:00Z',
+              availableCount: 3,
+              satisfiesRequired: true,
+              participants: [
+                { userId: 1, status: 'AVAILABLE' },
+                { userId: 2, status: 'AVAILABLE' },
+                { userId: 3, status: 'AVAILABLE' },
+              ],
+              times: [
+                {
+                  startAt: '2026-12-03T03:00:00Z',
+                  endAt: '2026-12-03T04:00:00Z',
+                  utcOffset: '+07:00',
+                },
+              ],
+            },
+          ],
+        }
+        const page1Exact = {
+          ...page0,
+          exactPage: 1,
+          exactResults: [
+            {
+              date: '2026-12-04',
+              localTime: '09:00',
+              timeStatus: 'VALID',
+              availableCount: 3,
+              satisfiesRequired: true,
+              occurrences: [
+                {
+                  occurrence: 'FIRST',
+                  utcOffset: '+07:00',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T03:00:00Z',
+                  availableCount: 3,
+                  satisfiesRequired: true,
+                  participants: [],
+                },
+              ],
+            },
+          ],
+          alternativeClusters: [],
+        }
+
+        let callCount = 0
+        useFakeFetch((req) => {
+          callCount += 1
+          expectEqual(req.method, 'POST', 'POST method')
+          expectEqual(req.url, '/api/v1/groups/12/availability/common-times', 'endpoint')
+          return json(200, { success: true, data: callCount === 1 ? page0 : page1Exact })
+        })
+
+        const close = commonTimesStore.openCommonTimes(12)
+        try {
+          const payload = {
+            startDate: '2026-12-03',
+            endDate: '2026-12-12',
+            durationMinutes: 60,
+            participantIds: [1, 2, 3],
+            requiredParticipantIds: [1],
+            preferredDate: '2026-12-03',
+            preferredTime: '09:00',
+            dailyWindows: [{ start: '08:00', end: '18:00' }],
+          }
+          await commonTimesStore.searchCommonTimes(payload)
+          expectEqual(
+            calls[0].body,
+            JSON.stringify({ ...payload, exactPage: 0, alternativePage: 0 }),
+            'exact request body',
+          )
+          let snap = commonTimesStore.getCommonTimesSnapshot()
+          expectEqual(snap.status, 'ready', 'ready')
+          expectEqual(snap.data.exactResults.length, 1, 'exactResults page 0')
+          expectEqual(snap.data.exactResults[0].availableCount, 0, 'keeps zero availability')
+          expectEqual(snap.data.alternativeClusters.length, 1, 'alternativeClusters page 0')
+
+          await commonTimesStore.loadMoreCommonTimes('exact')
+          snap = commonTimesStore.getCommonTimesSnapshot()
+          expectEqual(snap.data.exactResults.length, 2, 'appends exact page 1')
+          expectEqual(snap.data.exactResults[1].date, '2026-12-04', 'preserves server order')
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T33b',
+      'common-times: validation enforces <= 30 days, 15-480 duration, dailyWindows, and preferredDate',
+      async () => {
+        reset()
+        const { availability } = await load(server)
+        const ok30 = availability.validateCommonTimesInput({
+          startDate: '2026-12-01',
+          endDate: '2026-12-30',
+          durationMinutes: 60,
+          participantIds: [1, 2],
+          requiredParticipantIds: [1, 99],
+          preferredDate: '2026-12-15',
+          preferredTime: '09:30',
+          dailyWindows: [{ start: '08:00', end: '12:00' }],
+        })
+        expectEqual(ok30.ok, true, '30 inclusive days valid')
+        expectEqual(
+          JSON.stringify(ok30.value.requiredParticipantIds),
+          '[1]',
+          'filters required to selected',
+        )
+
+        const over30 = availability.validateCommonTimesInput({
+          startDate: '2026-12-01',
+          endDate: '2026-12-31',
+          durationMinutes: 60,
+          participantIds: [1],
+        })
+        expectEqual(over30.ok, false, '31 days rejected')
+
+        const badWindow = availability.validateCommonTimesInput({
+          startDate: '2026-12-01',
+          endDate: '2026-12-07',
+          durationMinutes: 60,
+          participantIds: [1],
+          dailyWindows: [{ start: '17:00', end: '09:00' }],
+        })
+        expectEqual(badWindow.ok, false, 'reversed daily window rejected')
+      },
+    )
+
+    await check(
+      'T33c',
+      'common-times: privacy-safe statuses (AVAILABLE/UNCONFIRMED) and repeated-time occurrence labels',
+      async () => {
+        reset()
+        const { availability } = await load(server)
+        expectEqual(
+          availability.participantStatusLabel('AVAILABLE'),
+          'Có thể tham gia',
+          'AVAILABLE label',
+        )
+        expectEqual(
+          availability.participantStatusLabel('UNCONFIRMED'),
+          'Chưa xác nhận được',
+          'UNCONFIRMED label',
+        )
+        expectEqual(
+          availability.formatOccurrenceBadge('01:30', '-04:00', 'FIRST'),
+          '01:30 (UTC-04:00, lần 1)',
+          'FIRST occurrence badge',
+        )
+        expectEqual(
+          availability.formatOccurrenceBadge('01:30', '-05:00', 'SECOND'),
+          '01:30 (UTC-05:00, lần 2)',
+          'SECOND occurrence badge',
+        )
+      },
+    )
+
+    await check(
+      'T33d',
+      'common-times: drops late responses on filter edit, account switch, close; exposes 400 fieldErrors',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { commonTimesStore, auth } = await load(server)
+        const pending1 = deferred()
+        const pending2 = deferred()
+        let callIndex = 0
+        useFakeFetch(() => {
+          callIndex += 1
+          if (callIndex === 1) return pending1.promise
+          if (callIndex === 2) return pending2.promise
+          return json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Invalid roster',
+            data: { participantIds: 'Thành viên không hợp lệ' },
+          })
+        })
+        const close = commonTimesStore.openCommonTimes(12)
+        try {
+          const req = {
+            startDate: '2026-12-03',
+            endDate: '2026-12-09',
+            durationMinutes: 60,
+            participantIds: [1, 2],
+          }
+          const p1 = commonTimesStore.searchCommonTimes(req)
+          commonTimesStore.invalidateCommonTimes()
+          pending1.release(
+            json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                participantCount: 2,
+                exactResults: [],
+                alternativeClusters: [],
+              },
+            }),
+          )
+          await p1
+          expectEqual(
+            commonTimesStore.getCommonTimesSnapshot().status,
+            'idle',
+            'late response after input change ignored',
+          )
+
+          const p2 = commonTimesStore.searchCommonTimes(req)
+          auth.setToken('fake-b')
+          pending2.release(
+            json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                participantCount: 2,
+                exactResults: [],
+                alternativeClusters: [],
+              },
+            }),
+          )
+          await p2
+          expectEqual(
+            commonTimesStore.getCommonTimesSnapshot().status,
+            'idle',
+            'late response after account switch ignored',
+          )
+
+          await commonTimesStore.searchCommonTimes(req)
+          const errSnap = commonTimesStore.getCommonTimesSnapshot()
+          expectEqual(errSnap.status, 'error', '400 error status')
+          expectEqual(
+            errSnap.fieldErrors.participantIds,
+            'Thành viên không hợp lệ',
+            'fieldErrors preserved',
+          )
+        } finally {
+          close()
+        }
+      },
+    )
+
+    await check(
+      'T33e',
+      'participant picker: searches by name or partial email and reconciles selected + required ids',
+      async () => {
+        reset()
+        const { availability } = await load(server)
+        const roster = [
+          {
+            userId: 1,
+            fullName: 'Nguyễn Văn An',
+            email: 'an.nguyen@example.com',
+            status: 'ACTIVE',
+          },
+          {
+            userId: 2,
+            fullName: 'Trần Thị Bình',
+            email: 'binh.tran@example.com',
+            status: 'ACTIVE',
+          },
+          { userId: 3, fullName: 'Lê Cường', email: 'cuong.le@example.com', status: 'INACTIVE' },
+        ]
+        expectEqual(availability.activeMembersOf(roster).length, 2, 'only ACTIVE members')
+        expectEqual(
+          availability.filterParticipants(roster, 'binh.tran').length,
+          1,
+          'partial email match',
+        )
+        expectEqual(
+          availability.reconcileRequiredParticipantIds([1, 2], [2]).join(','),
+          '2',
+          'required reconciled to selected',
+        )
+      },
+    )
+
+    await check(
+      'T33f',
+      'by-person: dayBusyRanges formats exact busy intervals in the account timezone',
+      async () => {
+        reset()
+        const { availability } = await load(server)
+        const zone = 'Asia/Ho_Chi_Minh'
+        const bounds = availability.weekBoundaries('2026-11-30', zone)
+        const busy = [{ startAt: '2026-11-30T02:00:00Z', endAt: '2026-11-30T03:30:00Z' }]
+        expectEqual(
+          JSON.stringify(availability.dayBusyRanges(busy, bounds[0], bounds[1], zone)),
+          '["09:00–10:30"]',
+          'exact busy range',
+        )
+      },
+    )
+
+    // ---------- T34: shared group events, notifications, and calendar integration ----------
+
+    await check(
+      'T34a',
+      'group events: create payload, conflict reasons, exact slot recheck, and idempotent retry',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupEventsApi, groupEventsStore } = await load(server)
+        expectEqual(
+          groupEventsApi.isValidHttpUrl('https://meet.google.com/abc'),
+          true,
+          'https valid',
+        )
+        expectEqual(groupEventsApi.isValidHttpUrl('javascript:alert(1)'), false, 'js url rejected')
+        expectEqual(
+          groupEventsApi.conflictReasonOf({ reason: 'AVAILABILITY_CHANGED' }),
+          'AVAILABILITY_CHANGED',
+          'extracts conflict reason',
+        )
+
+        let postCount = 0
+        useFakeFetch((req) => {
+          if (req.url.includes('/availability/common-times')) {
+            return json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                participantCount: 2,
+                exactResults: [
+                  {
+                    date: '2026-12-03',
+                    localTime: '09:00',
+                    timeStatus: 'VALID',
+                    occurrences: [
+                      {
+                        occurrence: 'FIRST',
+                        startAt: '2026-12-03T02:00:00Z',
+                        endAt: '2026-12-03T03:00:00Z',
+                        participants: [
+                          { userId: 1, status: 'AVAILABLE' },
+                          { userId: 2, status: 'UNCONFIRMED' },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+                alternativeClusters: [],
+              },
+            })
+          }
+          postCount += 1
+          if (postCount === 1) {
+            return json(409, {
+              success: false,
+              code: 'DATA_CONFLICT',
+              message: 'Changed',
+              data: { reason: 'PARTIAL_NOT_CONFIRMED' },
+            })
+          }
+          return json(201, {
+            success: true,
+            data: {
+              id: 55,
+              groupId: 12,
+              title: 'Sprint Sync',
+              status: 'SCHEDULED',
+              canManage: true,
+              contentVisible: true,
+            },
+          })
+        })
+
+        const fresh = await groupEventsStore.refreshExactSlotAvailability(
+          12,
+          '2026-12-03T02:00:00Z',
+          '2026-12-03T03:00:00Z',
+          [1, 2],
+          'Asia/Ho_Chi_Minh',
+        )
+        expectEqual(fresh?.length, 2, 'fresh availability for exact instant')
+
+        const key = groupEventsApi.createIdempotencyKey()
+        await expectApiError(
+          groupEventsApi.createGroupEvent(12, {
+            title: 'Sprint Sync',
+            startAt: '2026-12-03T02:00:00Z',
+            endAt: '2026-12-03T03:00:00Z',
+            inviteeIds: [1, 2],
+            expectedAvailability: fresh,
+            idempotencyKey: key,
+          }),
+          409,
+          'DATA_CONFLICT',
+        )
+
+        const created = await groupEventsApi.createGroupEvent(12, {
+          title: 'Sprint Sync',
+          startAt: '2026-12-03T02:00:00Z',
+          endAt: '2026-12-03T03:00:00Z',
+          inviteeIds: [1, 2],
+          expectedAvailability: fresh,
+          idempotencyKey: key,
+          confirmPartial: true,
+        })
+        expectEqual(created.id, 55, 'created event with same idempotencyKey')
+      },
+    )
+
+    await check(
+      'T34b',
+      'group events: leader manage/cancel and invitee inbox/respond with BUSY_CONFLICT privacy',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupEventsStore } = await load(server)
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/groups/12/events?page=0&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [{ id: 55, groupId: 12, title: 'Sprint Sync', status: 'SCHEDULED' }],
+                page: 0,
+                totalPages: 1,
+                totalElements: 1,
+              },
+            })
+          }
+          if (req.url === '/api/v1/group-events/55/cancel') {
+            return json(200, { success: true, data: { id: 55, groupId: 12, status: 'CANCELLED' } })
+          }
+          if (req.url === '/api/v1/group-events?page=0&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [
+                  {
+                    id: 55,
+                    groupId: 12,
+                    title: 'Sprint Sync',
+                    status: 'SCHEDULED',
+                    myResponse: 'PENDING',
+                  },
+                ],
+                page: 0,
+                totalPages: 1,
+                totalElements: 1,
+              },
+            })
+          }
+          if (req.url === '/api/v1/group-events/55/respond') {
+            return json(409, {
+              success: false,
+              code: 'DATA_CONFLICT',
+              message: 'Conflict',
+              data: { reason: 'BUSY_CONFLICT' },
+            })
+          }
+          return json(404, { success: false })
+        })
+
+        const closeManage = groupEventsStore.openGroupEventsManage(12)
+        await settle()
+        expectEqual(
+          groupEventsStore.getGroupEventsManageSnapshot().items.length,
+          1,
+          'manage list loaded',
+        )
+        const cancelRes = await groupEventsStore.cancelEventInManage(55)
+        expectEqual(cancelRes.status, 'ok', 'cancelled event')
+        closeManage()
+
+        const closeInbox = groupEventsStore.openGroupEventInbox()
+        await settle()
+        expectEqual(groupEventsStore.getGroupEventInboxSnapshot().items.length, 1, 'inbox loaded')
+        const respRes = await groupEventsStore.respondInInbox(55, 'ACCEPT')
+        expectEqual(respRes.status, 'error', 'BUSY_CONFLICT handled as error')
+        expectEqual(respRes.reason, 'BUSY_CONFLICT', 'reason exposed')
+        closeInbox()
+      },
+    )
+
+    await check(
+      'T34c',
+      'group events: detail respects canManage/contentVisible and drops stale account switch response',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupEventsStore, auth } = await load(server)
+        const pendingA = deferred()
+        const pendingB = deferred()
+        useFakeFetch((req) => (req.auth === 'Bearer fake-a' ? pendingA.promise : pendingB.promise))
+
+        const close = groupEventsStore.openGroupEventDetail(55)
+        auth.setToken('fake-b')
+        pendingA.release(
+          json(200, {
+            success: true,
+            data: { id: 55, title: 'Old Account Event', canManage: false, contentVisible: false },
+          }),
+        )
+        await settle()
+        expectEqual(
+          groupEventsStore.getGroupEventDetailSnapshot().status,
+          'loading',
+          'old account detail response dropped while new account loads',
+        )
+        pendingB.release(
+          json(200, {
+            success: true,
+            data: { id: 55, title: 'New Account Event', canManage: true, contentVisible: true },
+          }),
+        )
+        await settle()
+        const snap = groupEventsStore.getGroupEventDetailSnapshot()
+        expectEqual(snap.event?.title, 'New Account Event', 'new account detail loaded')
+        expectEqual(snap.event?.canManage, true, 'canManage preserved')
+        expectEqual(snap.event?.contentVisible, true, 'contentVisible preserved')
+        close()
+      },
+    )
+
+    await check(
+      'T34d',
+      'notifications: GROUP_EVENT_* link to /groups/events/{id} and preserve existing links',
+      async () => {
+        reset()
+        const { notificationsApi } = await load(server)
+        expectEqual(
+          notificationsApi.notificationLink('GROUP_EVENT_INVITED', {
+            referenceType: 'GROUP_EVENT',
+            referenceId: 55,
+          }),
+          '/groups/events/55',
+          'GROUP_EVENT_INVITED link',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('GROUP_EVENT_RESPONDED', {
+            referenceType: 'GROUP_EVENT',
+            referenceId: 55,
+          }),
+          '/groups/events/55',
+          'GROUP_EVENT_RESPONDED link',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('GROUP_EVENT_CANCELLED', {
+            referenceType: 'GROUP_EVENT',
+            referenceId: 55,
+          }),
+          '/groups/events/55',
+          'GROUP_EVENT_CANCELLED link',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('SCHEDULE_PROPOSAL_READY'),
+          '/schedule',
+          'preserves SCHEDULE_PROPOSAL_READY',
+        )
+      },
+    )
+
+    await check(
+      'T34e',
+      'calendar: parses groupEvents, builds distinct groupEvent items, and isolates account switch',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, calendarTime, auth } = await load(server)
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: {
+              timezone: 'Asia/Ho_Chi_Minh',
+              sessions: [],
+              fixedEvents: [],
+              groupEvents: [
+                {
+                  eventId: 55,
+                  groupId: 12,
+                  title: 'Sprint Sync',
+                  startAt: '2026-12-03T02:00:00Z',
+                  endAt: '2026-12-03T03:00:00Z',
+                },
+              ],
+              conflicts: [],
+            },
+          }),
+        )
+        const cal = await scheduleApi.scheduleApi.getCalendar(
+          '2026-11-30T00:00:00Z',
+          '2026-12-07T00:00:00Z',
+        )
+        expectEqual(cal.groupEvents.length, 1, 'parsed groupEvents')
+        const items = calendarTime.buildItems(cal.fixedEvents, cal.sessions, cal.groupEvents)
+        expectEqual(items.length, 1, 'one calendar item')
+        expectEqual(items[0].kind, 'groupEvent', 'distinct groupEvent kind')
+
+        const pendingCal = deferred()
+        useFakeFetch(() => pendingCal.promise)
+        let latestState = scheduleApi.INITIAL_SCHEDULE_STATE
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          latestState = s
+        })
+        ctrl.setRange('2026-11-30T00:00:00Z', '2026-12-07T00:00:00Z', 'Asia/Ho_Chi_Minh')
+        auth.setToken('fake-b')
+        ctrl.syncWithStorage()
+        pendingCal.release(
+          json(200, {
+            success: true,
+            data: {
+              timezone: 'Asia/Ho_Chi_Minh',
+              sessions: [],
+              fixedEvents: [],
+              groupEvents: [
+                {
+                  eventId: 99,
+                  groupId: 1,
+                  title: 'Old Account Group Event',
+                  startAt: '2026-12-03T02:00:00Z',
+                  endAt: '2026-12-03T03:00:00Z',
+                },
+              ],
+              conflicts: [],
+            },
+          }),
+        )
+        await settle()
+        expectEqual(
+          latestState.calendar.status,
+          'loading',
+          'account switch drops old groupEvents and reloads',
+        )
+      },
+    )
+
+    await check(
+      'T34f',
+      'group events: groupId-filtered personal list, unfiltered inbox preserved, empty 200, and group/account isolation',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupEventsStore } = await load(server)
+        const pendingG12 = deferred()
+        const pendingG13 = deferred()
+        useFakeFetch((req) => {
+          if (req.url === '/api/v1/group-events?page=0&size=20&groupId=12') {
+            return pendingG12.promise
+          }
+          if (req.url === '/api/v1/group-events?page=0&size=20&groupId=13') {
+            return pendingG13.promise
+          }
+          if (req.url === '/api/v1/group-events?page=0&size=20') {
+            return json(200, {
+              success: true,
+              data: {
+                content: [
+                  {
+                    id: 71,
+                    groupId: 99,
+                    title: 'Unfiltered Inbox Event',
+                    status: 'SCHEDULED',
+                    myResponse: 'PENDING',
+                  },
+                ],
+                page: 0,
+                totalPages: 1,
+                totalElements: 1,
+              },
+            })
+          }
+          if (req.url === '/api/v1/group-events/88/respond') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 88,
+                groupId: 13,
+                title: 'Group 13 Event',
+                status: 'SCHEDULED',
+                myResponse: 'ACCEPTED',
+              },
+            })
+          }
+          return json(404, { success: false })
+        })
+
+        // 1. Unfiltered inbox is preserved.
+        const closeInbox = groupEventsStore.openGroupEventInbox()
+        await settle()
+        expectEqual(
+          groupEventsStore.getGroupEventInboxSnapshot().items[0]?.id,
+          71,
+          'unfiltered inbox query preserved',
+        )
+        closeInbox()
+
+        // 2. Group-scoped list sends groupId=12, then switching to group 13 drops late group 12 response.
+        const closeG12 = groupEventsStore.openMyGroupEventsInGroup(12)
+        const closeG13 = groupEventsStore.openMyGroupEventsInGroup(13)
+        pendingG12.release(
+          json(200, {
+            success: true,
+            data: {
+              content: [{ id: 120, groupId: 12, title: 'Old Group 12 Event', status: 'SCHEDULED' }],
+              page: 0,
+              totalPages: 1,
+              totalElements: 1,
+            },
+          }),
+        )
+        await settle()
+        expectEqual(
+          groupEventsStore.getMyGroupEventsInGroupSnapshot().status,
+          'loading',
+          'late group 12 response dropped after switching to group 13',
+        )
+
+        // 3. Empty 200 renders normal ready empty state.
+        pendingG13.release(
+          json(200, {
+            success: true,
+            data: { content: [], page: 0, totalPages: 0, totalElements: 0 },
+          }),
+        )
+        await settle()
+        const emptySnap = groupEventsStore.getMyGroupEventsInGroupSnapshot()
+        expectEqual(emptySnap.status, 'ready', 'empty 200 is ready state')
+        expectEqual(emptySnap.items.length, 0, 'empty items')
+
+        // 4. Account switch drops late group 13 response.
+        const pendingSwitch = deferred()
+        const pendingAccountB = deferred()
+        useFakeFetch((req) =>
+          req.auth === 'Bearer fake-a' ? pendingSwitch.promise : pendingAccountB.promise,
+        )
+        groupEventsStore.loadMyGroupEventsInGroupPage(0)
+        const { auth } = await load(server)
+        auth.setToken('fake-b')
+        pendingSwitch.release(
+          json(200, {
+            success: true,
+            data: {
+              content: [{ id: 88, groupId: 13, title: 'Account A Event', status: 'SCHEDULED' }],
+              page: 0,
+              totalPages: 1,
+              totalElements: 1,
+            },
+          }),
+        )
+        await settle()
+        expectEqual(
+          groupEventsStore.getMyGroupEventsInGroupSnapshot().items.length,
+          0,
+          'late account A response dropped after account switch',
+        )
+
+        closeG12()
+        closeG13()
       },
     )
   } finally {

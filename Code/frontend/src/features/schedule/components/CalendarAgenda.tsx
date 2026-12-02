@@ -22,7 +22,12 @@ interface CalendarAgendaProps {
   onCompleteSession?: (session: CompletableSession) => void
 }
 
-const BADGE_VARIANT = { fixed: 'neutral', proposed: 'proposed', committed: 'confirmed' } as const
+const BADGE_VARIANT = {
+  fixed: 'neutral',
+  groupEvent: 'neutral',
+  proposed: 'proposed',
+  committed: 'confirmed',
+} as const
 
 function RowBody({ row }: { row: AgendaRow }) {
   return (

@@ -1,6 +1,38 @@
 {
   "components" : {
     "schemas" : {
+      "AlternativeCluster" : {
+        "properties" : {
+          "availableCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "participants" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ParticipantStatus"
+            },
+            "type" : "array"
+          },
+          "satisfiesRequired" : {
+            "type" : "boolean"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "times" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ClusterTime"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseAssignmentDestinationResponse" : {
         "properties" : {
           "code" : {
@@ -127,6 +159,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseCommonTimesResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/CommonTimesResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseDashboardSummaryResponse" : {
         "properties" : {
           "code" : {
@@ -197,6 +250,27 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/GroupDashboardResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseGroupEventDetailResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/GroupEventDetailResponse"
           },
           "message" : {
             "type" : "string"
@@ -419,6 +493,48 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/PageResponseDashboardTaskItemResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageResponseGroupEventInboxItem" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseGroupEventInboxItem"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponsePageResponseGroupEventManageItem" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseGroupEventManageItem"
           },
           "message" : {
             "type" : "string"
@@ -1084,6 +1200,30 @@
         },
         "type" : "object"
       },
+      "CalendarGroupEvent" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "eventId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CalendarResponse" : {
         "properties" : {
           "conflicts" : {
@@ -1099,6 +1239,12 @@
           "fixedEvents" : {
             "items" : {
               "$ref" : "#/components/schemas/CalendarFixedEvent"
+            },
+            "type" : "array"
+          },
+          "groupEvents" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CalendarGroupEvent"
             },
             "type" : "array"
           },
@@ -1150,6 +1296,126 @@
         },
         "type" : "object"
       },
+      "ClusterTime" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "utcOffset" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CommonTimesRequest" : {
+        "properties" : {
+          "alternativePage" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "dailyWindows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DailyWindow"
+            },
+            "maxItems" : 5,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "durationMinutes" : {
+            "format" : "int32",
+            "maximum" : 480,
+            "minimum" : 15,
+            "type" : "integer"
+          },
+          "endDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "exactPage" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "includeOutsideWindows" : {
+            "type" : "boolean"
+          },
+          "participantIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "preferredDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "preferredTime" : {
+            "format" : "time-local",
+            "type" : "string"
+          },
+          "requiredParticipantIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "startDate" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "required" : [ "durationMinutes", "endDate", "participantIds", "startDate" ],
+        "type" : "object"
+      },
+      "CommonTimesResponse" : {
+        "properties" : {
+          "alternativeClusters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AlternativeCluster"
+            },
+            "type" : "array"
+          },
+          "alternativePage" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "alternativeTotal" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "exactPage" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "exactResults" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ExactResult"
+            },
+            "type" : "array"
+          },
+          "exactTotal" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "participantCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timezone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CompletedByItem" : {
         "properties" : {
           "completedTasks" : {
@@ -1172,6 +1438,20 @@
           }
         },
         "required" : [ "version" ],
+        "type" : "object"
+      },
+      "DailyWindow" : {
+        "properties" : {
+          "end" : {
+            "format" : "time-local",
+            "type" : "string"
+          },
+          "start" : {
+            "format" : "time-local",
+            "type" : "string"
+          }
+        },
+        "required" : [ "end", "start" ],
         "type" : "object"
       },
       "DashboardSummaryResponse" : {
@@ -1231,6 +1511,49 @@
           }
         },
         "required" : [ "reason" ],
+        "type" : "object"
+      },
+      "ExactResult" : {
+        "properties" : {
+          "availableCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "date" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "localTime" : {
+            "type" : "string"
+          },
+          "occurrences" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Occurrence"
+            },
+            "type" : "array"
+          },
+          "satisfiesRequired" : {
+            "type" : "boolean"
+          },
+          "timeStatus" : {
+            "enum" : [ "VALID", "NONEXISTENT", "AMBIGUOUS", "EXCEEDS_RANGE" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ExpectedParticipant" : {
+        "properties" : {
+          "status" : {
+            "enum" : [ "AVAILABLE", "UNCONFIRMED" ],
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "status", "userId" ],
         "type" : "object"
       },
       "FixedEventRequest" : {
@@ -1458,6 +1781,200 @@
             "type" : "array"
           }
         },
+        "type" : "object"
+      },
+      "GroupEventCreateRequest" : {
+        "properties" : {
+          "confirmPartial" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "maxLength" : 2000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "expectedAvailability" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ExpectedParticipant"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "idempotencyKey" : {
+            "maxLength" : 64,
+            "minLength" : 16,
+            "type" : "string"
+          },
+          "inviteeIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "minItems" : 1,
+            "type" : "array"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "maxLength" : 120,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "url" : {
+            "maxLength" : 2048,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "endAt", "expectedAvailability", "idempotencyKey", "inviteeIds", "startAt", "title" ],
+        "type" : "object"
+      },
+      "GroupEventDetailResponse" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "cancelledAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "contentVisible" : {
+            "type" : "boolean"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "invitees" : {
+            "items" : {
+              "$ref" : "#/components/schemas/InviteeItem"
+            },
+            "type" : "array"
+          },
+          "myResponse" : {
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "WITHDRAWN" ],
+            "type" : "string"
+          },
+          "organizerUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "SCHEDULED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupEventInboxItem" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "myResponse" : {
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "WITHDRAWN" ],
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "SCHEDULED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupEventManageItem" : {
+        "properties" : {
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "invitees" : {
+            "items" : {
+              "$ref" : "#/components/schemas/InviteeItem"
+            },
+            "type" : "array"
+          },
+          "organizerUserId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "SCHEDULED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupEventRespondRequest" : {
+        "properties" : {
+          "decision" : {
+            "enum" : [ "ACCEPT", "DECLINE" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "decision" ],
         "type" : "object"
       },
       "GroupInvitationRequest" : {
@@ -1729,6 +2246,23 @@
         "required" : [ "category", "description", "estimatedDurationMinutes", "priority", "referenceLinks", "taskVersion", "title" ],
         "type" : "object"
       },
+      "InviteeItem" : {
+        "properties" : {
+          "respondedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "response" : {
+            "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "WITHDRAWN" ],
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "LeaderTransferRequest" : {
         "properties" : {
           "newLeaderUserId" : {
@@ -1876,7 +2410,40 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED", "TASK_COMPLETED", "TASK_REOPENED", "TASK_CANCELLED", "ASSIGNMENT_MEMBERSHIP_ENDED", "TASK_UPDATED" ],
+            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED", "TASK_COMPLETED", "TASK_REOPENED", "TASK_CANCELLED", "ASSIGNMENT_MEMBERSHIP_ENDED", "TASK_UPDATED", "GROUP_EVENT_INVITED", "GROUP_EVENT_RESPONDED", "GROUP_EVENT_CANCELLED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Occurrence" : {
+        "properties" : {
+          "availableCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "occurrence" : {
+            "enum" : [ "FIRST", "SECOND" ],
+            "type" : "string"
+          },
+          "participants" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ParticipantStatus"
+            },
+            "type" : "array"
+          },
+          "satisfiesRequired" : {
+            "type" : "boolean"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "utcOffset" : {
             "type" : "string"
           }
         },
@@ -1917,6 +2484,66 @@
           "content" : {
             "items" : {
               "$ref" : "#/components/schemas/DashboardTaskItemResponse"
+            },
+            "type" : "array"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseGroupEventInboxItem" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupEventInboxItem"
+            },
+            "type" : "array"
+          },
+          "last" : {
+            "type" : "boolean"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "size" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalElements" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "totalPages" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PageResponseGroupEventManageItem" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupEventManageItem"
             },
             "type" : "array"
           },
@@ -2057,6 +2684,19 @@
           },
           "totalPages" : {
             "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ParticipantStatus" : {
+        "properties" : {
+          "status" : {
+            "enum" : [ "AVAILABLE", "UNCONFIRMED" ],
+            "type" : "string"
+          },
+          "userId" : {
+            "format" : "int64",
             "type" : "integer"
           }
         },
@@ -3472,6 +4112,149 @@
         "tags" : [ "fixed-event-controller" ]
       }
     },
+    "/v1/group-events" : {
+      "get" : {
+        "description" : "The caller's own invitations (not withdrawn) to events of groups they still belong to, newest first. Optional groupId limits them to one group the caller still belongs to (otherwise an empty page). No description and no url.",
+        "operationId" : "listMine",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "groupId",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseGroupEventInboxItem"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-event-controller" ]
+      }
+    },
+    "/v1/group-events/{eventId}" : {
+      "get" : {
+        "description" : "The current LEADER (title, time, status and every response), the original organizer or an invitee with group access (description and url, contentVisible=true; an invitee also sees their own response). Anyone else, a withdrawn invitee or a former member: 403.",
+        "operationId" : "get",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "eventId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupEventDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-event-controller" ]
+      }
+    },
+    "/v1/group-events/{eventId}/cancel" : {
+      "post" : {
+        "description" : "Current LEADER of the event's group only (also after a leadership transfer). Cancels the event and releases every reservation. Idempotent; 409 when the event is already over.",
+        "operationId" : "cancel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "eventId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupEventDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-event-controller" ]
+      }
+    },
+    "/v1/group-events/{eventId}/respond" : {
+      "post" : {
+        "description" : "An invitee with group access accepts or declines. Repeating the same decision changes nothing. ACCEPT rechecks conflicts under the owner lock: 409 DATA_CONFLICT (data.reason BUSY_CONFLICT) when fixed events, committed sessions or another accepted event overlap. 409 when the event is cancelled or over. 403 when not invited, withdrawn or no longer in the group.",
+        "operationId" : "respond",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "eventId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupEventRespondRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupEventDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-event-controller" ]
+      }
+    },
     "/v1/group-invitations" : {
       "get" : {
         "description" : "The caller's own invitations in one state (default PENDING), newest first. Minimal projection: group id appears only once an invitation is ACCEPTED.",
@@ -3723,6 +4506,91 @@
           }
         },
         "tags" : [ "group-dashboard-controller" ]
+      }
+    },
+    "/v1/groups/{groupId}/events" : {
+      "get" : {
+        "description" : "Current LEADER only. The group's events, newest first, with every invitee's response. Fields: id, groupId, organizerUserId, title, startAt, endAt, status, createdAt, invitees. Never description or url.",
+        "operationId" : "listForGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseGroupEventManageItem"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-event-controller" ]
+      },
+      "post" : {
+        "description" : "Current LEADER only. Creates an event from a reviewed slot with every invitee PENDING (201), or returns the original event for a committed replay of the same idempotencyKey and request (200). The replay is answered right after the leadership check, before any roster, availability or time validation. 409 DATA_CONFLICT with data.reason AVAILABILITY_CHANGED or PARTIAL_NOT_CONFIRMED (data.slot is the current public result to review again; nothing is created and the key is not used) or IDEMPOTENCY_KEY_REUSED (same key, different request).",
+        "operationId" : "create",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "groupId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupEventCreateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseGroupEventDetailResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-event-controller" ]
       }
     },
     "/v1/groups/{groupId}/invitations" : {
@@ -4086,6 +4954,44 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseGroupAvailabilityResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "group-controller" ]
+      }
+    },
+    "/v1/groups/{id}/availability/common-times" : {
+      "post" : {
+        "description" : "Read-only common-time lookup for the selected ACTIVE members. startDate and endDate (inclusive) are read in the caller's account timezone; at most 30 days, else 400 INVALID_TIME_RANGE. durationMinutes 15..480. preferredTime is checked exactly on every date (exactResults, 7 per page, ordered by distance from preferredDate or startDate, then availableCount, then date); a nonexistent local time is reported as NONEXISTENT and a repeated one has two occurrences. Alternatives step by 15 minutes and are grouped into clusters (5 per page; clusters satisfying every required participant first). Participant status is only AVAILABLE or UNCONFIRMED. participantIds must be ACTIVE members, otherwise 400 INVALID_INPUT for the whole request. 403 when the caller is not an ACTIVE member.",
+        "operationId" : "findCommonTimes",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CommonTimesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseCommonTimesResponse"
                 }
               }
             },

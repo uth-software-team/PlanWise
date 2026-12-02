@@ -12,7 +12,12 @@ import {
   toZonedLocalInput,
   zonedLocalInstants,
 } from '@/lib/zoned-time'
-import type { CalendarFixedEvent, ProposedSession, ScheduleGridSession } from './types'
+import type {
+  CalendarFixedEvent,
+  CalendarGroupEvent,
+  ProposedSession,
+  ScheduleGridSession,
+} from './types'
 
 /**
  * Pure time logic of the personal schedule (FIX-04). Every day, hour and offset is read in the account's IANA
@@ -309,10 +314,11 @@ function gridStartMs(frame: DayFrame, zone: string): number {
 
 // ---------- items, slices and layout ----------
 
-export type ItemKind = 'fixed' | 'proposed' | 'committed'
+export type ItemKind = 'fixed' | 'groupEvent' | 'proposed' | 'committed'
 
 export const KIND_LABELS: Record<ItemKind, string> = {
   fixed: 'Sự kiện cố định',
+  groupEvent: 'Sự kiện nhóm',
   proposed: 'Đề xuất',
   committed: 'Đã chốt',
 }
@@ -349,10 +355,11 @@ function completableTarget(session: ScheduleGridSession): CompletableSession | n
   }
 }
 
-/** Fixed events and sessions as items; anything with an unreadable or empty range is dropped. */
+/** Fixed events, group events, and sessions as items; anything with an unreadable or empty range is dropped. */
 export function buildItems(
   fixedEvents: readonly CalendarFixedEvent[],
   sessions: readonly ScheduleGridSession[],
+  groupEvents: readonly CalendarGroupEvent[] = [],
 ): ScheduleItem[] {
   const items: ScheduleItem[] = []
   for (const event of fixedEvents) {
@@ -366,6 +373,22 @@ export function buildItems(
       startMs,
       endMs,
       tag: event.recurrenceType === 'WEEKLY' ? 'Hằng tuần' : 'Một lần',
+      proposed: null,
+      completable: null,
+      sessionId: null,
+    })
+  }
+  for (const ge of groupEvents) {
+    const startMs = Date.parse(ge.startAt)
+    const endMs = Date.parse(ge.endAt)
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || startMs >= endMs) continue
+    items.push({
+      key: `group-event-${ge.eventId}`,
+      kind: 'groupEvent',
+      title: ge.title,
+      startMs,
+      endMs,
+      tag: 'Lịch chung',
       proposed: null,
       completable: null,
       sessionId: null,

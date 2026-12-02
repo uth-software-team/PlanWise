@@ -26,6 +26,8 @@ A command never takes an earlier-ranked lock while it holds a later-ranked one. 
 | Reassign / create | group S, assignment, (task row only for an IN_PROGRESS task) |
 | Fixed Event, availability, timezone | owner lock only (then reads; conflict rows and one notification) |
 | Personal task update (deadline or estimate) | owner lock, task row |
+| Group event create / respond / cancel (`GroupEventServiceImpl`) | group S (membership removal takes group X, so it excludes them), owner locks of the organizer and invitees (user id ascending, `ScheduleApi.lockOwnersForSourceWrite`), event row, invitee rows (user id ascending); no proposal, session or task row. Create reserves its idempotency key with `INSERT ... ON CONFLICT DO NOTHING` after the group lock, so identical concurrent creates serialize and a rollback releases the key |
+| Membership end -> event invitations (`GroupMembershipEndListener`) | already under group X: owner locks, event rows, invitee rows of the member's future PENDING/ACCEPTED invitations set to WITHDRAWN |
 
 ### The owner lock
 
