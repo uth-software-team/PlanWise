@@ -6310,12 +6310,12 @@ async function unitChecks() {
         // Switch back to fake-a and confirm early completion: sends 1 POST with {version} and refreshes Calendar.
         store.set(KEY, 'fake-a')
         controller.syncWithStorage()
+        calCalls = 0
         await controller.setRange(
           '2026-12-06T17:00:00.000Z',
           '2026-12-13T17:00:00.000Z',
           'Asia/Ho_Chi_Minh',
         )
-        calCalls = 1
         const beforeConfirmCalls = calls.length
         const target = m.calendarTime.buildItems([], latestState.calendar.sessions)[0].completable
         await controller.requestCompleteSession(target, Date.parse('2026-12-07T09:30:00Z'))
