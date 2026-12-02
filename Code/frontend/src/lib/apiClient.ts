@@ -72,6 +72,8 @@ export class ApiError extends Error {
   readonly conflicts: ConflictErrorDto[]
   /** Backend message per request field (400 only); empty when the error is not tied to fields. */
   readonly fieldErrors: Record<string, string>
+  /** Optional raw error `data` payload (e.g., 409 DATA_CONFLICT `reason` / latest availability). */
+  readonly data?: unknown
 
   constructor(
     status: number,
@@ -79,6 +81,7 @@ export class ApiError extends Error {
     message: string,
     conflicts: ConflictErrorDto[] = [],
     fieldErrors: Record<string, string> = {},
+    data?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -86,6 +89,7 @@ export class ApiError extends Error {
     this.code = code
     this.conflicts = conflicts
     this.fieldErrors = fieldErrors
+    this.data = data
   }
 }
 
@@ -145,6 +149,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
       payload.message ?? `Request failed (${response.status})`,
       readConflicts(payload.data),
       readFieldErrors(response.status, payload.data),
+      payload.data,
     )
   }
 

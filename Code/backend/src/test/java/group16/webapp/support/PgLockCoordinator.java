@@ -230,6 +230,12 @@ public final class PgLockCoordinator {
                 return;
             }
             String users = userIds.toString().replace('[', '(').replace(']', ')');
+            // Shared group events (V21): requests, invitees and events of the fixture's groups, children first.
+            String groups = "(SELECT id FROM team_groups WHERE created_by_user_id IN " + users + ")";
+            jdbc.update("DELETE FROM group_event_requests WHERE group_id IN " + groups);
+            jdbc.update("DELETE FROM group_event_invitees WHERE event_id IN "
+                    + "(SELECT id FROM group_events WHERE group_id IN " + groups + ")");
+            jdbc.update("DELETE FROM group_events WHERE group_id IN " + groups);
             jdbc.update("DELETE FROM assignment_history WHERE assignee_user_id IN " + users);
             jdbc.update("DELETE FROM schedule_sessions WHERE user_id IN " + users);
             jdbc.update("DELETE FROM schedule_proposals WHERE user_id IN " + users);

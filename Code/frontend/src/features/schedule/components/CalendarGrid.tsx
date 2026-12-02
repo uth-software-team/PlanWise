@@ -1,4 +1,4 @@
-import { Calendar as CalendarIcon, CalendarClock, Clock, Lock, Sparkles } from 'lucide-react'
+import { Calendar as CalendarIcon, CalendarClock, Clock, Lock, Sparkles, Users } from 'lucide-react'
 import type { CivilDate } from '@/features/groups/availability'
 import { cn } from '@/lib/utils'
 import {
@@ -31,6 +31,7 @@ const HOUR_HEIGHT = 56 // px per hour
 
 const KIND_CLASS = {
   fixed: 'border border-border bg-muted text-foreground',
+  groupEvent: 'border border-primary/40 bg-accent text-accent-foreground',
   proposed:
     'border-2 border-dashed border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-border/30',
   committed: 'border border-success-border bg-success-soft text-success-soft-foreground',
@@ -38,6 +39,8 @@ const KIND_CLASS = {
 
 function KindIcon({ kind }: { kind: DaySlice['item']['kind'] }) {
   if (kind === 'fixed') return <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+  if (kind === 'groupEvent')
+    return <Users className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
   if (kind === 'proposed') {
     return <Sparkles className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
   }

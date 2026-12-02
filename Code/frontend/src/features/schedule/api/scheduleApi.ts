@@ -4,6 +4,7 @@ import type {
   CalendarConflict,
   CalendarData,
   CalendarFixedEvent,
+  CalendarGroupEvent,
   CalendarResponse,
   CommittedSession,
   ConfirmRequest,
@@ -125,6 +126,24 @@ function readFixedEvent(raw: unknown): CalendarFixedEvent | null {
   }
 }
 
+function readGroupEvent(raw: unknown): CalendarGroupEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const e = raw as Record<string, unknown>
+  if (typeof e.eventId !== 'number' || !Number.isFinite(e.eventId)) return null
+  if (typeof e.title !== 'string') return null
+  if (typeof e.startAt !== 'string' || typeof e.endAt !== 'string') return null
+  const start = Date.parse(e.startAt)
+  const end = Date.parse(e.endAt)
+  if (Number.isNaN(start) || Number.isNaN(end) || start >= end) return null
+  return {
+    eventId: e.eventId,
+    groupId: typeof e.groupId === 'number' && Number.isFinite(e.groupId) ? e.groupId : null,
+    title: e.title,
+    startAt: e.startAt,
+    endAt: e.endAt,
+  }
+}
+
 export const scheduleApi = {
   generateProposal(request: GenerateScheduleRequest): Promise<ProposalBatchResponse> {
     return apiRequest<ProposalBatchResponse>('/schedules/generate', {
@@ -204,12 +223,16 @@ export const scheduleApi = {
       const event = readFixedEvent(raw)
       return event ? [event] : []
     })
+    const groupEvents = (calendar?.groupEvents ?? []).flatMap((raw) => {
+      const event = readGroupEvent(raw)
+      return event ? [event] : []
+    })
     const conflicts = (calendar?.conflicts ?? []).flatMap((raw) => {
       const conflict = readCalendarConflict(raw)
       return conflict ? [conflict] : []
     })
     const timezone = typeof calendar?.timezone === 'string' ? calendar.timezone : null
-    return { sessions, fixedEvents, conflicts, timezone }
+    return { sessions, fixedEvents, groupEvents, conflicts, timezone }
   },
 }
 
@@ -247,6 +270,7 @@ export type CalendarState =
       status: 'ready'
       sessions: CommittedSession[]
       fixedEvents: CalendarFixedEvent[]
+      groupEvents: CalendarGroupEvent[]
       conflicts: CalendarConflict[]
     }
   /**
@@ -560,6 +584,7 @@ export function createScheduleController(
               status: 'ready',
               sessions: data.sessions,
               fixedEvents: data.fixedEvents,
+              groupEvents: data.groupEvents,
               conflicts: data.conflicts,
             },
             // QA BUG-08: the inputs a rejected Confirm was judged on may have changed; the fresh Calendar decides.
@@ -886,6 +911,7 @@ export function createScheduleController(
 export interface ScheduleView {
   sessions: ScheduleGridSession[]
   fixedEvents: CalendarFixedEvent[]
+  groupEvents: CalendarGroupEvent[]
   calendarConflicts: CalendarConflict[]
   /** The conflicts come from an earlier load because the last Calendar request failed (QA BUG-08). */
   calendarConflictsOutdated: boolean
@@ -904,6 +930,7 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   const ready = state.calendar.status === 'ready' ? state.calendar : null
   const committed = ready ? ready.sessions : []
   const fixedEvents = ready ? ready.fixedEvents : []
+  const groupEvents = ready ? (ready.groupEvents ?? []) : []
   const failed = state.calendar.status === 'error' ? state.calendar : null
   const calendarConflicts = ready ? ready.conflicts : (failed?.staleConflicts ?? [])
   const sessions: ScheduleGridSession[] = [...committed, ...(state.proposal?.sessions ?? [])]
@@ -915,6 +942,7 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   return {
     sessions,
     fixedEvents,
+    groupEvents,
     calendarConflicts,
     calendarConflictsOutdated: failed !== null && failed.staleConflicts.length > 0,
     showSpinner,
@@ -923,6 +951,7 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
       state.calendar.status === 'ready' &&
       sessions.length === 0 &&
       fixedEvents.length === 0 &&
+      groupEvents.length === 0 &&
       !state.proposalRestoring &&
       state.proposalError === null,
   }

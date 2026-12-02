@@ -19,5 +19,9 @@ public enum NotificationType {
     TASK_CANCELLED,
     ASSIGNMENT_MEMBERSHIP_ENDED,
     /** WP-5: the content of a group task assigned to the recipient changed. */
-    TASK_UPDATED
+    TASK_UPDATED,
+    /** Shared group events: invited, an invitee responded (to the current Leader), or the event was cancelled. */
+    GROUP_EVENT_INVITED,
+    GROUP_EVENT_RESPONDED,
+    GROUP_EVENT_CANCELLED
 }

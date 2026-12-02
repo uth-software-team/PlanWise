@@ -42,6 +42,15 @@ export interface CalendarFixedEvent {
   endAt: string
 }
 
+/** One accepted shared group event from GET /v1/calendar. */
+export interface CalendarGroupEvent {
+  eventId: number
+  groupId: number | null
+  title: string
+  startAt: string
+  endAt: string
+}
+
 /** One active schedule conflict attached to a committed session on GET /v1/calendar (WP-5). */
 export interface CalendarConflict {
   conflictId: number
@@ -75,6 +84,7 @@ export interface CalendarResponse {
   timezone?: string
   sessions?: Array<Omit<CommittedSession, 'status'> & { status: string }>
   fixedEvents?: unknown[]
+  groupEvents?: unknown[]
   conflicts?: unknown[]
 }
 
@@ -82,6 +92,7 @@ export interface CalendarResponse {
 export interface CalendarData {
   sessions: CommittedSession[]
   fixedEvents: CalendarFixedEvent[]
+  groupEvents: CalendarGroupEvent[]
   conflicts: CalendarConflict[]
   /** The zone the server expanded the fixed events in; null when it sent none. */
   timezone: string | null

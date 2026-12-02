@@ -57,11 +57,14 @@ class GroupAvailabilityServiceImplTest {
 	@Mock
 	private CalendarApi calendarApi;
 
+	@Mock
+	private ObjectProvider<group16.webapp.modules.availability.api.AvailabilityApi> availabilityApiProvider;
+
 	private GroupAvailabilityServiceImpl service;
 
 	@BeforeEach
 	void setUp() {
-		service = new GroupAvailabilityServiceImpl(userApi, groupAccessApi, calendarApiProvider);
+		service = new GroupAvailabilityServiceImpl(userApi, groupAccessApi, calendarApiProvider, availabilityApiProvider);
 	}
 
 	@Test

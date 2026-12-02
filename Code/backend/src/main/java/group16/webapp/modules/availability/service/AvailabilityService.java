@@ -7,12 +7,14 @@ import group16.webapp.modules.auth.api.UserApi;
 import group16.webapp.modules.auth.api.UserSummary;
 import group16.webapp.modules.availability.api.AvailabilityApi;
 import group16.webapp.modules.availability.api.TimeRange;
+import group16.webapp.modules.groupevent.api.GroupEventApi;
 import group16.webapp.modules.schedule.api.ConflictCause;
 import group16.webapp.modules.availability.dto.AvailabilityRuleRequest;
 import group16.webapp.modules.availability.dto.AvailabilityRuleResponse;
 import group16.webapp.modules.availability.entity.AvailabilityRuleEntity;
 import group16.webapp.modules.availability.repository.AvailabilityRuleRepository;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,15 +31,28 @@ public class AvailabilityService implements AvailabilityApi {
     private final AvailabilityRuleRepository ruleRepository;
     private final FixedEventService fixedEventService;
     private final ObjectProvider<UserApi> userApiProvider;
+    /** Optional: accepted shared group events reserve time like fixed events. */
+    private final ObjectProvider<GroupEventApi> groupEventApiProvider;
 
     public AvailabilityService(
             AvailabilityRuleRepository ruleRepository,
             FixedEventService fixedEventService,
             ObjectProvider<UserApi> userApiProvider
     ) {
+        this(ruleRepository, fixedEventService, userApiProvider, null);
+    }
+
+    @Autowired
+    public AvailabilityService(
+            AvailabilityRuleRepository ruleRepository,
+            FixedEventService fixedEventService,
+            ObjectProvider<UserApi> userApiProvider,
+            ObjectProvider<GroupEventApi> groupEventApiProvider
+    ) {
         this.ruleRepository = ruleRepository;
         this.fixedEventService = fixedEventService;
         this.userApiProvider = userApiProvider;
+        this.groupEventApiProvider = groupEventApiProvider;
     }
 
     @Transactional(readOnly = true)
@@ -145,7 +160,15 @@ public class AvailabilityService implements AvailabilityApi {
     @Override
     @Transactional(readOnly = true)
     public List<TimeRange> fixedEventOccurrences(Long userId, Instant start, Instant end) {
-        return fixedEventService.expandMergedOccurrences(userId, start, end);
+        List<TimeRange> fixed = fixedEventService.expandMergedOccurrences(userId, start, end);
+        GroupEventApi groupEvents = groupEventApiProvider == null ? null : groupEventApiProvider.getIfAvailable();
+        if (groupEvents == null) {
+            return fixed;
+        }
+        // Accepted shared group events block scheduling exactly like fixed events (Generate, Confirm, revalidate).
+        List<TimeRange> combined = new ArrayList<>(fixed);
+        combined.addAll(groupEvents.reservedIntervals(userId, start, end));
+        return mergeRanges(combined);
     }
 
     private void validateTimeRange(LocalTime startTime, LocalTime endTime) {

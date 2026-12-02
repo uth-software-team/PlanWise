@@ -15,6 +15,8 @@ import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage'
 import { SettingsPage } from '@/features/auth/components/SettingsPage'
 import { VerifyEmailPage } from '@/features/auth/components/VerifyEmailPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
+import { GroupEventDetailPage } from '@/features/groups/components/GroupEventDetailPage'
+import { GroupEventsInboxPage } from '@/features/groups/components/GroupEventsInboxPage'
 import { InvitationDetailPage } from '@/features/groups/components/InvitationDetailPage'
 import { InvitationsInboxPage } from '@/features/groups/components/InvitationsInboxPage'
 import { GroupsPage } from '@/features/groups/components/GroupsPage'
@@ -81,6 +83,8 @@ export const router = createBrowserRouter([
           // WP-2a: group invitations inbox and the detail shared by the recipient and the current LEADER.
           { path: '/groups/invitations', element: <InvitationsInboxPage /> },
           { path: '/groups/invitations/:invitationId', element: <InvitationDetailPage /> },
+          { path: '/groups/events', element: <GroupEventsInboxPage /> },
+          { path: '/groups/events/:eventId', element: <GroupEventDetailPage /> },
           { path: '/groups/:groupId', element: <GroupDetailPage /> },
         ],
       },

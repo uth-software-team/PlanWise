@@ -25,7 +25,9 @@ import {
 } from '../groupDetailStore'
 import { GroupAvailabilityPanel } from './GroupAvailabilityPanel'
 import { GroupDashboardPanel } from './GroupDashboardPanel'
+import { GroupEventsManagePanel } from './GroupEventsManagePanel'
 import { GroupInvitationsPanel } from './GroupInvitationsPanel'
+import { MyGroupEventsPanel } from './MyGroupEventsPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { GroupInfoCard } from './GroupInfoCard'
 import { GroupTasksPanel } from './GroupTasksPanel'
@@ -323,7 +325,20 @@ function GroupDetailView() {
 
       {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
       {group.id !== undefined && (
-        <GroupAvailabilityPanel groupId={group.id} members={members} myUserId={myId} />
+        <GroupAvailabilityPanel
+          groupId={group.id}
+          members={members}
+          myUserId={myId}
+          isLeader={isLeader}
+        />
+      )}
+
+      {/* Every member (including an invited Leader) sees their own event invitations in this group. */}
+      {group.id !== undefined && <MyGroupEventsPanel groupId={group.id} />}
+
+      {/* Leader-only shared group events management. */}
+      {isLeader && group.id !== undefined && (
+        <GroupEventsManagePanel groupId={group.id} members={members} myUserId={myId} />
       )}
 
       {/* WP-6b: Leader-only assignment history. */}

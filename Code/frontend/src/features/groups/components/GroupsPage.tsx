@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  Calendar,
   ChevronRight,
   Inbox,
   Lock,
@@ -78,6 +79,12 @@ export function GroupsPage() {
               <Link to="/groups/invitations">
                 <MailOpen aria-hidden="true" />
                 Lời mời vào nhóm
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="h-11">
+              <Link to="/groups/events">
+                <Calendar aria-hidden="true" />
+                Lịch chung của tôi
               </Link>
             </Button>
             <Button className="h-11" onClick={() => setCreateOpen(true)}>

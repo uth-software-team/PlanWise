@@ -114,7 +114,7 @@ export function SchedulePage() {
     })
   }, [controller, zone, queryWindow, retryNonce])
 
-  const items = useMemo(() => buildItems(view.fixedEvents, view.sessions), [view])
+  const items = useMemo(() => buildItems(view.fixedEvents, view.sessions, view.groupEvents), [view])
   const layouts = useMemo(
     () => (zone === null ? [] : buildDayLayouts(items, days, zone)),
     [items, days, zone],
