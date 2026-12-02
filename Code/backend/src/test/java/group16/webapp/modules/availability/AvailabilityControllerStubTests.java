@@ -2,6 +2,7 @@ package group16.webapp.modules.availability;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -135,6 +136,8 @@ class AvailabilityControllerStubTests extends AuthenticatedMvcTest {
                         .value(contains("CONFIRMED", "COMPLETED")))
                 .andExpect(jsonPath("$.components.schemas.FixedEventRequest.properties.requiredRecurrenceFieldsPresent")
                         .doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.FixedEventRequest.description")
+                        .value(containsString("400 INVALID_INPUT with data = { field: message }")))
                 .andExpect(jsonPath("$.components.schemas.CalendarFixedEvent.properties.note").doesNotExist());
     }
 
