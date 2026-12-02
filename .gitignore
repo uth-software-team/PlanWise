@@ -146,3 +146,10 @@ planwise.mv.db
 planwise.trace.db
 docker-data/
 postgres-data/
+
+# ------------------------------------------------------------------------------
+# Local tool artifacts
+# ------------------------------------------------------------------------------
+__pycache__/
+*.pyc
+.claude/worktrees/
