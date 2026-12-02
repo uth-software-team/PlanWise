@@ -1,0 +1,138 @@
+package group16.webapp.modules.schedule.controller;
+
+import group16.webapp.common.dto.ApiResponse;
+import group16.webapp.common.exception.AppException;
+import group16.webapp.common.exception.ErrorCode;
+import group16.webapp.common.util.SecurityUtils;
+import group16.webapp.modules.schedule.dto.ConfirmRequest;
+import group16.webapp.modules.schedule.dto.GenerateScheduleRequest;
+import group16.webapp.modules.schedule.dto.ProposalBatchResponse;
+import group16.webapp.modules.schedule.dto.SessionCompleteRequest;
+import group16.webapp.modules.schedule.dto.SessionEditRequest;
+import group16.webapp.modules.schedule.dto.ScheduleConflictResponse;
+import group16.webapp.modules.schedule.service.ScheduleConflictService;
+import group16.webapp.modules.schedule.service.ScheduleService;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+
+/**
+ * UC-01 / UC-04 smart scheduling (CG-07): SC-05a (generate), SC-06 (get, discard, edit and delete sessions)
+ * and SC-07 (confirm).
+ */
+@RestController
+@RequestMapping("/v1/schedules")
+public class ScheduleController {
+
+    private final ScheduleService scheduleService;
+    private final ScheduleConflictService conflictService;
+
+    public ScheduleController(ScheduleService scheduleService, ScheduleConflictService conflictService) {
+        this.scheduleService = scheduleService;
+        this.conflictService = conflictService;
+    }
+
+    /**
+     * WP-5: one conflict occurrence of the caller, ACTIVE or RESOLVED (the target of a SCHEDULE_CONFLICT notification).
+     * A RESOLVED conflict stays readable after its session left the Calendar. 404 for a missing conflict and for
+     * another user's conflict (no 403: its existence is not revealed).
+     */
+    @GetMapping("/conflicts/{id}")
+    public ApiResponse<ScheduleConflictResponse> getConflict(@PathVariable Long id) {
+        return ApiResponse.ok(conflictService.get(SecurityUtils.requireCurrentUserId(), id));
+    }
+
+    /**
+     * Creates the caller's new PROPOSED batch (replacing any previous PROPOSED batch) and returns it with the
+     * unscheduled tasks. 200 even when {@code unscheduledTasks} is not empty; 400 NO_AVAILABILITY_RULE without rules;
+     * 400 INVALID_TIME_RANGE for an empty, reversed or longer than 366 days window (checked first).
+     */
+    @Operation(description = "Half-open window [windowStart, windowEnd). Requires windowStart < windowEnd and "
+            + "windowEnd - windowStart <= 366 days; otherwise 400 INVALID_TIME_RANGE.")
+    @PostMapping("/generate")
+    public ApiResponse<ProposalBatchResponse> generate(@Valid @RequestBody GenerateScheduleRequest request) {
+        requireOrderedRange(request.windowStart(), request.windowEnd());
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.generateProposal(userId, request));
+    }
+
+    /** One of the caller's batches. */
+    @GetMapping("/proposals/{proposalId}")
+    public ApiResponse<ProposalBatchResponse> getProposal(@PathVariable Long proposalId) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.getProposalById(userId, proposalId));
+    }
+
+    /** Discards the caller's PROPOSED batch ({@code version} = batch version); confirmed sessions are kept. */
+    @DeleteMapping("/proposals/{proposalId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void discardProposal(
+            @PathVariable Long proposalId,
+            @RequestParam @NotNull @PositiveOrZero Integer version) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        scheduleService.discardProposal(userId, proposalId, version);
+    }
+
+    /** Moves one PROPOSED session of the caller; HC-01..09 are checked and the updated batch is returned. */
+    @PutMapping("/sessions/{id}")
+    public ApiResponse<ProposalBatchResponse> editSession(
+            @PathVariable Long id, @Valid @RequestBody SessionEditRequest request) {
+        requireOrderedRange(request.startAt(), request.endAt());
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.editSession(userId, id, request));
+    }
+
+    /** Removes one PROPOSED session of the caller ({@code version} = batch version) and returns the updated batch. */
+    @DeleteMapping("/sessions/{id}")
+    public ApiResponse<ProposalBatchResponse> deleteSession(
+            @PathVariable Long id,
+            @RequestParam @NotNull @PositiveOrZero Integer version) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.deleteSession(userId, id, version));
+    }
+
+    /**
+     * Confirms the caller's whole PROPOSED batch in one transaction: any violated constraint is 409
+     * CONSTRAINT_VIOLATION with {@code conflicts[]} and the whole batch is rolled back.
+     */
+    @PostMapping("/{proposalId}/confirm")
+    public ApiResponse<ProposalBatchResponse> confirm(
+            @PathVariable Long proposalId, @Valid @RequestBody ConfirmRequest request) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.confirmProposal(userId, proposalId, request));
+    }
+
+    /**
+     * Records the explicit completion of one CONFIRMED session of the caller at any time (before its start, in progress or after its end): {@code completedAt} is the time of the call, the planned times stay, the whole planned duration is credited once to the session's assignment and the part after the call is freed for scheduling ({@code version} =
+     * session version). Separate from completing the task. 404 for a session that is not the caller's; 409
+     * STALE_VERSION for an old version; 409 DATA_CONFLICT when it is not CONFIRMED or its
+     * assignment cannot be shown to have been eligible when the session ended.
+     */
+    @PostMapping("/sessions/{id}/complete")
+    public ApiResponse<ProposalBatchResponse.ProposedSession> completeSession(
+            @PathVariable Long id, @Valid @RequestBody SessionCompleteRequest request) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.completeSession(userId, id, request.version()));
+    }
+
+    /** Present and well-formed, but empty or reversed: half-open ranges need {@code start < end}. */
+    private static void requireOrderedRange(Instant start, Instant end) {
+        if (!start.isBefore(end)) {
+            throw new AppException(ErrorCode.INVALID_TIME_RANGE);
+        }
+    }
+}

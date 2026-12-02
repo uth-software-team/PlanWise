@@ -1,0 +1,167 @@
+name: gitflow-check
+
+on:
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  gitflow:
+    name: gitflow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check branch name and target
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          echo "PR: $HEAD_REF -> $BASE_REF"
+          if [[ "$HEAD_REF" =~ ^(feature|fix|test|docs)/[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            allowed="develop"
+          elif [[ "$HEAD_REF" =~ ^release/v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            allowed="main develop"
+          elif [[ "$HEAD_REF" =~ ^hotfix/[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            allowed="main develop"
+          else
+            echo "::error::Invalid branch name '$HEAD_REF'. Use feature|fix|test|docs|hotfix/<kebab-case> or release/<x.y.z>."
+            exit 1
+          fi
+          if [[ " $allowed " != *" $BASE_REF "* ]]; then
+            echo "::error::'$HEAD_REF' may only be merged into: $allowed (got '$BASE_REF')."
+            exit 1
+          fi
+
+      - name: Check commit messages (Conventional Commits)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          # History up to this develop commit was reviewed for the first release (TV1, 2026-12-02):
+          # 5 legacy squash titles (#26, #31, #77, #84, #89). Applies to release/1.0.0 -> main only.
+          RELEASE_1_0_0_BASELINE: 8d7a7a16ed07c9a6ab36004b7bde59cb55f6f8e9
+        run: |
+          set -euo pipefail
+          pattern='^(feat|fix|test|refactor|docs|chore|build)(\([a-z0-9-]+\))?!?: .{1,100}$'
+          range=("$BASE_SHA..$HEAD_SHA")
+          if [[ "$HEAD_REF" == "release/1.0.0" && "$BASE_REF" == "main" ]]; then
+            if ! git cat-file -e "${RELEASE_1_0_0_BASELINE}^{commit}" 2>/dev/null; then
+              echo "::error::Baseline $RELEASE_1_0_0_BASELINE not found"; exit 1
+            fi
+            if ! git merge-base --is-ancestor "$RELEASE_1_0_0_BASELINE" "$HEAD_SHA"; then
+              echo "::error::Baseline $RELEASE_1_0_0_BASELINE is not an ancestor of $HEAD_SHA"; exit 1
+            fi
+            range=("${range[@]}" "^$RELEASE_1_0_0_BASELINE")
+            echo "release/1.0.0 -> main: history up to $RELEASE_1_0_0_BASELINE was reviewed; checking newer commits only."
+          fi
+          subjects="$(git log --no-merges --format=%s "${range[@]}")"
+          bad=0
+          while IFS= read -r subject; do
+            [[ -z "$subject" ]] && continue
+            [[ "$subject" =~ ^(Revert |fixup! |squash! ) ]] && continue
+            if [[ ! "$subject" =~ $pattern ]]; then
+              echo "::error::Invalid commit message: $subject"
+              bad=1
+            fi
+          done <<< "$subjects"
+          exit $bad
+
+      - name: Check for sensitive or generated files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bad=0
+          while IFS= read -r f; do
+            [[ -z "$f" ]] && continue
+            base="$(basename "$f")"
+            if [[ "$base" =~ ^\.env(\..+)?$ && "$base" != ".env.example" ]] \
+               || [[ "$base" =~ \.(pem|key|p12|jks)$ ]] \
+               || [[ "$base" == ".DS_Store" ]] \
+               || [[ "$f" =~ (^|/)(build|out|target|dist|node_modules|\.gradle|\.idea)/ ]]; then
+              echo "::error file=$f::Sensitive or generated file must not be committed: $f"
+              bad=1
+            fi
+          done < <(git diff --name-only --diff-filter=ACMR "$BASE_SHA...$HEAD_SHA")
+          exit $bad
+
+  backend-build:
+    name: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Code/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Build and test
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon
+
+  backend-pg:
+    name: pg
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Code/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      # Flyway migrations + JPA validate + PostgreSQL-only constraints on a Testcontainers postgres:16.
+      # ubuntu-latest runners ship with Docker.
+      - name: PostgreSQL tests
+        run: |
+          chmod +x gradlew
+          ./gradlew pgTest --no-daemon
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Code/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node version comes only from Code/frontend/.nvmrc; npm version from package.json "packageManager".
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: Code/frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: Code/frontend/package-lock.json
+
+      - name: Verify Node and npm versions
+        run: |
+          want_node="v$(tr -d '[:space:]' < .nvmrc)"
+          want_npm="$(node -p "require('./package.json').packageManager.split('@')[1]")"
+          echo "node $(node -v) (want $want_node), npm $(npm -v) (want $want_npm)"
+          test "$(node -v)" = "$want_node" || { echo "::error::node $(node -v) != $want_node"; exit 1; }
+          test "$(npm -v)" = "$want_npm" || { echo "::error::npm $(npm -v) != $want_npm"; exit 1; }
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build

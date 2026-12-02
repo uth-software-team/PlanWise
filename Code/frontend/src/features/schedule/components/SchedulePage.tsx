@@ -1,0 +1,603 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Sparkles,
+  AlertCircle,
+  AlertTriangle,
+} from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
+import { addDays, civilDateOf, type CivilDate } from '@/features/groups/availability'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { formatTaskDateTime } from '@/features/tasks/taskTime'
+import {
+  INITIAL_SCHEDULE_STATE,
+  createScheduleController,
+  deriveScheduleView,
+  formatConflictReason,
+  type ScheduleState,
+} from '../api/scheduleApi'
+import {
+  buildDayLayouts,
+  buildItems,
+  formatDay,
+  resolveZoneState,
+  visibleDays,
+  visibleWindow,
+  zoneOffsetLabel,
+  type CompletableSession,
+  type ViewMode,
+} from '../calendarTime'
+import type { GenerateScheduleRequest, ProposedSession } from '../types'
+import { CalendarAgenda } from './CalendarAgenda'
+import { CalendarGrid } from './CalendarGrid'
+import { EditSessionModal } from './EditSessionModal'
+import { GenerateScheduleModal } from './GenerateScheduleModal'
+import { ProposalReviewBar } from './ProposalReviewBar'
+
+export function SchedulePage() {
+  const [viewMode, setViewMode] = useState<ViewMode>('week')
+  // The civil day (account zone) the view is anchored on; null = today.
+  const [anchorDay, setAnchorDay] = useState<CivilDate | null>(null)
+  const [now, setNow] = useState<number>(() => Date.now())
+  const [retryNonce, setRetryNonce] = useState(0)
+
+  // Server data, errors and busy state live in the controller (bound to the current account).
+  const [schedule, setSchedule] = useState<ScheduleState>(INITIAL_SCHEDULE_STATE)
+
+  // Interactive modals (UI only)
+  const pageSectionRef = useRef<HTMLElement | null>(null)
+  const [isGenerateOpen, setIsGenerateOpen] = useState<boolean>(false)
+  const [generateKey, setGenerateKey] = useState(0)
+  const [selectedSession, setSelectedSession] = useState<ProposedSession | null>(null)
+
+  const controller = useMemo(
+    () =>
+      createScheduleController(setSchedule, {
+        // Another account (this tab or another one): close everything that belonged to the previous one.
+        onAccountChange() {
+          setSelectedSession(null)
+          setIsGenerateOpen(false)
+        },
+      }),
+    [],
+  )
+  const view = useMemo(() => deriveScheduleView(schedule), [schedule])
+  const activeProposal = schedule.proposal
+
+  // The account zone decides every day, hour and query boundary; the browser zone is never used. Calendar is
+  // requested only once the profile is ready (`zone` is null while it loads or failed).
+  const current = useCurrentUser()
+  const zoneState = useMemo(() => resolveZoneState(current), [current])
+  const zone = zoneState.kind === 'zone' ? zoneState.zone : null
+
+  useEffect(() => {
+    // Token replaced or removed in another tab (storage.clear() has key === null).
+    function onStorage() {
+      void controller.syncWithStorage().done
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [controller])
+
+  const todayDay = useMemo(() => (zone === null ? null : civilDateOf(now, zone)), [zone, now])
+  const effectiveDay = anchorDay ?? todayDay
+  const days = useMemo(
+    () => (effectiveDay === null ? [] : visibleDays(effectiveDay, viewMode)),
+    [effectiveDay, viewMode],
+  )
+  const queryWindow = useMemo(
+    () => (zone === null || days.length === 0 ? null : visibleWindow(days, zone)),
+    [zone, days],
+  )
+
+  useEffect(() => {
+    // Deferred so the effect itself never sets state synchronously. No zone or no window: no valid range, so no
+    // Calendar request is possible (Refresh and account sync do nothing either).
+    void Promise.resolve().then(() => {
+      if (zone === null || queryWindow === null) {
+        controller.clearRange()
+        return undefined
+      }
+      return controller.setRange(queryWindow.startIso, queryWindow.endIso, zone)
+    })
+  }, [controller, zone, queryWindow, retryNonce])
+
+  const items = useMemo(() => buildItems(view.fixedEvents, view.sessions), [view])
+  const layouts = useMemo(
+    () => (zone === null ? [] : buildDayLayouts(items, days, zone)),
+    [items, days, zone],
+  )
+  const zoneLabel =
+    zone !== null && queryWindow !== null
+      ? zoneOffsetLabel(zone, Date.parse(queryWindow.startIso))
+      : ''
+
+  const conflictSessionIds = useMemo(() => {
+    const ids = new Set<number>()
+    for (const c of schedule.conflicts) {
+      if (c.sessionId !== null) ids.add(c.sessionId)
+    }
+    for (const c of view.calendarConflicts) {
+      ids.add(c.sessionId)
+    }
+    return ids
+  }, [schedule.conflicts, view.calendarConflicts])
+
+  const committedSessionById = useMemo(() => {
+    const map = new Map<number, { taskTitle: string; startAt: string; endAt: string }>()
+    if (schedule.calendar.status === 'ready') {
+      for (const session of schedule.calendar.sessions) {
+        map.set(session.sessionId, {
+          taskTitle: session.taskTitle,
+          startAt: session.startAt,
+          endAt: session.endAt,
+        })
+      }
+    }
+    return map
+  }, [schedule.calendar])
+
+  function handleNavigate(direction: -1 | 0 | 1) {
+    if (direction === 0) {
+      setAnchorDay(null)
+      setNow(Date.now())
+      return
+    }
+    if (effectiveDay === null) return
+    setAnchorDay(addDays(effectiveDay, direction * (viewMode === 'week' ? 7 : 1)))
+  }
+
+  /**
+   * Retry (profile failed, or Calendar answered in another zone or none): drop the stored range and zone and every
+   * pending Calendar request right now, then reload the profile. `reloadCurrentUser()` returns at once and the new
+   * profile arrives later, so Calendar is NOT requested here: the page waits (no zone), and when the profile is
+   * ready the effect above computes the range from its latest zone and requests Calendar once.
+   */
+  function handleRetry() {
+    controller.clearRange()
+    setSelectedSession(null)
+    reloadCurrentUser()
+    setRetryNonce((n) => n + 1)
+  }
+
+  // Each handler only closes its modal when the action succeeded for the account that started it.
+  async function handleGenerate(req: GenerateScheduleRequest) {
+    if (await controller.generate(req)) setIsGenerateOpen(false)
+  }
+
+  async function handleEditSession(
+    sessionId: number,
+    startAtIso: string,
+    endAtIso: string,
+    batchVersion: number,
+  ) {
+    if (await controller.editSession(sessionId, startAtIso, endAtIso, batchVersion)) {
+      setSelectedSession(null)
+    }
+  }
+
+  async function handleDeleteSession(sessionId: number, batchVersion: number) {
+    if (await controller.deleteSession(sessionId, batchVersion)) setSelectedSession(null)
+  }
+
+  function handleCompleteSession(session: CompletableSession) {
+    void controller.requestCompleteSession(session)
+  }
+
+  const calendarStatus = schedule.calendar.status
+  const zoneProblem =
+    schedule.calendar.status === 'zone-mismatch'
+      ? `Máy chủ trả lịch theo múi giờ ${schedule.calendar.server}, khác múi giờ hồ sơ ${schedule.calendar.requested}. Lịch chưa được hiển thị để tránh sai ngày giờ.`
+      : schedule.calendar.status === 'zone-unverifiable'
+        ? 'Phản hồi lịch thiếu múi giờ hợp lệ nên chưa thể kiểm tra. Lịch chưa được hiển thị để tránh sai ngày giờ.'
+        : null
+
+  return (
+    <section
+      ref={pageSectionRef}
+      tabIndex={-1}
+      aria-labelledby="page-title"
+      className="mx-auto w-full max-w-6xl space-y-6 focus:outline-none"
+    >
+      {/* Page header — matches PageHeader contract (UI-02). Actions are right-aligned at wide screens. */}
+      <PageHeader
+        eyebrow="Lập kế hoạch của bạn"
+        title="Lịch biểu"
+        description="Mỗi khoảng thời gian đều có thể trở nên ý nghĩa."
+        actions={
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/settings#availability">Thời gian rảnh &amp; Lịch cố định</Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void controller.refresh()}
+              disabled={zone === null || calendarStatus === 'loading'}
+              aria-label="Làm mới lịch"
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={calendarStatus === 'loading' ? 'animate-spin' : ''}
+              />
+              Làm mới
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={zone === null}
+              onClick={() => {
+                controller.dismiss('generateError')
+                setGenerateKey((key) => key + 1)
+                setIsGenerateOpen(true)
+              }}
+            >
+              <Sparkles aria-hidden="true" />
+              Lập lịch thông minh
+            </Button>
+          </>
+        }
+      />
+
+      {/* Global Error State */}
+      {schedule.pageError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+          <div>{schedule.pageError}</div>
+        </div>
+      )}
+
+      {/* The profile failed: no zone, so no Calendar request and no default zone */}
+      {zoneState.kind === 'profile-error' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <div>
+              Không tải được thông tin tài khoản nên chưa biết múi giờ ({zoneState.message}). Lịch
+              chưa được hiển thị để tránh sai ngày giờ.
+            </div>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {/* Calendar answered in another zone, or in none: nothing is shown */}
+      {zoneProblem && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <div>{zoneProblem}</div>
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
+            Thử lại
+          </Button>
+        </div>
+      )}
+
+      {zoneState.kind === 'zone' && zoneState.fallback && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+        >
+          <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+          <div>Tài khoản chưa có múi giờ hợp lệ, đang dùng {zoneState.zone}.</div>
+        </div>
+      )}
+
+      {/* Partial load failures: the rest of the page stays usable */}
+      {[
+        schedule.calendar.status === 'error' ? schedule.calendar.message : null,
+        schedule.proposalError,
+      ].map(
+        (message) =>
+          message && (
+            <div
+              key={message}
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+            >
+              <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+              <div>{message}</div>
+            </div>
+          ),
+      )}
+
+      {/* Active Calendar Conflicts from CalendarResponse.conflicts (WP-5) */}
+      {zone !== null && view.calendarConflicts.length > 0 && (
+        <div
+          role="region"
+          aria-label="Xung đột lịch đang hoạt động"
+          className="rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-destructive" />
+            <span>
+              Phát hiện {view.calendarConflicts.length} xung đột trên các phiên lịch đã xác nhận
+            </span>
+          </div>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {view.calendarConflicts.map((c) => {
+              const session = committedSessionById.get(c.sessionId)
+              return (
+                <li
+                  key={c.conflictId}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-card px-3 py-2 text-foreground"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="font-medium">
+                      {session ? session.taskTitle : `Phiên #${c.sessionId}`}
+                      {session && (
+                        <span className="ml-2 font-normal text-muted-foreground">
+                          ({formatTaskDateTime(session.startAt, zone, '')} –{' '}
+                          {formatTaskDateTime(session.endAt, zone, '')})
+                        </span>
+                      )}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {formatConflictReason(c.reasonCode, c.cause)}
+                    </p>
+                  </div>
+                  <Badge variant="danger">{c.reasonCode}</Badge>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+
+      {/* FE-SC-03: Active Proposal Review & Conflict Resolution Bar */}
+      {activeProposal && (
+        <ProposalReviewBar
+          proposal={activeProposal}
+          conflicts={schedule.conflicts}
+          isBusy={schedule.isBusy}
+          recovery={schedule.staleRecovery}
+          onRetryRecovery={() => controller.retryStaleRecovery()}
+          onConfirm={async () => {
+            await controller.confirm()
+          }}
+          onDiscard={async () => {
+            await controller.discard()
+          }}
+        />
+      )}
+
+      {/* FE-CAL Toolbar: Date Navigation, View Switcher & Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Kỳ trước"
+            disabled={zone === null}
+            onClick={() => handleNavigate(-1)}
+          >
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={zone === null}
+            onClick={() => handleNavigate(0)}
+          >
+            Hôm nay
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Kỳ sau"
+            disabled={zone === null}
+            onClick={() => handleNavigate(1)}
+          >
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </Button>
+          {days.length > 0 && zone !== null && (
+            <span className="text-sm font-semibold text-foreground sm:ml-2">
+              {formatDay(days[0])} – {formatDay(days[days.length - 1])}{' '}
+              <span className="text-xs font-normal text-muted-foreground">
+                ({zoneLabel} · {zone})
+              </span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="hidden items-center gap-2 sm:flex" aria-label="Chú giải">
+            <Badge variant="neutral">Sự kiện cố định</Badge>
+            <Badge variant="proposed">Đề xuất</Badge>
+            <Badge variant="confirmed">Đã chốt</Badge>
+          </div>
+
+          {/* View switcher — aria-pressed marks the active view */}
+          <div
+            role="group"
+            aria-label="Chế độ xem"
+            className="inline-flex rounded-lg border border-border bg-muted p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              aria-pressed={viewMode === 'week'}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                viewMode === 'week'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Tuần
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('day')}
+              aria-pressed={viewMode === 'day'}
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                viewMode === 'day'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Ngày
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Waiting for the profile / Loading State / Calendar Grid */}
+      {zoneState.kind === 'wait' ? (
+        <div
+          role="status"
+          className="flex h-96 items-center justify-center rounded-xl border border-border bg-card"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+            <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-primary" />
+            <span>Đang tải múi giờ tài khoản…</span>
+          </div>
+        </div>
+      ) : zoneState.kind === 'profile-error' || zoneProblem ? null : view.showSpinner ? (
+        <div
+          role="status"
+          className="flex h-96 items-center justify-center rounded-xl border border-border bg-card"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+            <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-primary" />
+            <span>Đang tải lịch và đề xuất…</span>
+          </div>
+        </div>
+      ) : (
+        <>
+          {view.pendingNote && (
+            <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-primary" />
+              <span>{view.pendingNote}</span>
+            </div>
+          )}
+          <CalendarGrid
+            viewMode={viewMode}
+            layouts={layouts}
+            todayDay={todayDay}
+            zoneLabel={zoneLabel}
+            showEmptyState={view.showEmptyState}
+            conflictSessionIds={conflictSessionIds}
+            onSelectSession={(s) => {
+              controller.dismiss('sessionError')
+              setSelectedSession(s)
+            }}
+          />
+          {selectedSession === null && schedule.sessionError && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground"
+            >
+              <span>{schedule.sessionError}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => controller.dismiss('sessionError')}
+              >
+                Đóng
+              </Button>
+            </div>
+          )}
+          <CalendarAgenda
+            layouts={layouts}
+            conflictSessionIds={conflictSessionIds}
+            isBusy={schedule.isBusy}
+            onSelectSession={(s) => {
+              controller.dismiss('sessionError')
+              setSelectedSession(s)
+            }}
+            onCompleteSession={handleCompleteSession}
+          />
+        </>
+      )}
+
+      {/* FE-SC-01: Generate Schedule Modal (remounted per opening so its defaults are fresh, and per zone) */}
+      {zone !== null && (
+        <GenerateScheduleModal
+          key={`${zone}:${generateKey}`}
+          open={isGenerateOpen}
+          onOpenChange={setIsGenerateOpen}
+          isSubmitting={schedule.isBusy}
+          errorMessage={schedule.generateError}
+          timeZone={zone}
+          focusFallback={() => pageSectionRef.current}
+          onSubmit={handleGenerate}
+        />
+      )}
+
+      {/* FE-SC-02: Edit / Remove Session Modal */}
+      {zone !== null && (
+        <EditSessionModal
+          key={zone}
+          session={selectedSession}
+          batchVersion={activeProposal?.version ?? null}
+          isBusy={schedule.isBusy}
+          errorMessage={schedule.sessionError}
+          timeZone={zone}
+          focusFallback={() => pageSectionRef.current}
+          onClose={() => setSelectedSession(null)}
+          onSave={handleEditSession}
+          onDelete={handleDeleteSession}
+        />
+      )}
+
+      <GroupDialog
+        open={schedule.earlyCompletePrompt !== null}
+        onOpenChange={(open) => {
+          if (!open && !schedule.isBusy) controller.cancelEarlyComplete()
+        }}
+        title="Xác nhận hoàn thành phiên sớm"
+        description={schedule.earlyCompletePrompt?.title}
+        focusFallback={() => pageSectionRef.current}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-foreground">
+            Bạn đã hoàn thành phần việc của phiên này? Thời gian còn lại trong lịch sẽ được giải
+            phóng.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={schedule.isBusy}
+              onClick={() => controller.cancelEarlyComplete()}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              className="h-11"
+              disabled={schedule.isBusy}
+              onClick={() => void controller.confirmEarlyComplete()}
+            >
+              {schedule.isBusy ? 'Đang xử lý…' : 'Xác nhận hoàn thành'}
+            </Button>
+          </div>
+        </div>
+      </GroupDialog>
+    </section>
+  )
+}

@@ -1,0 +1,435 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { RefreshCw, Send } from 'lucide-react'
+
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { FormAlert, FormField } from '@/features/auth/components/FormField'
+import { useCurrentUser } from '@/features/auth/session'
+import type { GroupMember } from '@/features/groups/api/groupsApi'
+import { CategoryCombobox } from '@/features/groups/components/CategoryCombobox'
+import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { ReferenceLinksEditor } from '@/features/groups/components/ReferenceLinksEditor'
+import {
+  codePointCount,
+  GROUP_TASK_DESCRIPTION_MAX,
+  type LinkDraft,
+  type LinkRowError,
+} from '@/features/groups/groupTaskContent'
+import { deadlineFromInput, resolveTaskTimeZone } from '@/features/tasks/taskTime'
+import { ApiError } from '@/lib/apiClient'
+import { cn } from '@/lib/utils'
+
+import {
+  assignableMembers,
+  buildNewTask,
+  labelOf,
+  PRIORITIES,
+  PRIORITY_LABEL,
+  type NewTaskErrors,
+  type NewTaskForm,
+} from '../api/assignmentsApi'
+import { createAssignment, refreshAssignments, type RefreshResult } from '../groupAssignmentsStore'
+import { MemberCombobox } from './MemberCombobox'
+
+const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+const EMPTY_FORM: NewTaskForm = {
+  title: '',
+  description: '',
+  priority: 'MEDIUM',
+  category: '',
+  categoryOtherLabel: '',
+  duration: '',
+  deadline: '',
+  referenceLinks: [],
+}
+
+/** Text for a definite create failure (the list was reloaded first for 403/404/409). */
+function createErrorText(error: unknown): string {
+  if (!(error instanceof ApiError)) return NETWORK
+  switch (error.code) {
+    case 'INVALID_INPUT':
+      return 'Không giao được việc. Hãy kiểm tra thông tin; người nhận phải là thành viên có tài khoản đang hoạt động.'
+    case 'FORBIDDEN':
+      return 'Bạn không còn là trưởng nhóm. Thông tin nhóm đã được tải lại.'
+    case 'RESOURCE_NOT_FOUND':
+      return 'Không tìm thấy nhóm. Thông tin đã được tải lại.'
+    case 'ASSIGNMENT_ALREADY_ACTIVE':
+      return 'Công việc này đã được giao. Danh sách đã được tải lại.'
+    case 'DATA_CONFLICT':
+      return 'Dữ liệu vừa thay đổi. Danh sách đã được tải lại.'
+    default:
+      return `Không giao được việc (${error.status}). Vui lòng thử lại.`
+  }
+}
+
+/** Field errors of a 400 (`newTask.title`, `newTask.referenceLinks[i].url`, …) mapped onto the form fields. */
+function serverFieldErrors(error: unknown): NewTaskErrors {
+  if (!(error instanceof ApiError)) return {}
+  const result: NewTaskErrors = {}
+  const linkRows: Record<number, LinkRowError> = {}
+  for (const [key, msg] of Object.entries(error.fieldErrors)) {
+    const linkMatch = /^(?:newTask\.)?referenceLinks\[(\d+)\]\.(url|label)$/.exec(key)
+    if (linkMatch) {
+      const idx = Number(linkMatch[1])
+      linkRows[idx] = { ...linkRows[idx], [linkMatch[2]]: msg }
+      continue
+    }
+    const name = key.split('.').pop() ?? key
+    if (name === 'title') result.title = 'Tiêu đề không hợp lệ (tối đa 255 ký tự).'
+    else if (name === 'description') result.description = msg || 'Mô tả tối đa 5000 ký tự.'
+    else if (name === 'priority') result.priority = 'Mức ưu tiên không hợp lệ.'
+    else if (name === 'category') result.category = 'Loại công việc không hợp lệ.'
+    else if (name === 'categoryOtherLabel') {
+      result.categoryOtherLabel = msg || 'Tên loại Khác không hợp lệ (tối đa 80 ký tự).'
+    } else if (name === 'estimatedDurationMinutes') result.duration = 'Thời lượng không hợp lệ.'
+    else if (name === 'deadline') result.deadline = 'Hạn chót không hợp lệ.'
+    else if (name === 'referenceLinks') result.referenceLinks = msg || 'Liên kết chưa hợp lệ.'
+  }
+  if (Object.keys(linkRows).length > 0) result.linkRows = linkRows
+  return result
+}
+
+type SelectFieldProps = {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+  error?: string
+  children: ReactNode
+}
+
+/** Native select with the same label/error wiring as `FormField`. */
+function SelectField({ id, label, value, onChange, error, children }: SelectFieldProps) {
+  const errorId = error ? `${id}-error` : undefined
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <select
+        id={id}
+        value={value}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={errorId}
+        onChange={(event) => onChange(event.target.value)}
+        className={cn(
+          'h-11 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm outline-none',
+          'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
+          'aria-invalid:border-destructive',
+        )}
+      >
+        {children}
+      </select>
+      {error && (
+        <p id={errorId} className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+type AssignTaskDialogProps = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The loaded group's id: sent as `newTask.groupId`. */
+  groupId: number
+  members: readonly GroupMember[]
+  myUserId: number
+  /** Store `pendingWrite`: a create or revoke is in flight. */
+  pendingWrite: boolean
+  /** A list GET is in flight: manual resubmission is disabled until it ends. */
+  listPending: boolean
+  /** A create was confirmed by its POST; `listRefresh` settles later with the outcome of the list reload. */
+  onCreated: (listRefresh: Promise<RefreshResult>) => void
+  /** True while the draft is kept after an unconfirmed create (the panel offers to reopen it). */
+  onDraftChange: (hasDraft: boolean) => void
+}
+
+/**
+ * LEADER creates a group task and assigns it in one POST. The form state lives here (not in the dialog content), so
+ * every input survives an error or an unconfirmed create. After an unconfirmed create the only refresh offered is
+ * GET-only; sending again is a deliberate click, because each POST may create a new task.
+ */
+export function AssignTaskDialog({
+  open,
+  onOpenChange,
+  groupId,
+  members,
+  myUserId,
+  pendingWrite,
+  listPending,
+  onCreated,
+  onDraftChange,
+}: AssignTaskDialogProps) {
+  const currentUser = useCurrentUser()
+  const timeZone = resolveTaskTimeZone(
+    currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
+  )
+
+  const [assigneeId, setAssigneeId] = useState<number | null>(null)
+  const [form, setForm] = useState<NewTaskForm>(EMPTY_FORM)
+  const [errors, setErrors] = useState<NewTaskErrors & { assignee?: string }>({})
+  const [formError, setFormError] = useState<string | null>(null)
+  const [unconfirmed, setUnconfirmed] = useState(false)
+  const [refreshNote, setRefreshNote] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  // Set before the POST is sent, so a dismissal attempted meanwhile (Esc, outside click, X, Hủy) is ignored at once.
+  const submittingRef = useRef(false)
+
+  useEffect(() => {
+    onDraftChange(unconfirmed)
+  }, [unconfirmed, onDraftChange])
+
+  const candidates = assignableMembers(members)
+
+  function resetForm() {
+    setAssigneeId(null)
+    setForm(EMPTY_FORM)
+    setErrors({})
+    setFormError(null)
+    setUnconfirmed(false)
+    setRefreshNote(null)
+  }
+
+  function handleOpenChange(next: boolean) {
+    // While the POST is pending the dialog stays open with its inputs: its outcome must be seen here.
+    if (!next && submittingRef.current) return
+    // An unconfirmed create keeps its inputs, so the user can compare with the list and decide.
+    if (!next && !unconfirmed) resetForm()
+    onOpenChange(next)
+  }
+
+  function setField<K extends keyof NewTaskForm>(name: K, value: NewTaskForm[K]) {
+    setForm((current) => ({ ...current, [name]: value }))
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submittingRef.current || refreshing || listPending) return
+    setFormError(null)
+    setRefreshNote(null)
+    const nextErrors: NewTaskErrors & { assignee?: string } = {}
+    if (assigneeId === null || !candidates.some((member) => member.userId === assigneeId)) {
+      nextErrors.assignee = 'Chọn người nhận việc.'
+    }
+    const built = buildNewTask(form, groupId, (local) => deadlineFromInput(local, timeZone))
+    if (!built.ok) Object.assign(nextErrors, built.errors)
+    setErrors(nextErrors)
+    if (!built.ok || nextErrors.assignee || assigneeId === null) return
+
+    submittingRef.current = true
+    setSubmitting(true)
+    let result: Awaited<ReturnType<typeof createAssignment>>
+    try {
+      result = await createAssignment(assigneeId, built.task)
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
+    }
+    // `stale` (page, group, account or role changed) shows nothing.
+    if (result.status === 'created') {
+      resetForm()
+      onOpenChange(false)
+      onCreated(result.listRefresh)
+    } else if (result.status === 'busy') {
+      setFormError('Đang tải lại danh sách. Vui lòng đợi rồi gửi lại.')
+    } else if (result.status === 'locked') {
+      setFormError('Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.')
+    } else if (result.status === 'unconfirmed') {
+      setUnconfirmed(true)
+    } else if (result.status === 'error') {
+      // A definite error of a retry does not settle the earlier unconfirmed attempt: its warning stays.
+      setErrors(serverFieldErrors(result.error))
+      setFormError(createErrorText(result.error))
+    }
+  }
+
+  /**
+   * GET only: it can never send the create POST again. When the list is loaded the dialog closes with the draft
+   * kept, so the list behind it can be inspected; the panel offers to reopen the draft.
+   */
+  async function handleRefresh() {
+    setRefreshing(true)
+    const result = await refreshAssignments()
+    setRefreshing(false)
+    if (result === 'ok') {
+      onOpenChange(false)
+    } else if (result === 'locked') {
+      setRefreshNote('Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.')
+    } else if (result === 'error') {
+      setRefreshNote('Chưa tải lại được danh sách. Vui lòng thử lại.')
+    } else if (result === 'lost') {
+      setRefreshNote('Bạn không còn quyền xem danh sách giao việc của nhóm này.')
+    }
+  }
+
+  const descriptionText = form.description ?? ''
+  const linkDrafts: LinkDraft[] = form.referenceLinks ?? []
+
+  return (
+    <GroupDialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      title="Giao việc mới"
+      description="Tạo công việc cho nhóm và giao ngay cho một thành viên."
+    >
+      <div className="max-h-[75vh] overflow-y-auto pr-1">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormAlert message={formError} />
+          {unconfirmed && (
+            <div
+              role="alert"
+              className="space-y-3 rounded-md border border-border bg-muted px-3 py-3 text-sm text-foreground"
+            >
+              <p>
+                Chưa xác nhận được kết quả giao việc: công việc có thể đã được tạo. Hãy tải lại danh
+                sách để kiểm tra trước khi gửi lại; gửi lại có thể tạo công việc trùng. Bản nháp của
+                bạn được giữ nguyên khi xem danh sách.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11"
+                disabled={refreshing}
+                onClick={() => void handleRefresh()}
+              >
+                <RefreshCw aria-hidden="true" />
+                {refreshing ? 'Đang tải…' : 'Tải lại và xem danh sách'}
+              </Button>
+            </div>
+          )}
+          <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
+            {refreshNote ?? ''}
+          </p>
+
+          {/* While the POST is pending the fields are locked, so an unconfirmed draft holds what was sent. */}
+          <fieldset disabled={submitting} className="m-0 min-w-0 space-y-4 border-0 p-0">
+            <MemberCombobox
+              id="assign-assignee"
+              label="Giao cho"
+              members={members}
+              myUserId={myUserId}
+              selectedUserId={assigneeId}
+              onSelect={setAssigneeId}
+              error={errors.assignee}
+              disabled={submitting}
+            />
+            <FormField
+              id="assign-title"
+              label="Tiêu đề"
+              value={form.title}
+              onChange={(event) => setField('title', event.target.value)}
+              error={errors.title}
+              maxLength={255}
+            />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="assign-description">Mô tả (tùy chọn)</Label>
+                <span className="text-xs text-muted-foreground">
+                  {codePointCount(descriptionText.trim())}/{GROUP_TASK_DESCRIPTION_MAX}
+                </span>
+              </div>
+              <textarea
+                id="assign-description"
+                rows={3}
+                value={descriptionText}
+                placeholder="Mô tả chi tiết yêu cầu công việc..."
+                aria-invalid={errors.description ? true : undefined}
+                onChange={(event) => setField('description', event.target.value)}
+                className={cn(
+                  'w-full rounded-md border border-muted-foreground/70 bg-background p-3 text-sm text-foreground outline-none',
+                  'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
+                  errors.description && 'border-destructive',
+                )}
+              />
+              {errors.description && (
+                <p className="text-sm text-destructive">{errors.description}</p>
+              )}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                id="assign-priority"
+                label="Mức ưu tiên"
+                value={form.priority}
+                onChange={(value) => setField('priority', value)}
+                error={errors.priority}
+              >
+                {PRIORITIES.map((priority) => (
+                  <option key={priority} value={priority}>
+                    {labelOf(PRIORITY_LABEL, priority)}
+                  </option>
+                ))}
+              </SelectField>
+              <CategoryCombobox
+                id="assign-category"
+                category={form.category}
+                categoryOtherLabel={form.categoryOtherLabel ?? ''}
+                categoryError={errors.category}
+                otherLabelError={errors.categoryOtherLabel}
+                disabled={submitting}
+                onChange={(nextCategory, nextOtherLabel) =>
+                  setForm((cur) => ({
+                    ...cur,
+                    category: nextCategory,
+                    categoryOtherLabel: nextOtherLabel,
+                  }))
+                }
+              />
+              <FormField
+                id="assign-duration"
+                label="Thời lượng (phút)"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                value={form.duration}
+                onChange={(event) => setField('duration', event.target.value)}
+                error={errors.duration}
+              />
+              <div className="space-y-1">
+                <FormField
+                  id="assign-deadline"
+                  label="Hạn chót (tùy chọn)"
+                  type="datetime-local"
+                  value={form.deadline}
+                  onChange={(event) => setField('deadline', event.target.value)}
+                  error={errors.deadline}
+                />
+                <p className="text-xs text-muted-foreground">Theo múi giờ {timeZone}</p>
+              </div>
+            </div>
+
+            <ReferenceLinksEditor
+              idPrefix="assign-link"
+              links={linkDrafts}
+              rowErrors={errors.linkRows}
+              listError={errors.referenceLinks}
+              disabled={submitting}
+              onChange={(nextLinks) => setField('referenceLinks', nextLinks)}
+            />
+          </fieldset>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              disabled={submitting}
+              onClick={() => handleOpenChange(false)}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="submit"
+              className="h-11"
+              disabled={pendingWrite || submitting || refreshing || listPending}
+            >
+              <Send aria-hidden="true" />
+              {pendingWrite || submitting ? 'Đang giao…' : unconfirmed ? 'Gửi lại' : 'Giao việc'}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </GroupDialog>
+  )
+}

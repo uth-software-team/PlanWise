@@ -1,0 +1,573 @@
+package group16.webapp.modules.task.service;
+
+import group16.webapp.common.dto.PageResponse;
+import group16.webapp.common.exception.AppException;
+import group16.webapp.common.exception.ErrorCode;
+import group16.webapp.modules.task.api.GroupTaskUpdateCommand;
+import group16.webapp.modules.task.api.GroupTaskUpdateResult;
+import group16.webapp.modules.task.api.GroupTaskView;
+import group16.webapp.modules.task.api.ReferenceLink;
+import group16.webapp.modules.task.api.TaskScheduleImpactListener;
+import group16.webapp.modules.task.entity.TaskReferenceLink;
+import group16.webapp.modules.task.repository.TaskReferenceLinkRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import group16.webapp.modules.task.api.NewGroupTaskCommand;
+import group16.webapp.modules.task.api.SchedulableTask;
+import group16.webapp.modules.task.api.TaskApi;
+import group16.webapp.modules.task.api.TaskCategory;
+import group16.webapp.modules.task.api.TaskPriority;
+import group16.webapp.modules.task.api.TaskStatus;
+import group16.webapp.modules.task.api.TaskSummary;
+import group16.webapp.modules.task.dto.TaskCreateRequest;
+import group16.webapp.modules.task.dto.TaskResponse;
+import group16.webapp.modules.task.dto.TaskStatusRequest;
+import group16.webapp.modules.task.dto.TaskUpdateRequest;
+import group16.webapp.modules.task.entity.TaskEntity;
+import group16.webapp.modules.task.repository.TaskRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+@Service
+public class TaskService implements TaskApi {
+
+    private static final Set<TaskStatus> SCHEDULABLE_STATUSES =
+            EnumSet.of(TaskStatus.TODO, TaskStatus.IN_PROGRESS);
+
+    private final TaskRepository taskRepository;
+    private final TaskReferenceLinkRepository linkRepository;
+    private final Clock clock;
+
+    /** Schedule module callback (WP-5); null in plain unit tests and until the schedule module is wired. */
+    private ObjectProvider<TaskScheduleImpactListener> impactListener;
+
+    /** Shared EntityManager injected by Spring; null in plain unit tests that build the service by hand. */
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @Autowired
+    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository) {
+        this(taskRepository, linkRepository, Clock.systemUTC());
+    }
+
+    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository, Clock clock) {
+        this.taskRepository = taskRepository;
+        this.linkRepository = linkRepository;
+        this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    public void setImpactListener(ObjectProvider<TaskScheduleImpactListener> impactListener) {
+        this.impactListener = impactListener;
+    }
+
+    private TaskScheduleImpactListener impactListener() {
+        return impactListener == null ? null : impactListener.getIfAvailable();
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<TaskResponse> listTasks(
+            Long userId,
+            TaskStatus status,
+            TaskPriority priority,
+            Instant deadlineFrom,
+            Instant deadlineTo,
+            int page,
+            int size) {
+        if (deadlineFrom != null && deadlineTo != null && deadlineFrom.isAfter(deadlineTo)) {
+            throw new AppException(ErrorCode.INVALID_TIME_RANGE);
+        }
+
+        Specification<TaskEntity> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("ownerUserId"), userId));
+            // D15: personal tasks only; group tasks are managed through the assignment module.
+            predicates.add(cb.isNull(root.get("groupId")));
+            predicates.add(cb.isNull(root.get("deletedAt")));
+
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (priority != null) {
+                predicates.add(cb.equal(root.get("priority"), priority));
+            }
+            if (deadlineFrom != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("deadline"), deadlineFrom));
+            }
+            if (deadlineTo != null) {
+                predicates.add(cb.lessThan(root.get("deadline"), deadlineTo));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Pageable pageable = PageRequest.of(
+                page,
+                size,
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+        Instant now = Instant.now(clock);
+        Page<TaskResponse> result = taskRepository.findAll(spec, pageable)
+                .map(entity -> toResponse(entity, now));
+        return PageResponse.from(result);
+    }
+
+    @Transactional
+    public TaskResponse createTask(Long userId, TaskCreateRequest request) {
+        TaskEntity entity = new TaskEntity();
+        entity.setOwnerUserId(userId);
+        entity.setGroupId(null);
+        entity.setTitle(request.title().trim());
+        entity.setDescription(request.description() == null ? "" : request.description());
+        entity.setDeadline(request.deadline());
+        entity.setPriority(request.priority());
+        entity.setCategory(request.category());
+        entity.setEstimatedDurationMinutes(request.estimatedDurationMinutes());
+        entity.setStatus(TaskStatus.TODO);
+
+        TaskEntity saved = taskRepository.saveAndFlush(entity);
+        return toResponse(saved, Instant.now(clock));
+    }
+
+    @Transactional(readOnly = true)
+    public TaskResponse getTask(Long userId, Long taskId) {
+        TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        return toResponse(entity, Instant.now(clock));
+    }
+
+    @Transactional
+    public TaskResponse updateTask(Long userId, Long taskId, TaskUpdateRequest request) {
+        // WP-5 lock order: the owner's schedule lock first, then the task row. Confirm reads the deadline and the
+        // estimate under the same lock, so an edit and a Confirm of this owner are serialized.
+        TaskScheduleImpactListener listener = impactListener();
+        if (listener != null) {
+            listener.lockOwner(userId);
+        }
+        TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        checkVersion(entity, request.version());
+        Instant previousDeadline = entity.getDeadline();
+        Integer previousEstimate = entity.getEstimatedDurationMinutes();
+
+        entity.setTitle(request.title().trim());
+        entity.setDescription(request.description() == null ? "" : request.description());
+        entity.setDeadline(request.deadline());
+        entity.setPriority(request.priority());
+        entity.setCategory(request.category());
+        entity.setEstimatedDurationMinutes(request.estimatedDurationMinutes());
+        entity.setActualDurationMinutes(request.actualDurationMinutes());
+
+        TaskEntity saved = taskRepository.saveAndFlush(entity);
+        if (listener != null
+                && (!Objects.equals(previousDeadline, saved.getDeadline())
+                || !Objects.equals(previousEstimate, saved.getEstimatedDurationMinutes()))) {
+            listener.taskInputsChanged(userId, taskId);
+        }
+        return toResponse(saved, Instant.now(clock));
+    }
+
+    @Transactional
+    public void deleteTask(Long userId, Long taskId) {
+        TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        entity.setDeletedAt(Instant.now(clock));
+        taskRepository.saveAndFlush(entity);
+    }
+
+    @Transactional
+    public TaskResponse changeStatus(Long userId, Long taskId, TaskStatusRequest request) {
+        TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        checkVersion(entity, request.version());
+
+        entity.setStatus(request.status());
+        TaskEntity saved = taskRepository.saveAndFlush(entity);
+        return toResponse(saved, Instant.now(clock));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SchedulableTask> schedulableTasks(Long userId, Collection<Long> acceptedGroupTaskIds) {
+        List<TaskEntity> entities;
+        if (acceptedGroupTaskIds == null || acceptedGroupTaskIds.isEmpty()) {
+            entities = taskRepository.findPersonalSchedulable(userId, SCHEDULABLE_STATUSES);
+        } else {
+            entities = taskRepository.findSchedulableWithGroupTasks(
+                    userId, acceptedGroupTaskIds, SCHEDULABLE_STATUSES);
+        }
+        return entities.stream()
+                .map(t -> new SchedulableTask(
+                        t.getId(),
+                        t.getDeadline(),
+                        t.getPriority(),
+                        t.getEstimatedDurationMinutes(),
+                        t.getCreatedAt()))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public Long createGroupTask(Long groupId, Long creatorUserId, NewGroupTaskCommand command) {
+        // WP-5: new group tasks get the description limit, the OTHER label rule and the link rules (400 fieldErrors).
+        TaskContentNormalizer content = new TaskContentNormalizer("newTask.");
+        String description = content.description(command.description(), true);
+        String otherLabel = content.otherLabel(command.category(), command.categoryOtherLabel(),
+                command.category() == TaskCategory.OTHER);
+        List<ReferenceLink> links = content.links(command.referenceLinks());
+        content.throwIfInvalid();
+
+        TaskEntity entity = new TaskEntity();
+        entity.setOwnerUserId(creatorUserId);
+        entity.setGroupId(groupId);
+        entity.setTitle(command.title().trim());
+        entity.setDescription(description);
+        entity.setCategoryOtherLabel(otherLabel);
+        entity.setDeadline(command.deadline());
+        entity.setPriority(command.priority());
+        entity.setCategory(command.category());
+        entity.setEstimatedDurationMinutes(command.estimatedDurationMinutes());
+        entity.setStatus(TaskStatus.TODO);
+
+        Long id = taskRepository.saveAndFlush(entity).getId();
+        saveLinks(id, links);
+        return id;
+    }
+
+    private void saveLinks(Long taskId, List<ReferenceLink> links) {
+        for (int i = 0; i < links.size(); i++) {
+            linkRepository.save(new TaskReferenceLink(taskId, i, links.get(i).url(), links.get(i).label()));
+        }
+        linkRepository.flush();
+    }
+
+    private List<ReferenceLink> linksOf(Long taskId) {
+        return linkRepository.findByTaskIdOrderByPositionAsc(taskId).stream()
+                .map(l -> new ReferenceLink(l.getUrl(), l.getLabel()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public GroupTaskUpdateResult updateGroupTask(Long taskId, GroupTaskUpdateCommand command) {
+        TaskEntity entity = lockedGroupTask(taskId);
+        // Status before version, like transitionGroupTask: an ended task is 409 DATA_CONFLICT for any version.
+        if (entity.getStatus() == TaskStatus.COMPLETED || entity.getStatus() == TaskStatus.CANCELLED) {
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        checkVersion(entity, command.expectedVersion());
+
+        TaskContentNormalizer content = new TaskContentNormalizer("");
+        String title = command.title() == null ? "" : command.title().strip();
+        if (title.isEmpty()) {
+            content.error("title", "must not be blank");
+        } else if (TaskContentNormalizer.codePoints(title) > 255) {
+            content.error("title", "must be at most 255 characters");
+        }
+        // Compared as normalized text: a stored legacy description that differs only in line endings or outer
+        // whitespace is unchanged, keeps its stored text and is not held to the new limit.
+        String newDescription = TaskContentNormalizer.normalizeText(command.description());
+        boolean descriptionChanged =
+                !newDescription.equals(TaskContentNormalizer.normalizeText(entity.getDescription()));
+        content.description(command.description(), descriptionChanged);
+        if (command.priority() == null) {
+            content.error("priority", "is required");
+        }
+        if (command.category() == null) {
+            content.error("category", "is required");
+        }
+        if (command.estimatedDurationMinutes() <= 0) {
+            content.error("estimatedDurationMinutes", "must be positive");
+        }
+        // Required for a new OTHER label, when switching to OTHER, and for an OTHER task that already has one;
+        // an existing unlabeled OTHER task (legacy) stays editable without it.
+        boolean labelRequired = command.category() == TaskCategory.OTHER
+                && (entity.getCategory() != TaskCategory.OTHER || entity.getCategoryOtherLabel() != null);
+        String label = command.category() == null ? null
+                : content.otherLabel(command.category(), command.categoryOtherLabel(), labelRequired);
+        List<ReferenceLink> links = content.links(command.referenceLinks());
+        content.throwIfInvalid();
+
+        List<ReferenceLink> currentLinks = linksOf(taskId);
+        Instant previousDeadline = entity.getDeadline();
+        int previousEstimate = entity.getEstimatedDurationMinutes();
+
+        List<String> changed = new ArrayList<>();
+        if (!title.equals(entity.getTitle().strip())) {
+            changed.add("title");
+        }
+        if (descriptionChanged) {
+            changed.add("description");
+        }
+        if (!Objects.equals(command.deadline(), entity.getDeadline())) {
+            changed.add("deadline");
+        }
+        if (command.priority() != entity.getPriority()) {
+            changed.add("priority");
+        }
+        if (command.category() != entity.getCategory()) {
+            changed.add("category");
+        }
+        if (!Objects.equals(label, entity.getCategoryOtherLabel())) {
+            changed.add("categoryOtherLabel");
+        }
+        if (command.estimatedDurationMinutes() != previousEstimate) {
+            changed.add("estimatedDurationMinutes");
+        }
+        boolean linksChanged = !links.equals(currentLinks);
+        if (linksChanged) {
+            changed.add("referenceLinks");
+        }
+        if (changed.isEmpty()) {
+            return new GroupTaskUpdateResult(toSummary(entity), List.of(), previousDeadline, previousEstimate);
+        }
+
+        boolean columnsChanged = changed.stream().anyMatch(f -> !f.equals("referenceLinks"));
+        if (linksChanged) {
+            linkRepository.deleteAllByTaskId(taskId);
+            saveLinks(taskId, links);
+        }
+        if (columnsChanged) {
+            if (changed.contains("title")) {
+                entity.setTitle(title);
+            }
+            if (descriptionChanged) {
+                entity.setDescription(newDescription);
+            }
+            entity.setDeadline(command.deadline());
+            entity.setPriority(command.priority());
+            entity.setCategory(command.category());
+            entity.setCategoryOtherLabel(label);
+            entity.setEstimatedDurationMinutes(command.estimatedDurationMinutes());
+            // The UPDATE carries "WHERE version = ?" and increments it (the row is locked, so it cannot lose).
+            entity = taskRepository.saveAndFlush(entity);
+        } else {
+            // Only links changed: no column is dirty, so the version is bumped explicitly (still under the lock).
+            taskRepository.bumpVersion(taskId, Instant.now(clock));
+            if (entityManager != null) {
+                entityManager.refresh(entity);
+            }
+        }
+        return new GroupTaskUpdateResult(toSummary(entity), List.copyOf(changed), previousDeadline, previousEstimate);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TaskSummary> summaries(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return List.of();
+        }
+        return taskRepository.findByIdInAndDeletedAtIsNull(taskIds).stream()
+                .map(TaskService::toSummary)
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
+        TaskEntity entity = taskRepository.findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(taskId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (entity.getStatus() == TaskStatus.CANCELLED) {
+            // Only the LEADER may end a group task (A2); the assignee cannot reopen a cancelled one.
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        checkVersion(entity, expectedVersion);
+
+        entity.setStatus(status);
+        // The UPDATE carries "WHERE version = ?": a concurrent change that won fails here (409 STALE_VERSION).
+        return toSummary(taskRepository.saveAndFlush(entity));
+    }
+
+    /** Locks the group task row and re-reads it, so a copy managed before the lock cannot hide a committed change. */
+    private TaskEntity lockedGroupTask(Long taskId) {
+        TaskEntity entity = taskRepository.findGroupTaskForUpdate(taskId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (entityManager != null) {
+            entityManager.refresh(entity);
+        }
+        return entity;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TaskSummary lockGroupTask(Long taskId) {
+        return toSummary(lockedGroupTask(taskId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TaskSummary transitionGroupTask(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
+                                           Integer expectedVersion) {
+        TaskEntity entity = lockedGroupTask(taskId);
+        // Status first, like changeGroupTaskStatus: a task in the wrong state is 409 DATA_CONFLICT even for a stale
+        // version, so a retry of a transition that already happened is never mistaken for a fresh one.
+        if (!allowedFrom.contains(entity.getStatus())) {
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        if (expectedVersion != null) {
+            checkVersion(entity, expectedVersion);
+        }
+        entity.setStatus(to);
+        return toSummary(taskRepository.saveAndFlush(entity));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Long> findActiveGroupTaskGroupId(Long taskId) {
+        if (taskId == null) {
+            return Optional.empty();
+        }
+        // Scalar read: no entity is managed before a later locking read of the same row.
+        return taskRepository.findGroupIdByIdAndDeletedAtIsNull(taskId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<DeadlineState> lockDeadlineState(Long taskId) {
+        if (taskId == null) {
+            return Optional.empty();
+        }
+        Optional<TaskEntity> locked = taskRepository.findActiveForShare(taskId);
+        if (locked.isPresent() && entityManager != null) {
+            // Re-read: a copy managed before the lock must not hide a change that committed while we waited.
+            entityManager.refresh(locked.get());
+        }
+        return locked.map(t -> new DeadlineState(t.getId(), t.getOwnerUserId(), t.getGroupId(), t.getTitle(),
+                t.getDeadline(), t.getDeadlineRevision(), t.getStatus()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<TaskStatus, Long> groupStatusCounts(Long groupId) {
+        if (groupId == null) {
+            return Map.of();
+        }
+        Map<TaskStatus, Long> counts = new EnumMap<>(TaskStatus.class);
+        for (Object[] row : taskRepository.countByStatusForGroup(groupId)) {
+            counts.put((TaskStatus) row[0], ((Number) row[1]).longValue());
+        }
+        return counts;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> groupTaskIds(Long groupId) {
+        if (groupId == null) {
+            return List.of();
+        }
+        return taskRepository.findActiveIdsByGroupId(groupId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TaskSummary> personalTaskSummaries(Long userId) {
+        if (userId == null) {
+            return List.of();
+        }
+        return taskRepository.findByOwnerUserIdAndGroupIdIsNullAndDeletedAtIsNull(userId).stream()
+                .map(t -> new TaskSummary(
+                        t.getId(),
+                        t.getGroupId(),
+                        t.getTitle(),
+                        t.getDeadline(),
+                        t.getPriority(),
+                        t.getStatus(), t.getVersion()))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<GroupTaskView> groupTasks(Long groupId, Pageable pageable) {
+        return taskRepository.findByGroupIdAndDeletedAtIsNull(groupId, pageable).map(TaskService::toGroupView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Pageable pageable) {
+        if (status == null) {
+            return groupTasks(groupId, pageable);
+        }
+        return taskRepository.findByGroupIdAndStatusAndDeletedAtIsNull(groupId, status, pageable)
+                .map(TaskService::toGroupView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<GroupTaskView> groupTask(Long groupId, Long taskId) {
+        if (groupId == null || taskId == null) {
+            return Optional.empty();
+        }
+        return taskRepository.findByIdAndGroupIdAndDeletedAtIsNull(taskId, groupId)
+                .map(t -> toGroupView(t, linksOf(t.getId())));
+    }
+
+    private static GroupTaskView toGroupView(TaskEntity t) {
+        return toGroupView(t, List.of());
+    }
+
+    private static GroupTaskView toGroupView(TaskEntity t, List<ReferenceLink> links) {
+        return new GroupTaskView(t.getId(), t.getTitle(), t.getDescription(), t.getDeadline(), t.getPriority(),
+                t.getStatus(), t.getEstimatedDurationMinutes(), t.getVersion(), t.getCategory(),
+                t.getCategoryOtherLabel(), links);
+    }
+
+    private TaskEntity findOwnedActiveTask(Long userId, Long taskId) {
+        return taskRepository.findByIdAndOwnerUserIdAndGroupIdIsNullAndDeletedAtIsNull(taskId, userId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    private static TaskSummary toSummary(TaskEntity t) {
+        return new TaskSummary(
+                t.getId(),
+                t.getGroupId(),
+                t.getTitle(),
+                t.getDeadline(),
+                t.getPriority(),
+                t.getStatus(),
+                t.getVersion());
+    }
+
+    private static void checkVersion(TaskEntity entity, Integer expectedVersion) {
+        if (!Objects.equals(entity.getVersion(), expectedVersion)) {
+            throw new AppException(ErrorCode.STALE_VERSION);
+        }
+    }
+
+    private static TaskResponse toResponse(TaskEntity entity, Instant now) {
+        boolean overdue = entity.getDeadline() != null
+                && entity.getDeadline().isBefore(now)
+                && entity.getStatus() != TaskStatus.COMPLETED
+                && entity.getStatus() != TaskStatus.CANCELLED;
+
+        return new TaskResponse(
+                entity.getId(),
+                entity.getGroupId(),
+                entity.getTitle(),
+                entity.getDescription(),
+                entity.getDeadline(),
+                entity.getPriority(),
+                entity.getCategory(),
+                entity.getStatus(),
+                entity.getEstimatedDurationMinutes(),
+                entity.getActualDurationMinutes(),
+                overdue,
+                entity.getVersion(),
+                entity.getCreatedAt(),
+                entity.getUpdatedAt());
+    }
+}

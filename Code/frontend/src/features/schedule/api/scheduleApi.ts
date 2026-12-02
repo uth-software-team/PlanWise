@@ -1,0 +1,819 @@
+import { ApiError, apiRequest, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
+import { checkServerZone, isBeforePlannedEnd, type CompletableSession } from '../calendarTime'
+import type {
+  CalendarConflict,
+  CalendarData,
+  CalendarFixedEvent,
+  CalendarResponse,
+  CommittedSession,
+  ConfirmRequest,
+  GenerateScheduleRequest,
+  ProposalBatchResponse,
+  ProposedSession,
+  ScheduleConflictDetail,
+  ScheduleGridSession,
+  SessionCompleteRequest,
+  SessionEditRequest,
+} from '../types'
+
+const COMMITTED_STATUSES: ReadonlySet<string> = new Set<CommittedSession['status']>([
+  'CONFIRMED',
+  'COMPLETED',
+])
+
+const CONFLICT_REASON_LABEL: Record<string, string> = {
+  SESSION_OVERLAP: 'Trùng giờ với phiên lịch khác',
+  FIXED_EVENT_OVERLAP: 'Trùng giờ với sự kiện cố định',
+  OUTSIDE_AVAILABILITY: 'Nằm ngoài khung giờ rảnh',
+  PAST_TIME: 'Thời gian phiên đã qua hoặc không còn hợp lệ',
+  DEADLINE_EXCEEDED: 'Vượt quá hạn chót của công việc',
+  DURATION_EXCEEDED: 'Tổng thời lượng vượt quá ước tính công việc',
+  TASK_NOT_SCHEDULABLE: 'Công việc không còn đủ điều kiện xếp lịch',
+  INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ',
+}
+
+const CONFLICT_CAUSE_LABEL: Record<string, string> = {
+  TASK_UPDATE: 'Do công việc được cập nhật',
+  FIXED_EVENT: 'Do sự kiện cố định thay đổi',
+  AVAILABILITY: 'Do khung giờ rảnh thay đổi',
+  TIMEZONE: 'Do múi giờ tài khoản thay đổi',
+}
+
+export function formatConflictReason(reasonCode: string | undefined, cause?: string): string {
+  const reason = reasonCode ? (CONFLICT_REASON_LABEL[reasonCode] ?? reasonCode) : 'Xung đột lịch'
+  const causeLabel = cause ? CONFLICT_CAUSE_LABEL[cause] : undefined
+  return causeLabel ? `${reason} (${causeLabel})` : reason
+}
+
+function readCalendarConflict(raw: unknown): CalendarConflict | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const c = raw as Record<string, unknown>
+  if (
+    typeof c.conflictId !== 'number' ||
+    !Number.isSafeInteger(c.conflictId) ||
+    typeof c.sessionId !== 'number' ||
+    !Number.isSafeInteger(c.sessionId) ||
+    typeof c.taskId !== 'number' ||
+    !Number.isSafeInteger(c.taskId) ||
+    typeof c.reasonCode !== 'string'
+  ) {
+    return null
+  }
+  return {
+    conflictId: c.conflictId,
+    sessionId: c.sessionId,
+    taskId: c.taskId,
+    reasonCode: c.reasonCode,
+    cause: typeof c.cause === 'string' ? c.cause : '',
+    detectedAt: typeof c.detectedAt === 'string' ? c.detectedAt : '',
+  }
+}
+
+function readConflictDetail(raw: unknown): ScheduleConflictDetail {
+  if (typeof raw !== 'object' || raw === null) throw new Error('Unreadable schedule conflict')
+  const c = raw as Record<string, unknown>
+  if (
+    typeof c.id !== 'number' ||
+    !Number.isSafeInteger(c.id) ||
+    (c.status !== 'ACTIVE' && c.status !== 'RESOLVED') ||
+    typeof c.reasonCode !== 'string' ||
+    typeof c.sessionId !== 'number' ||
+    !Number.isSafeInteger(c.sessionId) ||
+    typeof c.taskId !== 'number' ||
+    !Number.isSafeInteger(c.taskId)
+  ) {
+    throw new Error('Unreadable schedule conflict')
+  }
+  return {
+    id: c.id,
+    status: c.status,
+    reasonCode: c.reasonCode,
+    cause: typeof c.cause === 'string' ? c.cause : '',
+    sessionId: c.sessionId,
+    taskId: c.taskId,
+    taskTitle: typeof c.taskTitle === 'string' ? c.taskTitle : null,
+    sessionStartAt: typeof c.sessionStartAt === 'string' ? c.sessionStartAt : null,
+    sessionEndAt: typeof c.sessionEndAt === 'string' ? c.sessionEndAt : null,
+    sessionStatus:
+      c.sessionStatus === 'PROPOSED' ||
+      c.sessionStatus === 'CONFIRMED' ||
+      c.sessionStatus === 'COMPLETED' ||
+      c.sessionStatus === 'CANCELLED'
+        ? c.sessionStatus
+        : null,
+    detectedAt: typeof c.detectedAt === 'string' ? c.detectedAt : null,
+    resolvedAt: typeof c.resolvedAt === 'string' ? c.resolvedAt : null,
+  }
+}
+
+function readFixedEvent(raw: unknown): CalendarFixedEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const e = raw as Record<string, unknown>
+  if (typeof e.fixedEventId !== 'number' || !Number.isFinite(e.fixedEventId)) return null
+  if (typeof e.title !== 'string') return null
+  if (e.recurrenceType !== 'ONCE' && e.recurrenceType !== 'WEEKLY') return null
+  if (typeof e.startAt !== 'string' || typeof e.endAt !== 'string') return null
+  const start = Date.parse(e.startAt)
+  const end = Date.parse(e.endAt)
+  if (Number.isNaN(start) || Number.isNaN(end) || start >= end) return null
+  return {
+    fixedEventId: e.fixedEventId,
+    title: e.title,
+    recurrenceType: e.recurrenceType,
+    startAt: e.startAt,
+    endAt: e.endAt,
+  }
+}
+
+export const scheduleApi = {
+  generateProposal(request: GenerateScheduleRequest): Promise<ProposalBatchResponse> {
+    return apiRequest<ProposalBatchResponse>('/schedules/generate', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+  },
+
+  getProposal(proposalId: number): Promise<ProposalBatchResponse> {
+    return apiRequest<ProposalBatchResponse>(`/schedules/proposals/${proposalId}`)
+  },
+
+  discardProposal(proposalId: number, version: number): Promise<void> {
+    return apiRequest<void>(`/schedules/proposals/${proposalId}?version=${version}`, {
+      method: 'DELETE',
+    })
+  },
+
+  editSession(sessionId: number, request: SessionEditRequest): Promise<ProposalBatchResponse> {
+    return apiRequest<ProposalBatchResponse>(`/schedules/sessions/${sessionId}`, {
+      method: 'PUT',
+      body: JSON.stringify(request),
+    })
+  },
+
+  deleteSession(sessionId: number, version: number): Promise<ProposalBatchResponse> {
+    return apiRequest<ProposalBatchResponse>(
+      `/schedules/sessions/${sessionId}?version=${version}`,
+      {
+        method: 'DELETE',
+      },
+    )
+  },
+
+  confirmProposal(proposalId: number, request: ConfirmRequest): Promise<ProposalBatchResponse> {
+    return apiRequest<ProposalBatchResponse>(`/schedules/${proposalId}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+  },
+
+  completeSession(sessionId: number, request: SessionCompleteRequest): Promise<ProposedSession> {
+    return apiRequest<ProposedSession>(`/schedules/sessions/${sessionId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+  },
+
+  /** GET /v1/schedules/conflicts/{id} (200): owner-only conflict detail (ACTIVE or RESOLVED); 404 otherwise. */
+  async getScheduleConflict(conflictId: number): Promise<ScheduleConflictDetail> {
+    const raw = await apiRequest<unknown>(`/schedules/conflicts/${conflictId}`)
+    return readConflictDetail(raw)
+  },
+
+  /**
+   * GET /v1/calendar for [start, end): the fixed-event occurrences (ONCE and WEEKLY, already expanded by the
+   * backend), the CONFIRMED and COMPLETED sessions, active conflicts, and the zone the server used.
+   */
+  async getCalendar(startIso: string, endIso: string): Promise<CalendarData> {
+    const params = new URLSearchParams({ start: startIso, end: endIso })
+    const calendar = await apiRequest<CalendarResponse>(`/calendar?${params.toString()}`)
+    const sessions = (calendar?.sessions ?? []).flatMap((s) => {
+      if (!COMMITTED_STATUSES.has(s.status)) return []
+      const version =
+        typeof s.version === 'number' && Number.isSafeInteger(s.version) && s.version >= 0
+          ? s.version
+          : undefined
+      return [
+        {
+          ...s,
+          status: s.status as CommittedSession['status'],
+          ...(version === undefined ? {} : { version }),
+        },
+      ]
+    })
+    const fixedEvents = (calendar?.fixedEvents ?? []).flatMap((raw) => {
+      const event = readFixedEvent(raw)
+      return event ? [event] : []
+    })
+    const conflicts = (calendar?.conflicts ?? []).flatMap((raw) => {
+      const conflict = readCalendarConflict(raw)
+      return conflict ? [conflict] : []
+    })
+    const timezone = typeof calendar?.timezone === 'string' ? calendar.timezone : null
+    return { sessions, fixedEvents, conflicts, timezone }
+  },
+}
+
+// Same-tab recovery of the PROPOSED batch after a reload (option A): only the proposal ID is kept; the batch
+// and its version are always re-read from GET /v1/schedules/proposals/{id}.
+const ACTIVE_PROPOSAL_KEY = 'planwise.schedule.activeProposalId'
+
+export const activeProposalStore = {
+  read(): number | null {
+    try {
+      const raw = window.sessionStorage.getItem(ACTIVE_PROPOSAL_KEY)
+      const id = raw === null ? NaN : Number(raw)
+      return Number.isSafeInteger(id) && id > 0 ? id : null
+    } catch {
+      return null
+    }
+  },
+
+  write(proposalId: number | null): void {
+    try {
+      if (proposalId === null) {
+        window.sessionStorage.removeItem(ACTIVE_PROPOSAL_KEY)
+      } else {
+        window.sessionStorage.setItem(ACTIVE_PROPOSAL_KEY, String(proposalId))
+      }
+    } catch {
+      // Storage unavailable: recovery after reload is simply skipped.
+    }
+  },
+}
+
+export type CalendarState =
+  | { status: 'loading' }
+  | {
+      status: 'ready'
+      sessions: CommittedSession[]
+      fixedEvents: CalendarFixedEvent[]
+      conflicts: CalendarConflict[]
+    }
+  | { status: 'error'; message: string }
+  /** The server expanded the calendar in another zone than the range was computed for: nothing is shown. */
+  | { status: 'zone-mismatch'; requested: string; server: string }
+  /** The response carried no valid zone, so it cannot be checked: nothing is shown. */
+  | { status: 'zone-unverifiable'; requested: string }
+
+/**
+ * Recovery after Confirm was rejected with 409 STALE_VERSION. `loading` and `failed` lock Confirm; `review` means a
+ * newer PROPOSED version is shown and the user must look at it and Confirm again on purpose.
+ */
+export type StaleRecovery =
+  | { phase: 'loading'; proposalId: number; rejectedVersion: number }
+  | { phase: 'failed'; proposalId: number; rejectedVersion: number; message: string }
+  | { phase: 'review'; proposalId: number; rejectedVersion: number }
+
+/** Everything the schedule page shows that comes from the server or from a schedule action. */
+export interface ScheduleState {
+  calendar: CalendarState
+  proposal: ProposalBatchResponse | null
+  proposalError: string | null
+  /** A saved proposal ID is being re-read; "No sessions" must wait for it. */
+  proposalRestoring: boolean
+  staleRecovery: StaleRecovery | null
+  conflicts: ConflictErrorDto[]
+  pageError: string | null
+  generateError: string | null
+  sessionError: string | null
+  earlyCompletePrompt: CompletableSession | null
+  isBusy: boolean
+}
+
+export const INITIAL_SCHEDULE_STATE: ScheduleState = {
+  calendar: { status: 'loading' },
+  proposal: null,
+  proposalError: null,
+  proposalRestoring: false,
+  staleRecovery: null,
+  conflicts: [],
+  pageError: null,
+  generateError: null,
+  sessionError: null,
+  earlyCompletePrompt: null,
+  isBusy: false,
+}
+
+function describeError(err: unknown, fallback: string): string {
+  return err instanceof ApiError ? `${err.code}: ${err.message}` : fallback
+}
+
+function describeCompleteSessionError(err: unknown): string {
+  if (!(err instanceof ApiError)) return 'Không hoàn thành được phiên.'
+  if (err.code === 'STALE_VERSION') {
+    return 'Phiên này vừa được cập nhật ở nơi khác. Lịch đã được tải lại; hãy kiểm tra rồi thử lại.'
+  }
+  if (err.code === 'DATA_CONFLICT') {
+    return 'Phiên này không đủ điều kiện hoàn thành (hoặc là phiên cũ / công việc đã thay đổi trạng thái).'
+  }
+  if (err.status === 403) return 'Bạn không có quyền hoàn thành phiên này.'
+  if (err.status === 404) return 'Không tìm thấy phiên lịch này. Lịch đã được tải lại.'
+  return describeError(err, 'Không hoàn thành được phiên.')
+}
+
+/**
+ * Drives the schedule page without React, so its action paths can be checked on their own.
+ * - Calendar and the saved proposal load independently and each is published as soon as it settles.
+ * - A newer load, a proposal action or an account change makes older responses stale; stale responses
+ *   never touch state or the saved proposal ID.
+ * - Every action is bound to the account that started it: after a token change its late success, error
+ *   and finally are all ignored.
+ * - The controller remembers the token it last saw. Before any load or action it compares that with
+ *   localStorage, so a token replaced or removed in another tab switches accounts first and an action is
+ *   never sent with the new account's credential while the page still shows the old account.
+ */
+export function createScheduleController(
+  publish: (state: ScheduleState) => void,
+  options: { onAccountChange?: () => void } = {},
+) {
+  let state = INITIAL_SCHEDULE_STATE
+  let account = 0
+  let knownToken = getAuthToken()
+  let calendarTicket = 0
+  let proposalTicket = 0
+  // Stale-Confirm recovery has its own ticket: Refresh or a range change (load) must neither cancel it nor be
+  // cancelled by it. Only a newer recovery, a server answer to another proposal action or an account change does.
+  let recoveryTicket = 0
+  // The range and the zone it was computed for. Null means "no valid range": Calendar is never requested then.
+  let range: { startIso: string; endIso: string; zone: string } | null = null
+
+  function set(patch: Partial<ScheduleState>): void {
+    state = { ...state, ...patch }
+    publish(state)
+  }
+
+  /** Another account: drop the previous account's state, saved proposal ID and everything in flight. */
+  function switchAccount(token: string): void {
+    knownToken = token
+    account++
+    calendarTicket++
+    proposalTicket++
+    recoveryTicket++
+    // The new account's zone is not known yet: the page sets a new range once its profile is ready.
+    range = null
+    activeProposalStore.write(null)
+    state = INITIAL_SCHEDULE_STATE
+    publish(state)
+    options.onAccountChange?.()
+  }
+
+  /** True when the stored token is no longer the one this page represents (it then switches accounts). */
+  function accountChangedInStorage(): boolean {
+    const current = getAuthToken()
+    if (current === knownToken) return false
+    switchAccount(current)
+    return true
+  }
+
+  /**
+   * True while `owner` is still this page's account and its token is still the stored one. If another tab
+   * replaced the token before its storage event was handled, this switches accounts now and loads the new
+   * one (the late event then finds nothing to change), and the caller drops the response.
+   */
+  function isCurrent(owner: number): boolean {
+    if (owner !== account) return false
+    if (!accountChangedInStorage()) return true
+    void load()
+    return false
+  }
+
+  /** The server's answer to a proposal action; it wins over any proposal load still in flight. */
+  function rememberProposal(batch: ProposalBatchResponse | null): void {
+    proposalTicket++
+    recoveryTicket++
+    const active = batch?.status === 'PROPOSED' ? batch : null
+    activeProposalStore.write(active?.proposalId ?? null)
+    set({ proposal: active, proposalError: null, proposalRestoring: false, staleRecovery: null })
+  }
+
+  /** True while Confirm must not be sent for the proposal on screen (its version was rejected as stale). */
+  function recoveryLocksConfirm(): boolean {
+    const phase = state.staleRecovery?.phase
+    return phase === 'loading' || phase === 'failed'
+  }
+
+  /**
+   * Re-reads the proposal Confirm was just rejected for, by its own ID (no Calendar, no range). Confirm stays
+   * locked until the answer is the same proposal, PROPOSED, with a version above the rejected one. Nothing is
+   * ever confirmed from here: the user has to click Confirm again.
+   */
+  function recoverStale(proposalId: number, rejectedVersion: number): void {
+    const owner = account
+    const run = ++recoveryTicket
+    // From here the recovery owns the proposal: a proposal GET already sent by load()/Refresh is dropped.
+    proposalTicket++
+    set({
+      proposalRestoring: false,
+      staleRecovery: { phase: 'loading', proposalId, rejectedVersion },
+    })
+
+    const gone = (): void => {
+      proposalTicket++
+      activeProposalStore.write(null)
+      set({
+        proposal: null,
+        proposalError: null,
+        proposalRestoring: false,
+        staleRecovery: null,
+        pageError: 'Đề xuất này không còn khả dụng. Hãy tạo lịch mới nếu cần.',
+      })
+    }
+    const failed = (message: string): void => {
+      set({ staleRecovery: { phase: 'failed', proposalId, rejectedVersion, message } })
+    }
+
+    scheduleApi.getProposal(proposalId).then(
+      (batch) => {
+        if (run !== recoveryTicket || !isCurrent(owner)) return
+        if (batch?.status !== undefined && batch.status !== 'PROPOSED') return gone()
+        if (
+          batch?.status !== 'PROPOSED' ||
+          batch.proposalId !== proposalId ||
+          typeof batch.version !== 'number' ||
+          batch.version <= rejectedVersion
+        ) {
+          return failed('Chưa tải được phiên bản mới nhất của đề xuất này.')
+        }
+        proposalTicket++
+        activeProposalStore.write(proposalId)
+        set({
+          proposal: batch,
+          proposalError: null,
+          proposalRestoring: false,
+          pageError: null,
+          conflicts: [],
+          staleRecovery: { phase: 'review', proposalId, rejectedVersion },
+        })
+      },
+      (err: unknown) => {
+        if (run !== recoveryTicket || !isCurrent(owner)) return
+        if (err instanceof ApiError && err.status === 404) return gone()
+        failed(describeError(err, 'Không kết nối được máy chủ.'))
+      },
+    )
+  }
+
+  function load(): Promise<void> {
+    if (range === null) return Promise.resolve()
+    // Another account: its range is dropped (its zone is unknown) and nothing is requested until the page sets one.
+    if (accountChangedInStorage() || range === null) return Promise.resolve()
+    const owner = account
+    const { startIso, endIso, zone } = range
+    const calendarRun = ++calendarTicket
+    const proposalRun = ++proposalTicket
+    // While a stale Confirm is recovering, that recovery owns the proposal: this load leaves it alone.
+    const savedId = recoveryLocksConfirm() ? null : activeProposalStore.read()
+    set({ calendar: { status: 'loading' }, pageError: null, proposalRestoring: savedId !== null })
+
+    const calendar = scheduleApi.getCalendar(startIso, endIso).then(
+      (data) => {
+        if (calendarRun !== calendarTicket || !isCurrent(owner)) return
+        const verdict = checkServerZone(zone, data.timezone)
+        if (verdict === 'ok') {
+          set({
+            calendar: {
+              status: 'ready',
+              sessions: data.sessions,
+              fixedEvents: data.fixedEvents,
+              conflicts: data.conflicts,
+            },
+          })
+        } else if (verdict === 'mismatch' && data.timezone !== null) {
+          set({ calendar: { status: 'zone-mismatch', requested: zone, server: data.timezone } })
+        } else {
+          set({ calendar: { status: 'zone-unverifiable', requested: zone } })
+        }
+      },
+      (err: unknown) => {
+        if (calendarRun !== calendarTicket || !isCurrent(owner)) return
+        set({
+          calendar: {
+            status: 'error',
+            message: `Lịch không khả dụng. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+          },
+        })
+      },
+    )
+
+    // No saved ID: keep whatever proposal is already on screen.
+    const proposal =
+      savedId === null
+        ? Promise.resolve()
+        : scheduleApi.getProposal(savedId).then(
+            (batch) => {
+              if (proposalRun !== proposalTicket || !isCurrent(owner)) return
+              if (batch?.status === 'PROPOSED') {
+                set({ proposal: batch, proposalError: null, proposalRestoring: false })
+              } else {
+                activeProposalStore.write(null)
+                set({ proposal: null, proposalError: null, proposalRestoring: false })
+              }
+            },
+            (err: unknown) => {
+              if (proposalRun !== proposalTicket || !isCurrent(owner)) return
+              if (err instanceof ApiError && err.status === 404) {
+                // Replaced, deleted or not owned by the current account.
+                activeProposalStore.write(null)
+                set({ proposal: null, proposalError: null, proposalRestoring: false })
+              } else {
+                // Keep the saved ID so a later reload can retry.
+                set({
+                  proposalRestoring: false,
+                  proposalError: `Không thể khôi phục đề xuất đang mở. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+                })
+              }
+            },
+          )
+
+    return Promise.all([calendar, proposal]).then(() => undefined)
+  }
+
+  /** Runs one action for the account that started it. Resolves true only if it succeeded for that account. */
+  async function act<T>(
+    clear: Partial<ScheduleState>,
+    request: () => Promise<T>,
+    onSuccess: (value: T) => void,
+    onError: (err: unknown) => Partial<ScheduleState>,
+  ): Promise<boolean> {
+    if (accountChangedInStorage()) {
+      // The page still showed the previous account: never send its action with the new credential.
+      void load()
+      return false
+    }
+    const owner = account
+    set({ ...clear, conflicts: [], isBusy: true })
+    try {
+      // request() reads the token synchronously, in the same tick as the check above.
+      const value = await request()
+      if (!isCurrent(owner)) return false
+      onSuccess(value)
+      return true
+    } catch (err) {
+      if (isCurrent(owner)) set(onError(err))
+      return false
+    } finally {
+      // After an account switch (here or in isCurrent) the new account's busy state is left alone.
+      if (owner === account) set({ isBusy: false })
+    }
+  }
+
+  function runCompleteSession(
+    sessionId: number,
+    sessionVersion: number,
+    clearPrompt: boolean,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0 || state.isBusy) {
+      return Promise.resolve(false)
+    }
+    return act(
+      clearPrompt ? { sessionError: null, earlyCompletePrompt: null } : { sessionError: null },
+      () => scheduleApi.completeSession(sessionId, { version: sessionVersion }),
+      (returned) => {
+        if (state.calendar.status === 'ready') {
+          const nextStatus: CommittedSession['status'] =
+            returned.status === 'COMPLETED' ? 'COMPLETED' : 'CONFIRMED'
+          const nextVersion =
+            typeof returned.version === 'number' &&
+            Number.isSafeInteger(returned.version) &&
+            returned.version >= 0
+              ? returned.version
+              : undefined
+          set({
+            calendar: {
+              ...state.calendar,
+              sessions: state.calendar.sessions.map((item) =>
+                item.sessionId === sessionId
+                  ? {
+                      ...item,
+                      startAt: returned.startAt ?? item.startAt,
+                      endAt: returned.endAt ?? item.endAt,
+                      status: nextStatus,
+                      ...(nextVersion === undefined ? {} : { version: nextVersion }),
+                    }
+                  : item,
+              ),
+            },
+          })
+        }
+        void load()
+      },
+      (err) => {
+        if (
+          err instanceof ApiError &&
+          (err.status === 409 || err.status === 404 || err.status === 403)
+        ) {
+          void load()
+        }
+        return { sessionError: describeCompleteSessionError(err) }
+      },
+    )
+  }
+
+  return {
+    getState: (): ScheduleState => state,
+
+    /** Sets the range and the zone it was computed for, then loads it (one Calendar request). */
+    setRange(startIso: string, endIso: string, zone: string): Promise<void> {
+      range = { startIso, endIso, zone }
+      return load()
+    },
+
+    /**
+     * No valid range any more (profile not ready, profile failed, Retry started): drops the stored range and zone
+     * and makes every Calendar request still in flight stale. Refresh and account synchronisation then send no
+     * Calendar request until `setRange` is called again.
+     */
+    clearRange(): void {
+      range = null
+      calendarTicket++
+      set({ calendar: { status: 'loading' } })
+    },
+
+    refresh: (): Promise<void> => load(),
+
+    /**
+     * Call on every `storage` event (including `clear()`, whose key is null). localStorage already holds the
+     * new value, so it is compared with the remembered token; on a change the new account is loaded.
+     */
+    syncWithStorage(): { changed: boolean; done: Promise<void> } {
+      const changed = accountChangedInStorage()
+      return { changed, done: changed ? load() : Promise.resolve() }
+    },
+
+    dismiss(field: 'generateError' | 'sessionError'): void {
+      set({ [field]: null })
+    },
+
+    generate: (request: GenerateScheduleRequest): Promise<boolean> =>
+      act(
+        { generateError: null },
+        () => scheduleApi.generateProposal(request),
+        rememberProposal,
+        (err) => ({
+          generateError:
+            err instanceof ApiError && err.code === 'NO_AVAILABILITY_RULE'
+              ? 'Chưa có quy tắc thời gian rảnh nào. Hãy cấu hình khung giờ học/làm việc hàng tuần trước.'
+              : describeError(err, 'Không tạo được đề xuất lịch.'),
+        }),
+      ),
+
+    editSession: (
+      sessionId: number,
+      startAtIso: string,
+      endAtIso: string,
+      batchVersion: number,
+    ): Promise<boolean> =>
+      act(
+        { sessionError: null },
+        () =>
+          scheduleApi.editSession(sessionId, {
+            startAt: startAtIso,
+            endAt: endAtIso,
+            version: batchVersion,
+          }),
+        rememberProposal,
+        (err) => {
+          if (err instanceof ApiError && err.code === 'STALE_VERSION') void load()
+          return { sessionError: describeError(err, 'Không cập nhật được phiên.') }
+        },
+      ),
+
+    deleteSession: (sessionId: number, batchVersion: number): Promise<boolean> =>
+      act(
+        { sessionError: null },
+        () => scheduleApi.deleteSession(sessionId, batchVersion),
+        rememberProposal,
+        (err) => ({ sessionError: describeError(err, 'Không xoá được phiên.') }),
+      ),
+
+    completeSession: (sessionId: number, sessionVersion: number): Promise<boolean> =>
+      runCompleteSession(sessionId, sessionVersion, false),
+
+    /**
+     * Initiates session completion from the UI: if `nowMs` is before `target.endAt`, opens the
+     * early-completion confirmation prompt without sending any request; otherwise completes immediately.
+     */
+    requestCompleteSession: (
+      target: CompletableSession,
+      nowMs: number = Date.now(),
+    ): Promise<boolean> => {
+      if (!Number.isSafeInteger(target.version) || target.version < 0 || state.isBusy) {
+        return Promise.resolve(false)
+      }
+      if (accountChangedInStorage()) {
+        void load()
+        return Promise.resolve(false)
+      }
+      if (isBeforePlannedEnd(target.endAt, nowMs)) {
+        set({ earlyCompletePrompt: target, sessionError: null })
+        return Promise.resolve(false)
+      }
+      return runCompleteSession(target.sessionId, target.version, true)
+    },
+
+    cancelEarlyComplete(): void {
+      if (accountChangedInStorage()) {
+        void load()
+        return
+      }
+      if (state.earlyCompletePrompt !== null) set({ earlyCompletePrompt: null })
+    },
+
+    confirmEarlyComplete: (): Promise<boolean> => {
+      if (accountChangedInStorage()) {
+        void load()
+        return Promise.resolve(false)
+      }
+      const target = state.earlyCompletePrompt
+      if (target === null || state.isBusy) return Promise.resolve(false)
+      return runCompleteSession(target.sessionId, target.version, true)
+    },
+
+    /** Reloads the proposal again after a failed stale-Confirm recovery. Never sends a Confirm. */
+    retryStaleRecovery(): void {
+      if (accountChangedInStorage()) {
+        void load()
+        return
+      }
+      const recovery = state.staleRecovery
+      if (recovery?.phase !== 'failed') return
+      recoverStale(recovery.proposalId, recovery.rejectedVersion)
+    },
+
+    confirm(): Promise<boolean> {
+      const proposal = state.proposal
+      // No second Confirm while one is in flight, and none for a stale proposal that is still being recovered.
+      if (proposal === null || state.isBusy || recoveryLocksConfirm()) return Promise.resolve(false)
+      return act(
+        { pageError: null, staleRecovery: null },
+        () => scheduleApi.confirmProposal(proposal.proposalId, { version: proposal.version }),
+        () => {
+          rememberProposal(null)
+          void load()
+        },
+        (err) => {
+          if (err instanceof ApiError && err.code === 'STALE_VERSION') {
+            // Never replay the POST: read the current proposal and let the user decide.
+            recoverStale(proposal.proposalId, proposal.version)
+            return {}
+          }
+          return err instanceof ApiError && err.conflicts.length > 0
+            ? { conflicts: err.conflicts }
+            : { pageError: describeError(err, 'Không xác nhận được lịch.') }
+        },
+      )
+    },
+
+    discard(): Promise<boolean> {
+      const proposal = state.proposal
+      if (proposal === null) return Promise.resolve(false)
+      return act(
+        { pageError: null },
+        () => scheduleApi.discardProposal(proposal.proposalId, proposal.version),
+        () => rememberProposal(null),
+        (err) => ({ pageError: describeError(err, 'Không huỷ được đề xuất.') }),
+      )
+    },
+  }
+}
+
+export interface ScheduleView {
+  sessions: ScheduleGridSession[]
+  fixedEvents: CalendarFixedEvent[]
+  calendarConflicts: CalendarConflict[]
+  /** Full-area spinner: calendar still loading and nothing else to show yet. */
+  showSpinner: boolean
+  /** Small note next to a grid that is still waiting for the calendar or a saved proposal. */
+  pendingNote: string | null
+  /**
+   * "No sessions" message: only after the calendar loaded successfully, nothing is scheduled, no saved
+   * proposal is still being restored and restoring it did not fail (its ID is kept for a retry).
+   */
+  showEmptyState: boolean
+}
+
+export function deriveScheduleView(state: ScheduleState): ScheduleView {
+  const ready = state.calendar.status === 'ready' ? state.calendar : null
+  const committed = ready ? ready.sessions : []
+  const fixedEvents = ready ? ready.fixedEvents : []
+  const calendarConflicts = ready ? ready.conflicts : []
+  const sessions: ScheduleGridSession[] = [...committed, ...(state.proposal?.sessions ?? [])]
+  const loading = state.calendar.status === 'loading'
+  const showSpinner = loading && sessions.length === 0
+  let pendingNote: string | null = null
+  if (!showSpinner && loading) pendingNote = 'Đang tải phiên đã xác nhận…'
+  else if (!showSpinner && state.proposalRestoring) pendingNote = 'Đang khôi phục đề xuất đang mở…'
+  return {
+    sessions,
+    fixedEvents,
+    calendarConflicts,
+    showSpinner,
+    pendingNote,
+    showEmptyState:
+      state.calendar.status === 'ready' &&
+      sessions.length === 0 &&
+      fixedEvents.length === 0 &&
+      !state.proposalRestoring &&
+      state.proposalError === null,
+  }
+}
