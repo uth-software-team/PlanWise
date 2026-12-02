@@ -5,6 +5,7 @@ import group16.webapp.common.exception.ErrorCode;
 import group16.webapp.modules.auth.api.UserApi;
 import group16.webapp.modules.auth.api.UserSummary;
 import group16.webapp.modules.group.api.GroupAccessApi;
+import group16.webapp.modules.group.api.GroupMembershipEndListener;
 import group16.webapp.modules.group.api.GroupRole;
 import group16.webapp.modules.group.api.MembershipStatus;
 import group16.webapp.modules.group.dto.GroupRequest;
@@ -19,16 +20,20 @@ import group16.webapp.modules.group.repository.GroupMemberRepository;
 import group16.webapp.modules.group.repository.TeamGroupRepository;
 import group16.webapp.modules.group.service.GroupInvitationService;
 import group16.webapp.modules.group.service.GroupService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -40,13 +45,17 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
     private final GroupMemberRepository memberRepository;
     private final UserApi userApi;
     private final GroupInvitationService invitationService;
+    /** Resolved lazily: the assignment module depends on this one (GroupAccessApi), so no constructor cycle. */
+    private final ObjectProvider<GroupMembershipEndListener> membershipEndListeners;
 
     public GroupServiceImpl(TeamGroupRepository groupRepository, GroupMemberRepository memberRepository,
-                            UserApi userApi, GroupInvitationService invitationService) {
+                            UserApi userApi, GroupInvitationService invitationService,
+                            ObjectProvider<GroupMembershipEndListener> membershipEndListeners) {
         this.groupRepository = groupRepository;
         this.memberRepository = memberRepository;
         this.userApi = userApi;
         this.invitationService = invitationService;
+        this.membershipEndListeners = membershipEndListeners;
     }
 
     @Override
@@ -142,6 +151,8 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
                 // Unreachable while D16 holds (the caller is the only LEADER); kept as a guard.
                 throw new AppException(ErrorCode.DATA_CONFLICT);
             }
+            // WP-4: the member's assignments end (and their schedules are reconciled) with the group still locked.
+            notifyMembershipEnding(groupId, userId, GroupMembershipEndListener.Kind.REMOVED, callerId);
             target.deactivate(now());
             memberRepository.saveAndFlush(target);
             return;
@@ -152,6 +163,7 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
                 // The client still believes the caller is the LEADER.
                 throw new AppException(ErrorCode.STALE_VERSION);
             }
+            notifyMembershipEnding(groupId, callerId, GroupMembershipEndListener.Kind.LEFT, callerId);
             caller.deactivate(now());
             memberRepository.saveAndFlush(caller);
             return;
@@ -179,6 +191,8 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         // WP-2a: invitations issued by the outgoing LEADER end here (group lock already held by the caller).
         invitationService.revokePendingIssuedBy(oldLeader.getGroupId(), oldLeader.getUserId());
         if (oldLeaderLeaves) {
+            notifyMembershipEnding(oldLeader.getGroupId(), oldLeader.getUserId(),
+                    GroupMembershipEndListener.Kind.LEFT, oldLeader.getUserId());
             oldLeader.deactivate(now());
         } else {
             oldLeader.changeRole(GroupRole.MEMBER);
@@ -186,6 +200,13 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         memberRepository.saveAndFlush(oldLeader);
         newLeader.changeRole(GroupRole.LEADER);
         memberRepository.saveAndFlush(newLeader);
+    }
+
+    /** Group row already locked FOR UPDATE by the caller; listeners lock assignments and reconcile schedules. */
+    private void notifyMembershipEnding(Long groupId, Long userId, GroupMembershipEndListener.Kind kind,
+                                        Long actorUserId) {
+        membershipEndListeners.orderedStream()
+                .forEach(listener -> listener.onMembershipEnding(groupId, userId, kind, actorUserId));
     }
 
     // ---------- GroupAccessApi ----------
@@ -240,6 +261,57 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         return memberRepository.findByUserIdAndStatus(userId, MembershipStatus.ACTIVE).stream()
                 .map(GroupMember::getGroupId)
                 .collect(Collectors.toUnmodifiableSet());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockGroupsShared(Collection<Long> groupIds) {
+        if (groupIds == null) {
+            return;
+        }
+        for (Long groupId : new TreeSet<>(groupIds)) {
+            groupRepository.findByIdForShare(groupId)
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockGroupExclusive(Long groupId) {
+        lockGroup(groupId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Long> activeLeaderId(Long groupId) {
+        if (groupId == null) {
+            return Optional.empty();
+        }
+        return memberRepository.findByGroupIdAndStatusOrderByJoinedAtAscIdAsc(groupId, MembershipStatus.ACTIVE)
+                .stream()
+                .filter(m -> m.getRole() == GroupRole.LEADER)
+                .map(GroupMember::getUserId)
+                .findFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Instant> activeJoinedAt(Long groupId, Long userId) {
+        if (groupId == null || userId == null) {
+            return Optional.empty();
+        }
+        return memberRepository.findByGroupIdAndUserIdAndStatus(groupId, userId, MembershipStatus.ACTIVE)
+                .map(GroupMember::getJoinedAt);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, Instant> activeJoinedAtByGroup(Long userId) {
+        if (userId == null) {
+            return Map.of();
+        }
+        return memberRepository.findByUserIdAndStatus(userId, MembershipStatus.ACTIVE).stream()
+                .collect(Collectors.toUnmodifiableMap(GroupMember::getGroupId, GroupMember::getJoinedAt));
     }
 
     /** SELECT ... FOR UPDATE on the group; must run before any membership of the group is read. */

@@ -36,7 +36,9 @@ public record CalendarResponse(
             String taskTitle,
             Instant startAt,
             Instant endAt,
-            @Schema(allowableValues = {"CONFIRMED", "COMPLETED"}) String status
+            @Schema(allowableValues = {"CONFIRMED", "COMPLETED"}) String status,
+            /** Persisted session version: the {@code version} that POST /v1/schedules/sessions/{id}/complete expects. */
+            int version
     ) {
     }
 }

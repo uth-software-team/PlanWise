@@ -75,7 +75,10 @@ class ScheduleServiceTest {
         service = new ScheduleService(
                 proposalRepository, sessionRepository,
                 availabilityProvider, taskProvider, assignmentProvider, userProvider, notificationProvider,
-                new SchedulingEngine(), new ConstraintValidator()
+                new SchedulingEngine(), new ConstraintValidator(),
+                new group16.webapp.modules.schedule.service.ScheduleRestartCoordinator(
+                        org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class)),
+                org.mockito.Mockito.mock(jakarta.persistence.EntityManager.class)
         );
     }
 
@@ -223,6 +226,7 @@ class ScheduleServiceTest {
         session.setEndAt(end);
         session.setStatus(SessionStatus.PROPOSED);
 
+        when(proposalRepository.existsByIdAndUserId(100L, 1L)).thenReturn(true);
         when(proposalRepository.findByIdAndUserIdForUpdate(100L, 1L)).thenReturn(Optional.of(proposal));
         when(sessionRepository.findByProposalIdOrderByStartAtAsc(100L)).thenReturn(List.of(session));
         when(availabilityApi.availableIntervals(eq(1L), any(), any())).thenReturn(List.of(new TimeRange(start, end)));

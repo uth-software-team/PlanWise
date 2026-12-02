@@ -29,6 +29,56 @@ public interface TaskAssignmentRepository extends JpaRepository<TaskAssignment, 
     @Query("select a from TaskAssignment a where a.id = :id")
     Optional<TaskAssignment> findByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * Loads the assignment with a PESSIMISTIC_READ lock (SELECT ... FOR SHARE): it conflicts with
+     * {@link #findByIdForUpdate} but not with itself. Confirm uses it to keep eligibility stable (WP-3).
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select a from TaskAssignment a where a.id = :id")
+    Optional<TaskAssignment> findByIdForShare(@Param("id") Long id);
+
+    /** The PENDING/ACCEPTED assignment of a task with a PESSIMISTIC_WRITE lock; at most one row (BR-04). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from TaskAssignment a where a.taskId = :taskId
+              and a.status in (group16.webapp.modules.assignment.api.AssignmentStatus.PENDING,
+                               group16.webapp.modules.assignment.api.AssignmentStatus.ACCEPTED)
+            """)
+    Optional<TaskAssignment> findActiveByTaskIdForUpdate(@Param("taskId") Long taskId);
+
+    /** Unlocked read of the ids of an assignee's PENDING/ACCEPTED assignments among the given tasks, id ascending. */
+    @Query("""
+            select a.id from TaskAssignment a
+            where a.taskId in :taskIds and a.assigneeUserId = :assigneeUserId
+              and a.status in (group16.webapp.modules.assignment.api.AssignmentStatus.PENDING,
+                               group16.webapp.modules.assignment.api.AssignmentStatus.ACCEPTED)
+            order by a.id asc
+            """)
+    List<Long> findActiveIdsByTasksAndAssignee(@Param("taskIds") Collection<Long> taskIds,
+                                               @Param("assigneeUserId") Long assigneeUserId);
+
+    /** Scalar task id of an assignment (discovery before locking; loads no entity). */
+    @Query("select a.taskId from TaskAssignment a where a.id = :id")
+    Optional<Long> findTaskIdById(@Param("id") Long id);
+
+    /** Scalar id of the PENDING/ACCEPTED assignment of a task (discovery before locking; loads no entity). */
+    @Query("""
+            select a.id from TaskAssignment a where a.taskId = :taskId
+              and a.status in (group16.webapp.modules.assignment.api.AssignmentStatus.PENDING,
+                               group16.webapp.modules.assignment.api.AssignmentStatus.ACCEPTED)
+            """)
+    Optional<Long> findActiveIdByTaskId(@Param("taskId") Long taskId);
+
+    /** Every assignment row (any status) of one assignee for one task: legacy scope check. */
+    long countByTaskIdAndAssigneeUserId(Long taskId, Long assigneeUserId);
+
+    /** The assignee's ACCEPTED, non-ambiguous assignments (candidate eligible assignments). */
+    @Query("""
+            select a from TaskAssignment a where a.assigneeUserId = :userId and a.legacyAmbiguous = false
+              and a.status = group16.webapp.modules.assignment.api.AssignmentStatus.ACCEPTED
+            """)
+    List<TaskAssignment> findAcceptedCandidates(@Param("userId") Long userId);
+
     boolean existsByTaskIdAndStatusIn(Long taskId, Collection<AssignmentStatus> statuses);
 
     List<TaskAssignment> findByAssigneeUserIdOrderByCreatedAtDescIdDesc(Long assigneeUserId);

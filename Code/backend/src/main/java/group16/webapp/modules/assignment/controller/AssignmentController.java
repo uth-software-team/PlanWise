@@ -4,8 +4,12 @@ import group16.webapp.common.dto.ApiResponse;
 import group16.webapp.common.util.SecurityUtils;
 import group16.webapp.modules.assignment.api.AssignmentStatus;
 import group16.webapp.modules.assignment.dto.AssignmentCreateRequest;
+import group16.webapp.modules.assignment.dto.AssignmentDestinationResponse;
+import group16.webapp.modules.assignment.dto.AssignmentReasonRequest;
+import group16.webapp.modules.assignment.dto.AssignmentReopenRequest;
 import group16.webapp.modules.assignment.dto.AssignmentResponse;
 import group16.webapp.modules.assignment.dto.AssignmentTaskStatusRequest;
+import group16.webapp.modules.assignment.dto.AssignmentTaskSummary;
 import group16.webapp.modules.assignment.dto.DeclineRequest;
 import group16.webapp.modules.assignment.service.AssignmentService;
 import jakarta.validation.Valid;
@@ -51,6 +55,16 @@ public class AssignmentController {
     }
 
     /**
+     * Resolves the {@code TASK_ASSIGNMENT} notification reference for the current LEADER: returns only
+     * {@code {groupId, taskId}} of the assignment's actual group. 404 for a missing assignment or deleted task; 403
+     * for anyone who is not the current LEADER of that group (a former LEADER, a member, an outsider).
+     */
+    @GetMapping("/{id}")
+    public ApiResponse<AssignmentDestinationResponse> getAssignmentDestination(@PathVariable Long id) {
+        return ApiResponse.ok(assignmentService.destination(SecurityUtils.requireCurrentUserId(), id));
+    }
+
+    /**
      * ACTIVE LEADER of the task's group. For reassignment by taskId, personal, deleted and missing tasks give
      * the same 404; the assignee must be an ACTIVE member of the group.
      */
@@ -73,17 +87,46 @@ public class AssignmentController {
         return ApiResponse.ok(assignmentService.decline(SecurityUtils.requireCurrentUserId(), id, request.reason()));
     }
 
-    /** ACTIVE LEADER of the task's group; PENDING/ACCEPTED -> REVOKED, respondedAt is kept as it was. */
+    /**
+     * ACTIVE LEADER of the task's group; PENDING/ACCEPTED -> REVOKED, respondedAt is kept as it was. The body
+     * {@code {reason}} is required (nonblank, WP-4; a request without it is 400 INVALID_INPUT). The task stays
+     * available for reassignment; a COMPLETED task must be reopened first (409 DATA_CONFLICT).
+     */
     @PostMapping("/{id}/revoke")
-    public ApiResponse<AssignmentResponse> revokeAssignment(@PathVariable Long id) {
-        return ApiResponse.ok(assignmentService.revoke(SecurityUtils.requireCurrentUserId(), id));
+    public ApiResponse<AssignmentResponse> revokeAssignment(@PathVariable Long id,
+                                                            @Valid @RequestBody AssignmentReasonRequest request) {
+        return ApiResponse.ok(assignmentService.revoke(SecurityUtils.requireCurrentUserId(), id, request.reason()));
     }
 
     /**
-     * AS-03 (D17): the assignee of an ACCEPTED assignment, still an ACTIVE member of the group, sets the task's
-     * status to TODO, IN_PROGRESS or COMPLETED; the assignment stays ACCEPTED (BR-15). 400 INVALID_INPUT for
-     * CANCELLED; 403 for anyone else or a former member; 404 missing assignment or deleted task; 409 DATA_CONFLICT
-     * if the assignment is not ACCEPTED or the task is CANCELLED; 409 STALE_VERSION if version is not current.
+     * ACTIVE LEADER of the task's group; COMPLETED -> TODO with a nonblank reason ({@code version} = task version).
+     * 409 DATA_CONFLICT when the assignment has ended, is not eligible, or the task is not COMPLETED; 409
+     * STALE_VERSION for an old version; 403 for anyone but the current LEADER.
+     */
+    @PostMapping("/{id}/reopen")
+    public ApiResponse<AssignmentResponse> reopenTask(@PathVariable Long id,
+                                                      @Valid @RequestBody AssignmentReopenRequest request) {
+        return ApiResponse.ok(assignmentService.reopen(SecurityUtils.requireCurrentUserId(), id, request));
+    }
+
+    /**
+     * ACTIVE LEADER of the task's actual group; TODO/IN_PROGRESS -> CANCELLED with a nonblank reason
+     * ({@code version} = task version). Ends the effective assignment, if any. 404 for a personal, deleted or
+     * missing task; 409 DATA_CONFLICT for a COMPLETED (reopen first) or already CANCELLED task; 409 STALE_VERSION.
+     */
+    @PostMapping("/tasks/{taskId}/cancel")
+    public ApiResponse<AssignmentTaskSummary> cancelTask(@PathVariable Long taskId,
+                                                         @Valid @RequestBody AssignmentReopenRequest request) {
+        return ApiResponse.ok(assignmentService.cancelTask(SecurityUtils.requireCurrentUserId(), taskId, request));
+    }
+
+    /**
+     * AS-03 (D17, changed by WP-4): the assignee of an ACCEPTED, eligible assignment, still an ACTIVE member of the
+     * group, sets the task's status to TODO or IN_PROGRESS, or completes it (COMPLETED); the assignment stays
+     * ACCEPTED (BR-15). Completing cancels the owner's sessions that have not ended. A COMPLETED task is reopened
+     * only by the LEADER (POST /{id}/reopen). 400 INVALID_INPUT for CANCELLED; 403 for anyone else or a former
+     * member; 404 missing assignment or deleted task; 409 DATA_CONFLICT if the assignment is not ACCEPTED or the
+     * task is COMPLETED/CANCELLED; 409 STALE_VERSION if version is not current.
      * Order: the body is validated first, like {@code @Valid}, so an invalid body (CANCELLED included) is 400
      * before any 401/403/404/409 check runs.
      */

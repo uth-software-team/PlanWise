@@ -1,5 +1,7 @@
 import type { components } from '@/api/schema'
-import { apiRequest } from '@/lib/apiClient'
+import { getAssignmentDestination } from '@/features/assignments/api/assignmentsApi'
+import { ApiError, apiRequest } from '@/lib/apiClient'
+import { getToken } from '@/lib/auth-token'
 
 export type AppNotification = components['schemas']['NotificationResponse']
 export type NotificationPage = components['schemas']['PageResponseNotificationResponse']
@@ -76,6 +78,7 @@ export function notificationLink(
   }
   switch (type) {
     case 'TASK_ASSIGNED':
+    case 'TASK_REOPENED':
       return '/groups/inbox'
     case 'SCHEDULE_PROPOSAL_READY':
       return '/schedule'
@@ -86,9 +89,62 @@ export function notificationLink(
 
 export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
   TASK_ASSIGNED: 'Mở việc được giao',
+  TASK_REOPENED: 'Mở việc được giao',
   SCHEDULE_PROPOSAL_READY: 'Mở lịch đề xuất',
   GROUP_INVITED: 'Xem lời mời',
   GROUP_INVITE_REVOKED: 'Xem lời mời',
   GROUP_INVITE_ACCEPTED: 'Xem lời mời đã được chấp nhận',
   GROUP_INVITE_DECLINED: 'Xem lời mời đã bị từ chối',
+}
+
+/**
+ * Returns the `TASK_ASSIGNMENT` reference id when a `TASK_COMPLETED` notification can resolve its destination
+ * dynamically via `GET /v1/assignments/{id}`; otherwise null.
+ */
+export function completedTaskReferenceId(
+  item: Pick<AppNotification, 'type' | 'referenceType' | 'referenceId'>,
+): number | null {
+  if (item.type !== 'TASK_COMPLETED' || item.referenceType !== 'TASK_ASSIGNMENT') return null
+  return isValidNotificationId(item.referenceId) ? item.referenceId : null
+}
+
+export type TaskDestinationResult =
+  | { status: 'ok'; groupId: number; taskId: number; url: string }
+  | { status: 'stale' }
+  | { status: 'error'; kind: 'forbidden' | 'not-found' | 'invalid' | 'other'; error?: unknown }
+
+/**
+ * Resolves a `TASK_COMPLETED` notification's destination via `GET /v1/assignments/{id}` for the current LEADER.
+ * Drops the result as `stale` if the signed-in account changes while the request is in flight.
+ */
+export async function resolveCompletedTaskDestination(
+  assignmentId: number,
+): Promise<TaskDestinationResult> {
+  if (!isValidNotificationId(assignmentId)) return { status: 'error', kind: 'invalid' }
+  const token = getToken()
+  if (!token) return { status: 'stale' }
+  try {
+    const dest = await getAssignmentDestination(assignmentId)
+    if (getToken() !== token) return { status: 'stale' }
+    if (!isValidNotificationId(dest?.groupId) || !isValidNotificationId(dest?.taskId)) {
+      return { status: 'error', kind: 'invalid' }
+    }
+    return {
+      status: 'ok',
+      groupId: dest.groupId,
+      taskId: dest.taskId,
+      url: `/groups/${dest.groupId}?taskId=${dest.taskId}`,
+    }
+  } catch (error) {
+    if (getToken() !== token) return { status: 'stale' }
+    if (error instanceof ApiError) {
+      if (error.status === 403 || error.code === 'FORBIDDEN') {
+        return { status: 'error', kind: 'forbidden', error }
+      }
+      if (error.status === 404 || error.code === 'RESOURCE_NOT_FOUND') {
+        return { status: 'error', kind: 'not-found', error }
+      }
+    }
+    return { status: 'error', kind: 'other', error }
+  }
 }

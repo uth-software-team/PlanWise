@@ -229,7 +229,8 @@ public class FixedEventService {
         List<TimeRange> occurrences = expandSingleEvent(event, userZone, searchStart, searchEnd);
         for (TimeRange occ : occurrences) {
             for (ScheduledSession session : committed) {
-                if (occ.start().isBefore(session.endAt()) && occ.end().isAfter(session.startAt())) {
+                if (session.occupiesTime() && occ.start().isBefore(session.busyEnd())
+                        && occ.end().isAfter(session.startAt())) {
                     return List.of(WARNING_SESSION_AFFECTED);
                 }
             }

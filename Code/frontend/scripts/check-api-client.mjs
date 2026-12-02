@@ -1475,11 +1475,16 @@ async function unitChecks() {
             'PENDING',
             'before',
           )
-          const result = await m.assignments.revokeAssignment(5)
+          expectEqual(
+            (await m.assignments.revokeAssignment(5, '   ')).status,
+            'invalid',
+            'blank reason',
+          )
+          const result = await m.assignments.revokeAssignment(5, '  Đổi người phụ trách  ')
           expectEqual(result.status, 'ok', 'status')
           const post = calls.find((c) => c.method === 'POST')
           expectEqual(post.url, '/api/v1/assignments/5/revoke', 'URL')
-          expectEqual(post.body, undefined, 'no body')
+          expectEqual(post.body, JSON.stringify({ reason: 'Đổi người phụ trách' }), 'reason body')
           const list = m.assignments.getAssignmentsSnapshot().list
           expectEqual(list.items[0].assignmentStatus, 'REVOKED', 'after')
           expectEqual(m.assignments.getAssignmentsSnapshot().pendingWrite, false, 'pendingWrite')
@@ -1555,7 +1560,7 @@ async function unitChecks() {
           const groupGets = getCount(isGroupGet)
           myRole = 'MEMBER'
           const refresh = m.assignments.refreshAssignments()
-          const result = await m.assignments.revokeAssignment(5)
+          const result = await m.assignments.revokeAssignment(5, 'Lý do thu hồi')
           expectEqual(result.kind, 'forbidden', 'kind')
           expectEqual(getCount(isGroupGet), groupGets + 1, 'group reloaded once')
           expectEqual(atReload, 'forbidden:0', 'list state when the group reload started')
@@ -1715,7 +1720,7 @@ async function unitChecks() {
         try {
           const first = m.assignments.createAssignment(2, NEW_TASK)
           expectEqual((await m.assignments.createAssignment(2, NEW_TASK)).status, 'busy', 'create')
-          expectEqual((await m.assignments.revokeAssignment(5)).status, 'busy', 'revoke')
+          expectEqual((await m.assignments.revokeAssignment(5, 'Lý do')).status, 'busy', 'revoke')
           expectEqual(await m.assignments.refreshAssignments(), 'busy', 'refresh')
           expectEqual(postCount(), 1, 'POSTs')
           post.release(createdBody(5))
@@ -1745,7 +1750,7 @@ async function unitChecks() {
         try {
           const groupGets = getCount(isGroupGet)
           myRole = 'MEMBER'
-          const result = await m.assignments.revokeAssignment(5)
+          const result = await m.assignments.revokeAssignment(5, 'Lý do')
           expectEqual(result.status, 'error', 'status')
           expectEqual(result.kind, kind, 'kind')
           expectEqual(getCount(isGroupGet), groupGets + (reloadsGroup ? 1 : 0), 'group reloads')
@@ -1768,7 +1773,7 @@ async function unitChecks() {
         )
         try {
           const before = getCount(isList)
-          const result = await m.assignments.revokeAssignment(5)
+          const result = await m.assignments.revokeAssignment(5, 'Lý do')
           expectEqual(result.kind, 'conflict', 'kind')
           expectEqual(getCount(isList), before + 1, 'list reloaded')
         } finally {
@@ -1826,7 +1831,7 @@ async function unitChecks() {
           })
           try {
             myRole = 'MEMBER' // any later group GET (not the pending recheck) says MEMBER
-            const revoked = await m.assignments.revokeAssignment(5)
+            const revoked = await m.assignments.revokeAssignment(5, 'Lý do')
             expectEqual(revoked.kind, 'forbidden', 'revoke result')
             expectEqual(groupGets, 2, 'recheck group GET started')
             const { list } = m.assignments.getAssignmentsSnapshot()
@@ -1839,7 +1844,11 @@ async function unitChecks() {
               'locked',
               'create',
             )
-            expectEqual((await m.assignments.revokeAssignment(5)).status, 'locked', 'revoke')
+            expectEqual(
+              (await m.assignments.revokeAssignment(5, 'Lý do')).status,
+              'locked',
+              'revoke',
+            )
             expectEqual(calls.length, sent, 'requests while the recheck is pending')
             recheck.release(recheckReply())
             await settleMany()
@@ -1858,7 +1867,11 @@ async function unitChecks() {
                 'locked',
                 'create',
               )
-              expectEqual((await m.assignments.revokeAssignment(5)).status, 'locked', 'revoke')
+              expectEqual(
+                (await m.assignments.revokeAssignment(5, 'Lý do')).status,
+                'locked',
+                'revoke',
+              )
               expectEqual(assignmentCalls(), before, 'assignment requests while still locked')
             }
             expectEqual(postCount(), 1, 'POSTs (only the 403 revoke)')
@@ -5733,6 +5746,623 @@ async function unitChecks() {
         } finally {
           detail.closeInvitation()
         }
+      },
+    )
+
+    // ---------- T30: assignment & session lifecycle (WP-3 + WP-4) ----------
+
+    await check(
+      'T30a',
+      'lifecycle: reopen sends POST /assignments/{id}/reopen {reason, version} using taskVersion and handles STALE_VERSION',
+      async () => {
+        let lists = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return listBody({
+              id: 5,
+              assigneeUserId: 2,
+              assignmentStatus: 'ACCEPTED',
+              task: {
+                taskId: 50,
+                title: 'T',
+                priority: 'HIGH',
+                taskStatus: lists === 1 ? 'COMPLETED' : 'TODO',
+                taskVersion: lists === 1 ? 4 : 5,
+              },
+            })
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/assignments/5/reopen') {
+            return lists === 1
+              ? json(200, {
+                  success: true,
+                  data: {
+                    id: 5,
+                    assigneeUserId: 2,
+                    assignmentStatus: 'ACCEPTED',
+                    task: { taskId: 50, title: 'T', taskStatus: 'TODO', taskVersion: 5 },
+                  },
+                })
+              : conflict('STALE_VERSION')
+          }
+        })
+        try {
+          expectEqual(
+            (await m.assignments.reopenAssignment(5, '  ', 4)).status,
+            'invalid',
+            'blank reason rejected',
+          )
+          expectEqual(
+            (await m.assignments.reopenAssignment(5, 'Cần làm lại', -1)).status,
+            'invalid',
+            'invalid version rejected',
+          )
+          const ok = await m.assignments.reopenAssignment(5, '  Cần bổ sung  ', 4)
+          expectEqual(ok.status, 'ok', 'reopen ok')
+          const post = calls.find((c) => c.url === '/api/v1/assignments/5/reopen')
+          expectEqual(
+            post.body,
+            JSON.stringify({ reason: 'Cần bổ sung', version: 4 }),
+            'reopen body uses taskVersion',
+          )
+          const stale = await m.assignments.reopenAssignment(5, 'Thử lại', 4)
+          expectEqual(stale.status, 'error', 'stale status')
+          expectEqual(stale.kind, 'stale-version', 'STALE_VERSION classified')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T30b',
+      'lifecycle: cancel sends POST /assignments/tasks/{taskId}/cancel {reason, version} and classifies 404 task-missing',
+      async () => {
+        let lists = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1
+              ? listBody({
+                  id: 5,
+                  assigneeUserId: 2,
+                  assignmentStatus: 'REVOKED',
+                  task: { taskId: 77, title: 'T', taskStatus: 'TODO', taskVersion: 2 },
+                })
+              : listBody()
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/assignments/tasks/77/cancel') {
+            return lists === 1
+              ? json(200, {
+                  success: true,
+                  data: { taskId: 77, title: 'T', taskStatus: 'CANCELLED', taskVersion: 3 },
+                })
+              : notFound()
+          }
+        })
+        try {
+          const ok = await m.assignments.cancelTask(77, '  Không còn cần  ', 2)
+          expectEqual(ok.status, 'ok', 'cancel ok')
+          const post = calls.find((c) => c.url === '/api/v1/assignments/tasks/77/cancel')
+          expectEqual(
+            post.body,
+            JSON.stringify({ reason: 'Không còn cần', version: 2 }),
+            'cancel body uses taskVersion',
+          )
+          const gone = await m.assignments.cancelTask(77, 'Hủy lần nữa', 3)
+          expectEqual(gone.status, 'error', 'cancel 404 status')
+          expectEqual(gone.kind, 'task-missing', 'task-missing classified')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T30c',
+      'lifecycle: reassign sends POST /assignments with taskId (and remainingMinutes only when given) + helpers',
+      async () => {
+        const m = await openLeader((req) => {
+          if (isCreate(req)) return createdBody(9)
+        })
+        try {
+          const a = m.assignmentsApi
+          expectEqual(
+            a.canReopen({
+              id: 5,
+              assignmentStatus: 'ACCEPTED',
+              task: { taskId: 10, taskStatus: 'COMPLETED', taskVersion: 1 },
+            }),
+            true,
+            'canReopen ACCEPTED+COMPLETED',
+          )
+          expectEqual(
+            a.canReopen({
+              id: 5,
+              assignmentStatus: 'ACCEPTED',
+              task: { taskId: 10, taskStatus: 'TODO', taskVersion: 1 },
+            }),
+            false,
+            'cannot reopen TODO',
+          )
+          expectEqual(
+            a.canCancelTask({
+              id: 5,
+              assignmentStatus: 'PENDING',
+              task: { taskId: 10, taskStatus: 'CANCELLED', taskVersion: 1 },
+            }),
+            false,
+            'cannot cancel CANCELLED',
+          )
+          const rows = [
+            {
+              id: 5,
+              assignmentStatus: 'DECLINED',
+              task: { taskId: 10, taskStatus: 'TODO', taskVersion: 1 },
+            },
+            {
+              id: 6,
+              assignmentStatus: 'REVOKED',
+              task: { taskId: 10, taskStatus: 'TODO', taskVersion: 1 },
+            },
+          ]
+          expectEqual(a.canReassignTask(rows[0], rows), true, 'first row reassignable')
+          expectEqual(a.canReassignTask(rows[1], rows), false, 'second row deduplicated')
+          expectEqual(a.parseRemainingMinutes('0').ok, false, '0 remainingMinutes invalid')
+          expectEqual(a.parseRemainingMinutes('45').ok, true, '45 remainingMinutes valid')
+
+          const r1 = await m.assignments.reassignAssignment(3, 10)
+          expectEqual(r1.status, 'created', 'reassign without remainingMinutes')
+          await r1.listRefresh
+          const p1 = calls.filter(isCreate)[0]
+          expectEqual(p1.body, JSON.stringify({ assigneeUserId: 3, taskId: 10 }), 'body 1')
+
+          const r2 = await m.assignments.reassignAssignment(4, 10, 45)
+          expectEqual(r2.status, 'created', 'reassign with remainingMinutes')
+          await r2.listRefresh
+          const p2 = calls.filter(isCreate)[1]
+          expectEqual(
+            p2.body,
+            JSON.stringify({ assigneeUserId: 4, taskId: 10, remainingMinutes: 45 }),
+            'body 2',
+          )
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T30d',
+      'lifecycle: schedule completeSession uses CalendarSession.version (after reload too), refreshes on STALE_VERSION, reports DATA_CONFLICT',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        const gate = deferred()
+        let calCalls = 0
+        useFakeFetch((req) => {
+          if (req.url.startsWith('/api/v1/calendar')) {
+            calCalls += 1
+            // Simulate updated CalendarSession contract carrying `version` across reloads:
+            // call 1: v2 CONFIRMED, call 2 (after refresh): v4 CONFIRMED, call 3 (after complete): v5 COMPLETED,
+            // plus a legacy/ineligible session 89 that also carries a version.
+            const v88 = calCalls === 1 ? 2 : calCalls === 2 ? 4 : 5
+            return json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                fixedEvents: [],
+                sessions: [
+                  {
+                    sessionId: 88,
+                    taskId: 12,
+                    taskTitle: 'Study',
+                    startAt: '2026-12-07T09:00:00Z',
+                    endAt: '2026-12-07T10:00:00Z',
+                    status: calCalls >= 3 ? 'COMPLETED' : 'CONFIRMED',
+                    version: v88,
+                  },
+                  {
+                    sessionId: 89,
+                    taskId: 13,
+                    taskTitle: 'Legacy',
+                    startAt: '2026-12-07T11:00:00Z',
+                    endAt: '2026-12-07T12:00:00Z',
+                    status: 'CONFIRMED',
+                    version: 0,
+                  },
+                ],
+              },
+            })
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/schedules/sessions/88/complete') {
+            return gate.promise
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/schedules/sessions/89/complete') {
+            return conflict('DATA_CONFLICT')
+          }
+          return json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+        })
+
+        let latestState = m.scheduleApi.INITIAL_SCHEDULE_STATE
+        const controller = m.scheduleApi.createScheduleController((s) => {
+          latestState = s
+        })
+        await controller.setRange(
+          '2026-12-06T17:00:00.000Z',
+          '2026-12-13T17:00:00.000Z',
+          'Asia/Ho_Chi_Minh',
+        )
+        expectEqual(latestState.calendar.status, 'ready', 'initial calendar ready')
+        expectEqual(latestState.calendar.sessions[0].version, 2, 'initial CalendarSession.version')
+
+        // Full Calendar reload updates the session version in state.
+        await controller.refresh()
+        expectEqual(latestState.calendar.sessions[0].version, 4, 'reloaded CalendarSession.version')
+
+        expectEqual(
+          await controller.completeSession(88, -1),
+          false,
+          'negative session version rejected',
+        )
+
+        const pending = controller.completeSession(88, latestState.calendar.sessions[0].version)
+        const post = calls.find((c) => c.url === '/api/v1/schedules/sessions/88/complete')
+        expectEqual(post.body, JSON.stringify({ version: 4 }), 'reloaded session version sent')
+        gate.release(
+          json(200, {
+            success: true,
+            data: {
+              sessionId: 88,
+              taskId: 12,
+              taskTitle: 'Study',
+              startAt: '2026-12-07T09:00:00Z',
+              endAt: '2026-12-07T10:00:00Z',
+              status: 'COMPLETED',
+              version: 5,
+            },
+          }),
+        )
+        expectEqual(await pending, true, 'complete ok')
+        await settleMany()
+        expectEqual(latestState.calendar.status, 'ready', 'calendar ready')
+        expectEqual(latestState.calendar.sessions[0].status, 'COMPLETED', 'session completed')
+
+        // DATA_CONFLICT for ineligible/legacy session (version 0 alone does not prove eligibility).
+        const legacyOk = await controller.completeSession(
+          89,
+          latestState.calendar.sessions[1].version,
+        )
+        expectEqual(legacyOk, false, 'DATA_CONFLICT returns false')
+        expectEqual(
+          latestState.sessionError.includes('không đủ điều kiện'),
+          true,
+          'clear DATA_CONFLICT message',
+        )
+
+        // STALE_VERSION refreshes server state via GET /calendar.
+        const staleGate = deferred()
+        useFakeFetch((req) => {
+          if (req.method === 'POST' && req.url === '/api/v1/schedules/sessions/88/complete') {
+            return staleGate.promise
+          }
+          if (req.url.startsWith('/api/v1/calendar')) {
+            return json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                fixedEvents: [],
+                sessions: [
+                  {
+                    sessionId: 88,
+                    taskId: 12,
+                    taskTitle: 'Study',
+                    startAt: '2026-12-07T09:00:00Z',
+                    endAt: '2026-12-07T10:00:00Z',
+                    status: 'CONFIRMED',
+                    version: 9,
+                  },
+                ],
+              },
+            })
+          }
+          return json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+        })
+        const stalePending = controller.completeSession(88, 4)
+        staleGate.release(conflict('STALE_VERSION'))
+        expectEqual(await stalePending, false, 'STALE_VERSION returns false')
+        await settleMany()
+        expectEqual(
+          calls.filter((c) => c.url.startsWith('/api/v1/calendar')).length,
+          1,
+          'STALE_VERSION refreshed calendar',
+        )
+        expectEqual(
+          latestState.calendar.sessions[0].version,
+          9,
+          'fresh version after STALE_VERSION',
+        )
+
+        // Account switch drops late completeSession result.
+        const gate2 = deferred()
+        useFakeFetch((req) =>
+          req.url === '/api/v1/schedules/sessions/88/complete'
+            ? gate2.promise
+            : json(200, { success: true, data: null }),
+        )
+        const pending2 = controller.completeSession(88, 9)
+        store.set(KEY, 'fake-b')
+        controller.syncWithStorage()
+        gate2.release(conflict('STALE_VERSION'))
+        expectEqual(await pending2, false, 'late completeSession dropped after account switch')
+        expectEqual(latestState.sessionError, null, 'new account has no stale sessionError')
+      },
+    )
+
+    await check(
+      'T30e',
+      'lifecycle: notificationLink adds TASK_REOPENED -> /groups/inbox and preserves existing invitation/proposal links',
+      async () => {
+        reset()
+        const { notificationsApi } = await load(server)
+        expectEqual(
+          notificationsApi.notificationLink('TASK_REOPENED'),
+          '/groups/inbox',
+          'TASK_REOPENED',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('TASK_ASSIGNED'),
+          '/groups/inbox',
+          'TASK_ASSIGNED',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('SCHEDULE_PROPOSAL_READY'),
+          '/schedule',
+          'SCHEDULE_PROPOSAL_READY',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('GROUP_INVITED', {
+            referenceType: 'GROUP_INVITATION',
+            referenceId: 15,
+          }),
+          '/groups/invitations/15',
+          'GROUP_INVITED preserved',
+        )
+        expectEqual(
+          notificationsApi.notificationLink('TASK_CANCELLED'),
+          null,
+          'TASK_CANCELLED has no unsafe group link without groupId',
+        )
+      },
+    )
+
+    await check(
+      'T30f',
+      'lifecycle: TASK_COMPLETED resolves GET /assignments/{id} to /groups/{groupId}?taskId={taskId} and handles 403/404/account switch',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { notificationsApi, auth } = await load(server)
+        expectEqual(
+          notificationsApi.completedTaskReferenceId({
+            type: 'TASK_COMPLETED',
+            referenceType: 'TASK_ASSIGNMENT',
+            referenceId: 42,
+          }),
+          42,
+          'valid TASK_COMPLETED reference',
+        )
+        expectEqual(
+          notificationsApi.completedTaskReferenceId({
+            type: 'TASK_COMPLETED',
+            referenceType: 'GROUP_INVITATION',
+            referenceId: 42,
+          }),
+          null,
+          'wrong referenceType ignored',
+        )
+        expectEqual(
+          notificationsApi.completedTaskReferenceId({
+            type: 'TASK_CANCELLED',
+            referenceType: 'TASK_ASSIGNMENT',
+            referenceId: 42,
+          }),
+          null,
+          'other type ignored',
+        )
+
+        useFakeFetch((req) => {
+          if (req.method === 'GET' && req.url === '/api/v1/assignments/42') {
+            return json(200, { success: true, data: { groupId: 7, taskId: 55 } })
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/assignments/43') {
+            return forbidden()
+          }
+          if (req.method === 'GET' && req.url === '/api/v1/assignments/44') {
+            return notFound()
+          }
+          return json(200, { success: true, data: {} })
+        })
+
+        const ok = await notificationsApi.resolveCompletedTaskDestination(42)
+        expectEqual(ok.status, 'ok', 'ok status')
+        expectEqual(ok.url, '/groups/7?taskId=55', 'exact Group Task detail URL')
+        expectEqual(calls[0].auth, 'Bearer fake-a', 'Authorization header sent')
+
+        const denied = await notificationsApi.resolveCompletedTaskDestination(43)
+        expectEqual(denied.status, 'error', '403 status')
+        expectEqual(denied.kind, 'forbidden', '403 kind')
+
+        const missing = await notificationsApi.resolveCompletedTaskDestination(44)
+        expectEqual(missing.status, 'error', '404 status')
+        expectEqual(missing.kind, 'not-found', '404 kind')
+
+        const invalid = await notificationsApi.resolveCompletedTaskDestination(45)
+        expectEqual(invalid.status, 'error', 'invalid payload status')
+        expectEqual(invalid.kind, 'invalid', 'invalid payload kind')
+
+        // Account switch while destination lookup is in flight drops result as stale.
+        const gate = deferred()
+        useFakeFetch(() => gate.promise)
+        const pending = notificationsApi.resolveCompletedTaskDestination(42)
+        auth.setToken('fake-b')
+        gate.release(json(200, { success: true, data: { groupId: 7, taskId: 55 } }))
+        expectEqual((await pending).status, 'stale', 'dropped on account switch')
+      },
+    )
+
+    await check(
+      'T30g',
+      'lifecycle: early session completion prompts without sending, cancel sends 0 requests, confirm sends 1 request with version and refreshes Calendar keeping planned times',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const m = await load(server)
+        let calCalls = 0
+        const plannedStart = '2026-12-07T09:00:00Z'
+        const plannedEnd = '2026-12-07T10:00:00Z'
+        useFakeFetch((req) => {
+          if (req.url.startsWith('/api/v1/calendar')) {
+            calCalls += 1
+            return json(200, {
+              success: true,
+              data: {
+                timezone: 'Asia/Ho_Chi_Minh',
+                fixedEvents: [],
+                sessions: [
+                  {
+                    sessionId: 88,
+                    taskId: 12,
+                    taskTitle: 'Study early',
+                    startAt: plannedStart,
+                    endAt: plannedEnd,
+                    status: calCalls >= 2 ? 'COMPLETED' : 'CONFIRMED',
+                    version: calCalls >= 2 ? 4 : 3,
+                  },
+                ],
+              },
+            })
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/schedules/sessions/88/complete') {
+            return json(200, {
+              success: true,
+              data: {
+                sessionId: 88,
+                taskId: 12,
+                taskTitle: 'Study early',
+                startAt: plannedStart,
+                endAt: plannedEnd,
+                status: 'COMPLETED',
+                version: 4,
+              },
+            })
+          }
+          return json(404, { success: false, code: 'RESOURCE_NOT_FOUND', message: 'x' })
+        })
+
+        let latestState = m.scheduleApi.INITIAL_SCHEDULE_STATE
+        const controller = m.scheduleApi.createScheduleController((s) => {
+          latestState = s
+        })
+        await controller.setRange(
+          '2026-12-06T17:00:00.000Z',
+          '2026-12-13T17:00:00.000Z',
+          'Asia/Ho_Chi_Minh',
+        )
+
+        // Action is exposed before planned end (no time guard hides it).
+        const items = m.calendarTime.buildItems([], latestState.calendar.sessions)
+        expectEqual(items[0].completable?.sessionId, 88, 'completable exposed before planned end')
+        expectEqual(items[0].completable?.version, 3, 'completable keeps session version')
+        expectEqual(
+          m.calendarTime.isBeforePlannedEnd(plannedEnd, Date.parse('2026-12-07T09:30:00Z')),
+          true,
+          'before planned end',
+        )
+        expectEqual(
+          m.calendarTime.isBeforePlannedEnd(plannedEnd, Date.parse('2026-12-07T10:00:00Z')),
+          false,
+          'at planned end',
+        )
+
+        const sentBeforePrompt = calls.length
+        // Before planned end: opens confirmation prompt and sends 0 requests.
+        await controller.requestCompleteSession(
+          items[0].completable,
+          Date.parse('2026-12-07T09:30:00Z'),
+        )
+        expectEqual(latestState.earlyCompletePrompt?.sessionId, 88, 'earlyCompletePrompt opened')
+        expectEqual(calls.length, sentBeforePrompt, 'no request sent when prompt opens')
+
+        // Cancel clears prompt and sends 0 requests.
+        controller.cancelEarlyComplete()
+        expectEqual(latestState.earlyCompletePrompt, null, 'prompt closed on cancel')
+        expectEqual(calls.length, sentBeforePrompt, 'no request sent on cancel')
+
+        // Account switch while prompt is open clears prompt.
+        await controller.requestCompleteSession(
+          items[0].completable,
+          Date.parse('2026-12-07T09:30:00Z'),
+        )
+        expectEqual(latestState.earlyCompletePrompt?.sessionId, 88, 'prompt reopened')
+        store.set(KEY, 'fake-b')
+        controller.syncWithStorage()
+        expectEqual(latestState.earlyCompletePrompt, null, 'prompt cleared on account switch')
+
+        // Switch back to fake-a and confirm early completion: sends 1 POST with {version} and refreshes Calendar.
+        store.set(KEY, 'fake-a')
+        controller.syncWithStorage()
+        calCalls = 0
+        await controller.setRange(
+          '2026-12-06T17:00:00.000Z',
+          '2026-12-13T17:00:00.000Z',
+          'Asia/Ho_Chi_Minh',
+        )
+        const beforeConfirmCalls = calls.length
+        const target = m.calendarTime.buildItems([], latestState.calendar.sessions)[0].completable
+        await controller.requestCompleteSession(target, Date.parse('2026-12-07T09:30:00Z'))
+        expectEqual(await controller.confirmEarlyComplete(), true, 'confirmEarlyComplete ok')
+        await settleMany()
+        expectEqual(latestState.earlyCompletePrompt, null, 'prompt cleared after confirm')
+        const posts = calls
+          .slice(beforeConfirmCalls)
+          .filter((c) => c.method === 'POST' && c.url === '/api/v1/schedules/sessions/88/complete')
+        expectEqual(posts.length, 1, 'exactly one complete POST sent')
+        expectEqual(posts[0].body, JSON.stringify({ version: 3 }), 'sends session version')
+        const calRefreshes = calls
+          .slice(beforeConfirmCalls)
+          .filter((c) => c.method === 'GET' && c.url.startsWith('/api/v1/calendar'))
+        expectEqual(calRefreshes.length, 1, 'Calendar refreshed from server')
+        const completed = latestState.calendar.sessions[0]
+        expectEqual(completed.status, 'COMPLETED', 'status is COMPLETED')
+        expectEqual(completed.startAt, plannedStart, 'planned startAt kept')
+        expectEqual(completed.endAt, plannedEnd, 'planned endAt kept')
+
+        // After planned end: completes directly with 1 POST and no prompt.
+        calCalls = 1
+        const afterEndTarget = {
+          sessionId: 88,
+          version: 4,
+          title: 'Study early',
+          endAt: plannedEnd,
+        }
+        const beforeDirectCalls = calls.length
+        expectEqual(
+          await controller.requestCompleteSession(
+            afterEndTarget,
+            Date.parse('2026-12-07T10:05:00Z'),
+          ),
+          true,
+          'after planned end completes directly',
+        )
+        expectEqual(latestState.earlyCompletePrompt, null, 'no prompt after planned end')
+        expectEqual(
+          calls
+            .slice(beforeDirectCalls)
+            .filter(
+              (c) => c.method === 'POST' && c.url === '/api/v1/schedules/sessions/88/complete',
+            ).length,
+          1,
+          'one direct POST after planned end',
+        )
       },
     )
   } finally {

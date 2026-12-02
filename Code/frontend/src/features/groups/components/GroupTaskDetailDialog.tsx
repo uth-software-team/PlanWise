@@ -13,18 +13,24 @@ type Props = {
   /** Account IANA zone used to show the deadline. */
   timeZone: string
   focusFallback?: () => HTMLElement | null
+  onClose?: () => void
 }
 
 /** Read-only detail of one group task (WP-2b). The description is plain text: never rendered as HTML. */
-export function GroupTaskDetailDialog({ detail, timeZone, focusFallback }: Props) {
+export function GroupTaskDetailDialog({ detail, timeZone, focusFallback, onClose }: Props) {
   const task = detail.status === 'ready' ? detail.task : null
   const open = detail.status !== 'closed'
+
+  function handleClose() {
+    closeTaskDetail()
+    onClose?.()
+  }
 
   return (
     <GroupDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) closeTaskDetail()
+        if (!next) handleClose()
       }}
       title={task ? task.title : 'Chi tiết công việc'}
       description={task ? `Mã công việc #${task.id}` : undefined}
@@ -110,7 +116,7 @@ export function GroupTaskDetailDialog({ detail, timeZone, focusFallback }: Props
           </div>
 
           <div className="flex justify-end pt-2">
-            <Button type="button" variant="outline" className="h-11" onClick={closeTaskDetail}>
+            <Button type="button" variant="outline" className="h-11" onClick={handleClose}>
               Đóng
             </Button>
           </div>

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Crown, LogOut, Plus, RefreshCw, UserMinus } from 'lucide-react'
 
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -107,6 +107,19 @@ function GroupMessage({ message, onRetry }: { message: string; onRetry?: () => v
 }
 
 function GroupDetailView() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTaskId = parseGroupId(searchParams.get('taskId') ?? undefined)
+  const clearRequestedTaskId = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        if (!prev.has('taskId')) return prev
+        const next = new URLSearchParams(prev)
+        next.delete('taskId')
+        return next
+      },
+      { replace: true },
+    )
+  }, [setSearchParams])
   const { detail, pendingWrite } = useGroupDetail()
   const currentUser = useCurrentUser()
   // The last chosen action stays set while the dialog closes, so Radix can return focus before unmount.
@@ -273,7 +286,13 @@ function GroupDetailView() {
       </div>
 
       {/* WP-2b: read-only group tasks for every ACTIVE member (backend requireMember on both routes). */}
-      {group.id !== undefined && <GroupTasksPanel groupId={group.id} />}
+      {group.id !== undefined && (
+        <GroupTasksPanel
+          groupId={group.id}
+          initialTaskId={isLeader ? requestedTaskId : null}
+          onClearInitialTaskId={clearRequestedTaskId}
+        />
+      )}
 
       {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
       {group.id !== undefined && (

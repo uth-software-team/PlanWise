@@ -2,6 +2,8 @@ import type { components } from '@/api/schema'
 import { apiRequest } from '@/lib/apiClient'
 
 export type Assignment = components['schemas']['AssignmentResponse']
+export type AssignmentDestination = components['schemas']['AssignmentDestinationResponse']
+export type AssignmentTaskSummary = components['schemas']['AssignmentTaskSummary']
 export type NewGroupTask = components['schemas']['NewGroupTask']
 export type AssignmentCreateRequest = components['schemas']['AssignmentCreateRequest']
 export type AssignmentStatus = NonNullable<Assignment['assignmentStatus']>
@@ -15,16 +17,78 @@ export function listGroupAssignments(groupId: number): Promise<Assignment[]> {
 }
 
 /**
- * POST /assignments (201) with a new group task. LEADER only (403). 400 INVALID_INPUT when the assignee is not an
- * ACTIVE member with an active account. Every call may create a new task, so it must never be repeated blindly.
+ * GET /assignments/{id} (200): resolves `{ groupId, taskId }` for the current LEADER of the task's group.
+ * 403 if not the current LEADER, 404 if the assignment or group does not exist.
+ */
+export function getAssignmentDestination(assignmentId: number): Promise<AssignmentDestination> {
+  return apiRequest<AssignmentDestination>(`/assignments/${assignmentId}`)
+}
+
+/**
+ * POST /assignments (201) with a new group task or an existing `taskId`. LEADER only (403). 400 INVALID_INPUT when
+ * the assignee is not an ACTIVE member with an active account. Every call may create a new assignment/task, so it
+ * must never be repeated blindly.
  */
 export function createGroupTaskAssignment(body: AssignmentCreateRequest): Promise<Assignment> {
   return apiRequest<Assignment>('/assignments', { method: 'POST', body: JSON.stringify(body) })
 }
 
-/** POST /assignments/{id}/revoke (200): LEADER only (403). 404 missing assignment or group, 409 not PENDING/ACCEPTED. */
-export function revokeAssignment(assignmentId: number): Promise<Assignment> {
-  return apiRequest<Assignment>(`/assignments/${assignmentId}/revoke`, { method: 'POST' })
+/** POST /assignments (201) to reassign an existing `taskId` to `assigneeUserId`, optionally with `remainingMinutes`. */
+export function reassignGroupTask(
+  assigneeUserId: number,
+  taskId: number,
+  remainingMinutes?: number,
+): Promise<Assignment> {
+  const body: AssignmentCreateRequest = {
+    assigneeUserId,
+    taskId,
+    ...(remainingMinutes === undefined ? {} : { remainingMinutes }),
+  }
+  return createGroupTaskAssignment(body)
+}
+
+/**
+ * POST /assignments/{id}/revoke (200) with `{ reason }`: LEADER only (403).
+ * 400 missing/blank reason, 404 missing assignment or group, 409 not PENDING/ACCEPTED.
+ */
+export function revokeAssignment(assignmentId: number, reason: string): Promise<Assignment> {
+  const body: components['schemas']['AssignmentReasonRequest'] = { reason }
+  return apiRequest<Assignment>(`/assignments/${assignmentId}/revoke`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/**
+ * POST /assignments/{id}/reopen (200) with `{ reason, version }` (task version): LEADER only (403).
+ * 400 invalid body, 404 missing assignment/group, 409 STALE_VERSION or DATA_CONFLICT.
+ */
+export function reopenAssignmentTask(
+  assignmentId: number,
+  reason: string,
+  version: number,
+): Promise<Assignment> {
+  const body: components['schemas']['AssignmentReopenRequest'] = { reason, version }
+  return apiRequest<Assignment>(`/assignments/${assignmentId}/reopen`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/**
+ * POST /assignments/tasks/{taskId}/cancel (200) with `{ reason, version }` (task version): LEADER only (403).
+ * 400 invalid body, 404 missing task/group, 409 STALE_VERSION or DATA_CONFLICT.
+ */
+export function cancelAssignedTask(
+  taskId: number,
+  reason: string,
+  version: number,
+): Promise<AssignmentTaskSummary> {
+  const body: components['schemas']['AssignmentReopenRequest'] = { reason, version }
+  return apiRequest<AssignmentTaskSummary>(`/assignments/tasks/${taskId}/cancel`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
 }
 
 /**
@@ -92,11 +156,15 @@ export function changeAssignedTaskStatus(
   })
 }
 
-/** The trimmed decline reason, or null when it is blank (nothing may be sent then). */
-export function normalizeDeclineReason(raw: string): string | null {
+/** The trimmed reason, or null when it is blank (nothing may be sent then). */
+export function normalizeReason(raw: string): string | null {
+  if (typeof raw !== 'string') return null
   const reason = raw.trim()
   return reason === '' ? null : reason
 }
+
+/** The trimmed decline reason, or null when it is blank (nothing may be sent then). */
+export const normalizeDeclineReason = normalizeReason
 
 /** A positive safe integer: the only value accepted as an assignment id. */
 export function isValidAssignmentId(value: unknown): value is number {
@@ -116,6 +184,58 @@ export function canRevoke(assignment: Assignment): boolean {
     isValidAssignmentId(assignment.id) &&
     (assignment.assignmentStatus === 'PENDING' || assignment.assignmentStatus === 'ACCEPTED')
   )
+}
+
+/** Only ACCEPTED assignments whose task is COMPLETED (with a valid taskVersion) can be reopened. */
+export function canReopen(assignment: Assignment): boolean {
+  return (
+    isValidAssignmentId(assignment.id) &&
+    assignment.assignmentStatus === 'ACCEPTED' &&
+    assignment.task?.taskStatus === 'COMPLETED' &&
+    isValidTaskVersion(assignment.task?.taskVersion)
+  )
+}
+
+/** Task-level cancel is available for non-completed, non-cancelled tasks with a valid taskId and taskVersion. */
+export function canCancelTask(assignment: Assignment): boolean {
+  const status = assignment.task?.taskStatus
+  return (
+    isValidAssignmentId(assignment.task?.taskId) &&
+    isValidTaskVersion(assignment.task?.taskVersion) &&
+    (status === 'TODO' || status === 'IN_PROGRESS')
+  )
+}
+
+/**
+ * Reassign is available when the task is still open (TODO/IN_PROGRESS) and has no active (PENDING/ACCEPTED)
+ * assignment in the group. Only offered on the first matching row for that `taskId` to avoid duplicate buttons.
+ */
+export function canReassignTask(
+  assignment: Assignment,
+  allAssignments: readonly Assignment[],
+): boolean {
+  const taskId = assignment.task?.taskId
+  const status = assignment.task?.taskStatus
+  if (!isValidAssignmentId(taskId) || (status !== 'TODO' && status !== 'IN_PROGRESS')) return false
+  const hasActive = allAssignments.some(
+    (item) =>
+      item.task?.taskId === taskId &&
+      (item.assignmentStatus === 'PENDING' || item.assignmentStatus === 'ACCEPTED'),
+  )
+  if (hasActive) return false
+  return allAssignments.find((item) => item.task?.taskId === taskId)?.id === assignment.id
+}
+
+/** Validates optional `remainingMinutes` (positive 32-bit integer) when shown/required. */
+export function parseRemainingMinutes(
+  raw: string,
+): { ok: true; value: number } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  const value = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_INT32) {
+    return { ok: false, error: 'Nhập thời lượng còn lại là số nguyên dương (phút).' }
+  }
+  return { ok: true, value }
 }
 
 /** ACTIVE members, the LEADER included (self-assignment is allowed; the backend also checks the account). */

@@ -18,4 +18,15 @@ public interface NotificationApi {
      */
     void notify(Long recipientUserId, NotificationType type, String title, String content,
                 String referenceType, Long referenceId);
+
+    /**
+     * Like {@link #notify} with an explicit event identity (WP-4): {@code eventKey} (at most 120 characters)
+     * replaces the default {@code TYPE:REFERENCE_TYPE:REFERENCE_ID}, so repeated legitimate events about the same
+     * record (complete, reopen, complete again) stay distinct while a retried delivery of one event is a no-op.
+     * The reference stays navigable. Default body only so existing test stand-ins keep compiling.
+     */
+    default void notifyEvent(Long recipientUserId, NotificationType type, String title, String content,
+                             String referenceType, Long referenceId, String eventKey) {
+        notify(recipientUserId, type, title, content, referenceType, referenceId);
+    }
 }

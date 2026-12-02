@@ -18,13 +18,21 @@ import { GroupTaskDetailDialog } from './GroupTaskDetailDialog'
 
 const HEADING_ID = 'group-tasks-heading'
 
-type PanelProps = { groupId: number }
+type PanelProps = {
+  groupId: number
+  initialTaskId?: number | null
+  onClearInitialTaskId?: () => void
+}
 
 /**
  * Read-only "Công việc chung" panel (WP-2b): the non-deleted tasks of the group with their effective assignee.
  * No create/edit/reassign here. Deadlines use the account zone, never the browser's.
  */
-export function GroupTasksPanel({ groupId }: PanelProps) {
+export function GroupTasksPanel({
+  groupId,
+  initialTaskId = null,
+  onClearInitialTaskId,
+}: PanelProps) {
   const state = useGroupTasks()
   const current = useCurrentUser()
   const timeZone = resolveTaskTimeZone(
@@ -32,6 +40,16 @@ export function GroupTasksPanel({ groupId }: PanelProps) {
   )
 
   useEffect(() => openGroupTasks(groupId), [groupId])
+
+  useEffect(() => {
+    if (
+      typeof initialTaskId === 'number' &&
+      Number.isSafeInteger(initialTaskId) &&
+      initialTaskId > 0
+    ) {
+      openTaskDetail(initialTaskId)
+    }
+  }, [groupId, initialTaskId])
 
   const loading = state.status === 'idle' || state.status === 'loading'
   const forbidden = state.status === 'error' && state.errorCode !== 'OTHER'
@@ -152,7 +170,11 @@ export function GroupTasksPanel({ groupId }: PanelProps) {
         </nav>
       )}
 
-      <GroupTaskDetailDialog detail={state.detail} timeZone={timeZone} />
+      <GroupTaskDetailDialog
+        detail={state.detail}
+        timeZone={timeZone}
+        onClose={onClearInitialTaskId}
+      />
     </section>
   )
 }

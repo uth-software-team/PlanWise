@@ -1,5 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { CheckCheck, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -9,8 +9,10 @@ import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
 import {
+  completedTaskReferenceId,
   NOTIFICATION_LINK_LABEL,
   notificationLink,
+  resolveCompletedTaskDestination,
   type AppNotification,
 } from '../api/notificationsApi'
 import {
@@ -52,10 +54,20 @@ export function NotificationsPage() {
 }
 
 function NotificationList() {
+  const navigate = useNavigate()
   const { unread, list, busyIds, markingAll } = useNotifications()
   const [notice, setNotice] = useState<string | null>(null)
+  const [resolvingId, setResolvingId] = useState<number | null>(null)
+  const mountedRef = useRef(true)
 
-  useEffect(() => openNotificationList(), [])
+  useEffect(() => {
+    mountedRef.current = true
+    const stop = openNotificationList()
+    return () => {
+      mountedRef.current = false
+      stop()
+    }
+  }, [])
 
   const loading = list.status === 'idle' || (list.status === 'loading' && list.items.length === 0)
   const hasPrevious = list.page > 0
@@ -69,6 +81,27 @@ function NotificationList() {
   async function markAll() {
     setNotice(null)
     setNotice(actionErrorText(await markAllNotificationsAsRead()))
+  }
+
+  async function openCompletedTask(notificationId: number, assignmentId: number) {
+    if (resolvingId !== null) return
+    setNotice(null)
+    setResolvingId(notificationId)
+    const result = await resolveCompletedTaskDestination(assignmentId)
+    if (!mountedRef.current) return
+    setResolvingId(null)
+    if (result.status === 'ok') {
+      navigate(result.url)
+      return
+    }
+    if (result.status === 'stale') return
+    if (result.kind === 'forbidden') {
+      setNotice('Bạn không còn quyền trưởng nhóm để mở công việc này.')
+    } else if (result.kind === 'not-found') {
+      setNotice('Công việc hoặc phân công này không còn tồn tại.')
+    } else {
+      setNotice('Không thể mở chi tiết công việc lúc này. Vui lòng thử lại.')
+    }
   }
 
   return (
@@ -144,6 +177,7 @@ function NotificationList() {
           {list.items.map((item) => {
             const id = item.id as number
             const link = notificationLink(item.type, item)
+            const completedAssignmentId = completedTaskReferenceId(item)
             return (
               <li
                 key={id}
@@ -176,6 +210,17 @@ function NotificationList() {
                     >
                       {NOTIFICATION_LINK_LABEL[item.type ?? ''] ?? 'Mở'}
                     </Link>
+                  )}
+                  {completedAssignmentId !== null && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-11"
+                      disabled={resolvingId !== null}
+                      onClick={() => void openCompletedTask(id, completedAssignmentId)}
+                    >
+                      {resolvingId === id ? 'Đang mở…' : 'Xem chi tiết công việc'}
+                    </Button>
                   )}
                   {!item.isRead && (
                     <Button

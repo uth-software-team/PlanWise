@@ -43,6 +43,8 @@ class AssignmentServiceRacePgTests extends PostgresContainerTest {
 	@AfterEach
 	void cleanUp() {
 		if (groupId != null) {
+			jdbc.update("DELETE FROM assignment_history WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)",
+					groupId);
 			jdbc.update("DELETE FROM task_assignments WHERE task_id IN (SELECT id FROM tasks WHERE group_id = ?)",
 					groupId);
 			jdbc.update("DELETE FROM tasks WHERE group_id = ?", groupId);

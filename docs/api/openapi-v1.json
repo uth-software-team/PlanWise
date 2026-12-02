@@ -1,6 +1,27 @@
 {
   "components" : {
     "schemas" : {
+      "ApiResponseAssignmentDestinationResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AssignmentDestinationResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseAssignmentResponse" : {
         "properties" : {
           "code" : {
@@ -8,6 +29,27 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/AssignmentResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseAssignmentTaskSummary" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AssignmentTaskSummary"
           },
           "message" : {
             "type" : "string"
@@ -433,6 +475,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseProposedSession" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ProposedSession"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseTaskDraftResponse" : {
         "properties" : {
           "code" : {
@@ -557,12 +620,55 @@
           "newTask" : {
             "$ref" : "#/components/schemas/NewGroupTask"
           },
+          "remainingMinutes" : {
+            "exclusiveMinimum" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          },
           "taskId" : {
             "format" : "int64",
             "type" : "integer"
           }
         },
         "required" : [ "assigneeUserId" ],
+        "type" : "object"
+      },
+      "AssignmentDestinationResponse" : {
+        "properties" : {
+          "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AssignmentReasonRequest" : {
+        "properties" : {
+          "reason" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "reason" ],
+        "type" : "object"
+      },
+      "AssignmentReopenRequest" : {
+        "properties" : {
+          "reason" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "reason", "version" ],
         "type" : "object"
       },
       "AssignmentResponse" : {
@@ -579,11 +685,25 @@
             "enum" : [ "PENDING", "ACCEPTED", "DECLINED", "REVOKED" ],
             "type" : "string"
           },
+          "budgetMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
           },
           "declineReason" : {
+            "type" : "string"
+          },
+          "endedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "endedReasonCode" : {
+            "type" : "string"
+          },
+          "endedReasonText" : {
             "type" : "string"
           },
           "id" : {
@@ -801,6 +921,10 @@
           },
           "taskTitle" : {
             "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1356,7 +1480,7 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED" ],
+            "enum" : [ "TASK_ASSIGNED", "ASSIGNMENT_ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNMENT_REVOKED", "DEADLINE_REMINDER", "TASK_OVERDUE", "SCHEDULE_PROPOSAL_READY", "SCHEDULE_CONFLICT", "GROUP_INVITED", "GROUP_INVITE_ACCEPTED", "GROUP_INVITE_DECLINED", "GROUP_INVITE_REVOKED", "TASK_COMPLETED", "TASK_REOPENED", "TASK_CANCELLED", "ASSIGNMENT_MEMBERSHIP_ENDED" ],
             "type" : "string"
           }
         },
@@ -1648,6 +1772,17 @@
           }
         },
         "required" : [ "role" ],
+        "type" : "object"
+      },
+      "SessionCompleteRequest" : {
+        "properties" : {
+          "version" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "version" ],
         "type" : "object"
       },
       "SessionEditRequest" : {
@@ -2027,6 +2162,70 @@
         "tags" : [ "assignment-controller" ]
       }
     },
+    "/v1/assignments/tasks/{taskId}/cancel" : {
+      "post" : {
+        "operationId" : "cancelTask",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "taskId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignmentReopenRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssignmentTaskSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assignment-controller" ]
+      }
+    },
+    "/v1/assignments/{id}" : {
+      "get" : {
+        "operationId" : "getAssignmentDestination",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssignmentDestinationResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assignment-controller" ]
+      }
+    },
     "/v1/assignments/{id}/accept" : {
       "post" : {
         "operationId" : "acceptAssignment",
@@ -2091,6 +2290,43 @@
         "tags" : [ "assignment-controller" ]
       }
     },
+    "/v1/assignments/{id}/reopen" : {
+      "post" : {
+        "operationId" : "reopenTask",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignmentReopenRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssignmentResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "assignment-controller" ]
+      }
+    },
     "/v1/assignments/{id}/revoke" : {
       "post" : {
         "operationId" : "revokeAssignment",
@@ -2103,6 +2339,16 @@
             "type" : "integer"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssignmentReasonRequest"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -3427,6 +3673,43 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseProposalBatchResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/v1/schedules/sessions/{id}/complete" : {
+      "post" : {
+        "operationId" : "completeSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SessionCompleteRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseProposedSession"
                 }
               }
             },

@@ -16,6 +16,8 @@ import group16.webapp.modules.task.dto.TaskStatusRequest;
 import group16.webapp.modules.task.dto.TaskUpdateRequest;
 import group16.webapp.modules.task.entity.TaskEntity;
 import group16.webapp.modules.task.repository.TaskRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -24,6 +26,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -44,6 +47,10 @@ public class TaskService implements TaskApi {
 
     private final TaskRepository taskRepository;
     private final Clock clock;
+
+    /** Shared EntityManager injected by Spring; null in plain unit tests that build the service by hand. */
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Autowired
     public TaskService(TaskRepository taskRepository) {
@@ -221,14 +228,47 @@ public class TaskService implements TaskApi {
         return toSummary(taskRepository.saveAndFlush(entity));
     }
 
+    /** Locks the group task row and re-reads it, so a copy managed before the lock cannot hide a committed change. */
+    private TaskEntity lockedGroupTask(Long taskId) {
+        TaskEntity entity = taskRepository.findGroupTaskForUpdate(taskId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (entityManager != null) {
+            entityManager.refresh(entity);
+        }
+        return entity;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TaskSummary lockGroupTask(Long taskId) {
+        return toSummary(lockedGroupTask(taskId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public TaskSummary transitionGroupTask(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
+                                           Integer expectedVersion) {
+        TaskEntity entity = lockedGroupTask(taskId);
+        // Status first, like changeGroupTaskStatus: a task in the wrong state is 409 DATA_CONFLICT even for a stale
+        // version, so a retry of a transition that already happened is never mistaken for a fresh one.
+        if (!allowedFrom.contains(entity.getStatus())) {
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        if (expectedVersion != null) {
+            checkVersion(entity, expectedVersion);
+        }
+        entity.setStatus(to);
+        return toSummary(taskRepository.saveAndFlush(entity));
+    }
+
     @Override
     @Transactional(readOnly = true)
     public Optional<Long> findActiveGroupTaskGroupId(Long taskId) {
         if (taskId == null) {
             return Optional.empty();
         }
-        return taskRepository.findByIdAndDeletedAtIsNull(taskId)
-                .map(TaskEntity::getGroupId);
+        // Scalar read: no entity is managed before a later locking read of the same row.
+        return taskRepository.findGroupIdByIdAndDeletedAtIsNull(taskId);
     }
 
     @Override

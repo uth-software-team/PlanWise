@@ -6,6 +6,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,8 +22,17 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
 
     Optional<TaskEntity> findByIdAndDeletedAtIsNull(Long id);
 
+    /** Scalar group id of a non-deleted task (empty for a missing, deleted or personal task); loads no entity. */
+    @Query("select t.groupId from TaskEntity t where t.id = :id and t.deletedAt is null")
+    Optional<Long> findGroupIdByIdAndDeletedAtIsNull(@Param("id") Long id);
+
     /** Non-deleted group task (AS-03); personal tasks are excluded. */
     Optional<TaskEntity> findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(Long id);
+
+    /** Non-deleted group task with a PESSIMISTIC_WRITE lock (SELECT ... FOR UPDATE): rank 4 of the WP-3 lock order. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TaskEntity t where t.id = :id and t.groupId is not null and t.deletedAt is null")
+    Optional<TaskEntity> findGroupTaskForUpdate(@Param("id") Long id);
 
     /** Non-deleted tasks of one group, any status (WP-2b read list). */
     Page<TaskEntity> findByGroupIdAndDeletedAtIsNull(Long groupId, Pageable pageable);

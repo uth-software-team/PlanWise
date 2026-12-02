@@ -32,6 +32,22 @@ public class ScheduleSession extends AuditableEntity {
     @Column(name = "version", nullable = false)
     private Integer version = 0;
 
+    /**
+     * Exact provenance of a group-task session (V18): the ACCEPTED assignment it was generated for. NULL for personal
+     * tasks and for every row created before V18; never inferred from task, user and timestamps. Immutable once set.
+     */
+    @Column(name = "assignment_id", updatable = false)
+    private Long assignmentId;
+
+    @Column(name = "cancel_reason", length = 32)
+    private String cancelReason;
+
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
+
+    @Column(name = "completed_at")
+    private Instant completedAt;
+
     public Long getProposalId() { return proposalId; }
     public void setProposalId(Long proposalId) { this.proposalId = proposalId; }
     public Long getTaskId() { return taskId; }
@@ -46,4 +62,21 @@ public class ScheduleSession extends AuditableEntity {
     public void setStatus(SessionStatus status) { this.status = status; }
     public Integer getVersion() { return version; }
     public void setVersion(Integer version) { this.version = version; }
+    public Long getAssignmentId() { return assignmentId; }
+    public void setAssignmentId(Long assignmentId) { this.assignmentId = assignmentId; }
+    public String getCancelReason() { return cancelReason; }
+    public Instant getCancelledAt() { return cancelledAt; }
+    public Instant getCompletedAt() { return completedAt; }
+
+    /** Cancels the session keeping its original times; {@code reason} is a short code (V18 cancel_reason). */
+    public void cancel(String reason, Instant now) {
+        this.status = SessionStatus.CANCELLED;
+        this.cancelReason = reason;
+        this.cancelledAt = now;
+    }
+
+    public void complete(Instant now) {
+        this.status = SessionStatus.COMPLETED;
+        this.completedAt = now;
+    }
 }

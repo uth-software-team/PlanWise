@@ -203,7 +203,7 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
                 100L, 50L,
                 Instant.parse("2026-11-24T02:30:00Z"),
                 Instant.parse("2026-11-24T03:30:00Z"),
-                SessionStatus.CONFIRMED
+                SessionStatus.CONFIRMED, 0, null
         ));
         TASK_SUMMARIES.add(new TaskSummary(
                 50L, null, "Write Architecture Doc",

@@ -7,6 +7,7 @@ import group16.webapp.common.util.SecurityUtils;
 import group16.webapp.modules.schedule.dto.ConfirmRequest;
 import group16.webapp.modules.schedule.dto.GenerateScheduleRequest;
 import group16.webapp.modules.schedule.dto.ProposalBatchResponse;
+import group16.webapp.modules.schedule.dto.SessionCompleteRequest;
 import group16.webapp.modules.schedule.dto.SessionEditRequest;
 import group16.webapp.modules.schedule.service.ScheduleService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -99,6 +100,19 @@ public class ScheduleController {
             @PathVariable Long proposalId, @Valid @RequestBody ConfirmRequest request) {
         Long userId = SecurityUtils.requireCurrentUserId();
         return ApiResponse.ok(scheduleService.confirmProposal(userId, proposalId, request));
+    }
+
+    /**
+     * Records the explicit completion of one CONFIRMED session of the caller at any time (before its start, in progress or after its end): {@code completedAt} is the time of the call, the planned times stay, the whole planned duration is credited once to the session's assignment and the part after the call is freed for scheduling ({@code version} =
+     * session version). Separate from completing the task. 404 for a session that is not the caller's; 409
+     * STALE_VERSION for an old version; 409 DATA_CONFLICT when it is not CONFIRMED or its
+     * assignment cannot be shown to have been eligible when the session ended.
+     */
+    @PostMapping("/sessions/{id}/complete")
+    public ApiResponse<ProposalBatchResponse.ProposedSession> completeSession(
+            @PathVariable Long id, @Valid @RequestBody SessionCompleteRequest request) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(scheduleService.completeSession(userId, id, request.version()));
     }
 
     /** Present and well-formed, but empty or reversed: half-open ranges need {@code start < end}. */

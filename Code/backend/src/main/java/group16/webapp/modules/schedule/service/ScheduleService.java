@@ -26,8 +26,10 @@ import group16.webapp.modules.schedule.repository.ScheduleSessionRepository;
 import group16.webapp.modules.task.api.SchedulableTask;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskSummary;
+import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
@@ -44,6 +46,10 @@ public class ScheduleService implements ScheduleApi {
 
     private static final List<SessionStatus> COMMITTED_STATUSES = List.of(SessionStatus.CONFIRMED, SessionStatus.COMPLETED);
 
+    /** Cancel reason codes of sessions/proposals (V18 cancel_reason). */
+    static final String CANCEL_SUPERSEDED = "SUPERSEDED";
+    static final String CANCEL_DISCARDED = "USER_DISCARDED";
+
     private final ScheduleProposalRepository proposalRepository;
     private final ScheduleSessionRepository sessionRepository;
     private final ObjectProvider<AvailabilityApi> availabilityApiProvider;
@@ -53,6 +59,8 @@ public class ScheduleService implements ScheduleApi {
     private final ObjectProvider<NotificationApi> notificationApiProvider;
     private final SchedulingEngine schedulingEngine;
     private final ConstraintValidator constraintValidator;
+    private final ScheduleRestartCoordinator restartCoordinator;
+    private final EntityManager entityManager;
 
     public ScheduleService(
             ScheduleProposalRepository proposalRepository,
@@ -63,8 +71,12 @@ public class ScheduleService implements ScheduleApi {
             ObjectProvider<UserApi> userApiProvider,
             ObjectProvider<NotificationApi> notificationApiProvider,
             SchedulingEngine schedulingEngine,
-            ConstraintValidator constraintValidator
+            ConstraintValidator constraintValidator,
+            ScheduleRestartCoordinator restartCoordinator,
+            EntityManager entityManager
     ) {
+        this.restartCoordinator = restartCoordinator;
+        this.entityManager = entityManager;
         this.proposalRepository = proposalRepository;
         this.sessionRepository = sessionRepository;
         this.availabilityApiProvider = availabilityApiProvider;
@@ -76,8 +88,16 @@ public class ScheduleService implements ScheduleApi {
         this.constraintValidator = constraintValidator;
     }
 
-    @Transactional
+    /**
+     * Runs in a fresh transaction per attempt (see {@link ScheduleRestartCoordinator}): two Generates for an owner
+     * with no draft serialize on the single-active-draft unique index and the loser is retried once it can see the
+     * winner's draft; with a draft, the draft row is locked first.
+     */
     public ProposalBatchResponse generateProposal(Long userId, GenerateScheduleRequest request) {
+        return restartCoordinator.execute(() -> doGenerateProposal(userId, request));
+    }
+
+    private ProposalBatchResponse doGenerateProposal(Long userId, GenerateScheduleRequest request) {
         if (!request.windowStart().isBefore(request.windowEnd())
                 || DateUtils.exceedsMaxQueryRange(request.windowStart(), request.windowEnd())) {
             throw new AppException(ErrorCode.INVALID_TIME_RANGE);
@@ -89,20 +109,25 @@ public class ScheduleService implements ScheduleApi {
 
         Instant now = Instant.now();
 
-        proposalRepository.findByUserIdAndStatus(userId, ProposalStatus.PROPOSED).ifPresent(existing -> {
-            existing.setStatus(ProposalStatus.CANCELLED);
+        // Lock the owner's draft before reading any schedule data: a Confirm/Discard that holds it commits first, so
+        // the committed sessions read below include a just-confirmed batch. A batch finished meanwhile no longer
+        // matches the PROPOSED predicate and is left alone.
+        proposalRepository.findActiveForUpdate(userId).ifPresent(existing -> {
+            existing.cancel(CANCEL_SUPERSEDED);
             proposalRepository.saveAndFlush(existing);
             List<ScheduleSession> oldSessions = sessionRepository.findByProposalIdOrderByStartAtAsc(existing.getId());
             for (ScheduleSession s : oldSessions) {
                 if (s.getStatus() == SessionStatus.PROPOSED) {
-                    s.setStatus(SessionStatus.CANCELLED);
+                    s.cancel(CANCEL_SUPERSEDED, now);
                 }
             }
             sessionRepository.saveAllAndFlush(oldSessions);
         });
 
         AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
-        Set<Long> acceptedGroupTaskIds = assignmentApi != null ? assignmentApi.acceptedTaskIds(userId) : Set.of();
+        Map<Long, AssignmentApi.EligibleAssignment> assignmentsByTask =
+                assignmentApi != null ? assignmentApi.eligibleAssignmentsByTask(userId) : Map.of();
+        Set<Long> acceptedGroupTaskIds = assignmentsByTask.keySet();
 
         TaskApi taskApi = taskApiProvider.getIfAvailable();
         List<SchedulableTask> allSchedulable = taskApi != null ? taskApi.schedulableTasks(userId, acceptedGroupTaskIds) : List.of();
@@ -115,7 +140,7 @@ public class ScheduleService implements ScheduleApi {
                     .toList();
         }
 
-        Map<Long, Integer> remainingByTask = computeRemainingMinutes(userId, targetTasks);
+        Map<Long, Integer> remainingByTask = computeRemainingMinutes(userId, targetTasks, assignmentsByTask);
 
         List<TimeRange> availIntervals = availabilityApi.availableIntervals(userId, request.windowStart(), request.windowEnd());
         List<TimeRange> fixedEvents = availabilityApi.fixedEventOccurrences(userId, request.windowStart(), request.windowEnd());
@@ -123,7 +148,8 @@ public class ScheduleService implements ScheduleApi {
                 .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(
                         userId, COMMITTED_STATUSES, request.windowEnd(), request.windowStart())
                 .stream()
-                .map(s -> new TimeRange(s.getStartAt(), s.getEndAt()))
+                .map(ScheduleService::busyRange)
+                .filter(Objects::nonNull)
                 .toList();
 
         List<TimeRange> allBusy = new ArrayList<>(fixedEvents);
@@ -151,6 +177,9 @@ public class ScheduleService implements ScheduleApi {
             session.setProposalId(proposal.getId());
             session.setTaskId(slot.taskId());
             session.setUserId(userId);
+            // Exact provenance: the ACCEPTED assignment this group-task session is generated for (null: personal).
+            AssignmentApi.EligibleAssignment assignment = assignmentsByTask.get(slot.taskId());
+            session.setAssignmentId(assignment == null ? null : assignment.assignmentId());
             session.setStartAt(slot.startAt());
             session.setEndAt(slot.endAt());
             session.setStatus(SessionStatus.PROPOSED);
@@ -241,7 +270,11 @@ public class ScheduleService implements ScheduleApi {
             throw new AppException(ErrorCode.INVALID_TIME_RANGE);
         }
 
-        List<ConflictErrorDto> conflicts = checkHardConstraints(userId, validationOrder, Instant.now()).conflicts().stream()
+        AssignmentApi editAssignmentApi = assignmentApiProvider.getIfAvailable();
+        Map<Long, AssignmentApi.EligibleAssignment> editAssignments =
+                editAssignmentApi != null ? editAssignmentApi.eligibleAssignmentsByTask(userId) : Map.of();
+        List<ConflictErrorDto> conflicts = checkHardConstraints(userId, validationOrder, Instant.now(), editAssignments)
+                .conflicts().stream()
                 .filter(c -> Objects.equals(c.sessionId(), session.getId()))
                 .toList();
         if (!conflicts.isEmpty()) {
@@ -290,7 +323,8 @@ public class ScheduleService implements ScheduleApi {
 
     @Transactional
     public void discardProposal(Long userId, Long proposalId, int expectedVersion) {
-        ScheduleProposal proposal = proposalRepository.findByIdAndUserId(proposalId, userId)
+        // Same row lock as Confirm, Edit and Generate, so Discard and Confirm/Generate of one batch are serialized.
+        ScheduleProposal proposal = proposalRepository.findByIdAndUserIdForUpdate(proposalId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
 
         if (proposal.getStatus() != ProposalStatus.PROPOSED) {
@@ -299,21 +333,87 @@ public class ScheduleService implements ScheduleApi {
 
         verifyAndBumpBatchVersion(proposal, expectedVersion);
 
-        proposal.setStatus(ProposalStatus.CANCELLED);
+        proposal.cancel(CANCEL_DISCARDED);
         proposalRepository.save(proposal);
 
+        Instant now = Instant.now();
         List<ScheduleSession> sessions = sessionRepository.findByProposalIdOrderByStartAtAsc(proposal.getId());
         for (ScheduleSession s : sessions) {
             if (s.getStatus() == SessionStatus.PROPOSED) {
-                s.setStatus(SessionStatus.CANCELLED);
+                s.cancel(CANCEL_DISCARDED, now);
             }
         }
         sessionRepository.saveAll(sessions);
     }
 
-    @Transactional
+    /** Lock-set key of a batch: the groups of its group tasks and the assignments its sessions carry. */
+    private record ConfirmScope(Set<Long> groupIds, Set<Long> assignmentIds) {
+        boolean covers(ConfirmScope other) {
+            return groupIds.containsAll(other.groupIds) && assignmentIds.containsAll(other.assignmentIds);
+        }
+    }
+
+    private ConfirmScope scopeOf(Collection<Long> taskIds, Collection<Long> sessionAssignmentIds) {
+        Set<Long> groupIds = new TreeSet<>();
+        TaskApi taskApi = taskApiProvider.getIfAvailable();
+        if (taskApi != null && !taskIds.isEmpty()) {
+            for (TaskSummary task : taskApi.summaries(new HashSet<>(taskIds))) {
+                if (task.groupId() != null) {
+                    groupIds.add(task.groupId());
+                }
+            }
+        }
+        Set<Long> assignmentIds = new TreeSet<>();
+        for (Long id : sessionAssignmentIds) {
+            if (id != null) {
+                assignmentIds.add(id);
+            }
+        }
+        return new ConfirmScope(groupIds, assignmentIds);
+    }
+
+    private Map<Long, TaskSummary> summariesOf(List<ScheduleSession> sessions) {
+        TaskApi taskApi = taskApiProvider.getIfAvailable();
+        if (taskApi == null || sessions.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> taskIds = sessions.stream().map(ScheduleSession::getTaskId).distinct().toList();
+        return taskApi.summaries(taskIds).stream()
+                .collect(Collectors.toMap(TaskSummary::taskId, Function.identity()));
+    }
+
+    /**
+     * Confirm under the WP-3 lock protocol (group, assignment, proposal, task, session), restarted by
+     * {@link ScheduleRestartCoordinator} when its lock set must grow. Sessions are read once without locks only to
+     * discover the immutable scope (task group, session assignment_id); everything that decides the outcome
+     * (status, version, eligibility, inputs, remaining minutes) is read again under the locks.
+     */
     public ProposalBatchResponse confirmProposal(Long userId, Long proposalId, ConfirmRequest request) {
-        // Row lock first: a concurrent confirm of the same batch waits here, then sees the committed status/version.
+        return restartCoordinator.execute(() -> doConfirmProposal(userId, proposalId, request));
+    }
+
+    private ProposalBatchResponse doConfirmProposal(Long userId, Long proposalId, ConfirmRequest request) {
+        if (!proposalRepository.existsByIdAndUserId(proposalId, userId)) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        // Discovery reads scalars only: no entity may be managed before the locking reads below.
+        List<ScheduleSessionRepository.SessionScope> discovered = sessionRepository.findScopeByProposalId(proposalId);
+        ConfirmScope scope = scopeOf(
+                discovered.stream().map(ScheduleSessionRepository.SessionScope::getTaskId).toList(),
+                discovered.stream().map(ScheduleSessionRepository.SessionScope::getAssignmentId).toList());
+
+        // Ranks 1 and 2: groups FOR SHARE, then assignments FOR SHARE, each in ascending id order.
+        AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
+        Map<Long, AssignmentApi.ConfirmLock> locks = assignmentApi != null
+                && (!scope.groupIds().isEmpty() || !scope.assignmentIds().isEmpty())
+                ? assignmentApi.lockForConfirm(userId, scope.groupIds(), scope.assignmentIds())
+                : Map.of();
+
+        // Everything read so far (task rows of the discovery) may predate the locks just taken: drop it, so every
+        // read below hits the database again and sees what the writers that held the locks committed.
+        entityManager.clear();
+
+        // Rank 3: the proposal. A concurrent confirm of the same batch waits here, then sees the committed status.
         ScheduleProposal proposal = proposalRepository.findByIdAndUserIdForUpdate(proposalId, userId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
 
@@ -327,8 +427,33 @@ public class ScheduleService implements ScheduleApi {
         if (sessions.isEmpty()) {
             throw new AppException(ErrorCode.DATA_CONFLICT, "Cannot confirm an empty schedule proposal");
         }
+        Map<Long, TaskSummary> taskSummaries = summariesOf(sessions);
+        if (!scope.covers(scopeOf(sessions.stream().map(ScheduleSession::getTaskId).toList(),
+                sessions.stream().map(ScheduleSession::getAssignmentId).toList()))) {
+            // The batch needs a lock this attempt does not hold (an earlier rank): release everything and restart.
+            throw new ScheduleRestartCoordinator.RestartRequired();
+        }
+        for (ScheduleSession s : sessions) {
+            TaskSummary task = taskSummaries.get(s.getTaskId());
+            if (task != null && task.groupId() != null && s.getAssignmentId() == null) {
+                // A group-task session whose assignment cannot be established (created before V18): never
+                // confirmed on a guess; the owner generates a fresh batch.
+                throw new AppException(ErrorCode.DATA_CONFLICT,
+                        "This draft predates assignment tracking. Generate a new schedule proposal");
+            }
+        }
 
-        HardConstraintCheck check = checkHardConstraints(userId, sessions, Instant.now());
+        // Eligibility read under the locks: a session's assignment must be eligible and belong to its task.
+        Map<Long, AssignmentApi.EligibleAssignment> eligible = new HashMap<>();
+        for (ScheduleSession s : sessions) {
+            AssignmentApi.ConfirmLock lock = s.getAssignmentId() == null ? null : locks.get(s.getAssignmentId());
+            if (lock != null && lock.eligible() && Objects.equals(lock.taskId(), s.getTaskId())) {
+                eligible.put(s.getTaskId(),
+                        new AssignmentApi.EligibleAssignment(lock.assignmentId(), lock.taskId(), lock.budgetMinutes()));
+            }
+        }
+
+        HardConstraintCheck check = checkHardConstraints(userId, sessions, Instant.now(), eligible);
         if (!check.conflicts().isEmpty()) {
             throw AppException.conflicts(check.conflicts());
         }
@@ -348,6 +473,124 @@ public class ScheduleService implements ScheduleApi {
                 .collect(Collectors.toMap(TaskSummary::taskId, TaskSummary::title));
 
         return toBatchResponse(proposal, sessions, List.of(), titleMap);
+    }
+
+    /**
+     * Explicit completion of one CONFIRMED session by its owner, before its start, while it is in progress or after
+     * it ended. {@code completed_at} is the time of the action; the planned start and end are kept, the full planned
+     * duration is credited once to the session's original assignment (completed session duration, not measured work
+     * time), and the part after {@code completed_at} stops occupying time ({@link #busyRange}). The task status is
+     * not changed. Lock order: group SHARE, assignment FOR UPDATE (lifecycle_seq is incremented), session FOR UPDATE.
+     * Task completion does not block it: a past session is judged by the assignment's state at the session's end
+     * (open, or terminal with a known end time at or after it). A group-task session without assignment_id cannot
+     * be judged and fails closed with 409.
+     */
+    @Transactional
+    public ProposalBatchResponse.ProposedSession completeSession(Long userId, Long sessionId, int expectedVersion) {
+        // Scalar discovery: no session entity is managed before the locking read below.
+        ScheduleSessionRepository.SessionScope discovered = sessionRepository.findScopeByIdAndUserId(sessionId, userId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+
+        TaskApi taskApi = taskApiProvider.getIfAvailable();
+        List<TaskSummary> taskSummaries = taskApi != null ? taskApi.summaries(List.of(discovered.getTaskId())) : List.of();
+        boolean groupTask = !taskSummaries.isEmpty() && taskSummaries.get(0).groupId() != null;
+        AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
+        if (discovered.getAssignmentId() != null) {
+            if (assignmentApi == null) {
+                throw new AppException(ErrorCode.DATA_CONFLICT);
+            }
+            assignmentApi.lockForSessionCompletion(discovered.getAssignmentId(), userId, discovered.getTaskId(),
+                    discovered.getEndAt());
+        } else if (groupTask) {
+            throw new AppException(ErrorCode.DATA_CONFLICT,
+                    "The assignment of this session cannot be established");
+        }
+
+        ScheduleSession session = sessionRepository.findByIdAndUserIdForUpdate(sessionId, userId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        Instant now = Instant.now();
+        if (session.getStatus() != SessionStatus.CONFIRMED
+                || !Objects.equals(session.getAssignmentId(), discovered.getAssignmentId())) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Only CONFIRMED sessions can be completed");
+        }
+        if (!Objects.equals(session.getVersion(), expectedVersion)) {
+            throw new AppException(ErrorCode.STALE_VERSION);
+        }
+        session.complete(now);
+        session.setVersion(session.getVersion() + 1);
+        ScheduleSession saved = sessionRepository.saveAndFlush(session);
+        if (saved.getAssignmentId() != null) {
+            assignmentApi.recordSessionCompleted(saved.getAssignmentId(), saved.getId(),
+                    SlotCalculator.minutesBetween(saved.getStartAt(), saved.getEndAt()), userId, now);
+        }
+        return new ProposalBatchResponse.ProposedSession(
+                saved.getId(), saved.getTaskId(),
+                taskSummaries.isEmpty() ? "Task #" + saved.getTaskId() : taskSummaries.get(0).title(),
+                saved.getStartAt(), saved.getEndAt(), saved.getStatus(), saved.getVersion());
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SessionInvalidation invalidateForEndedAssignment(Long assignmentId, Long taskId, Long ownerUserId,
+                                                            boolean legacyScopeVerifiable, Instant now, String reason) {
+        // Rank 3: the owner's draft, then the session rows (the caller holds the group and assignment locks).
+        Optional<ScheduleProposal> draft = proposalRepository.findActiveForUpdate(ownerUserId);
+        int cancelled = 0;
+        int legacyCancelled = 0;
+        int legacySkipped = 0;
+
+        for (ScheduleSession s : sessionRepository.findByAssignmentIdAndStatusAndEndAtGreaterThan(
+                assignmentId, SessionStatus.CONFIRMED, now)) {
+            s.cancel(reason, now);
+            sessionRepository.save(s);
+            cancelled++;
+        }
+
+        List<ScheduleSession> legacy = sessionRepository
+                .findByUserIdAndTaskIdAndAssignmentIdIsNullAndStatusAndEndAtGreaterThan(
+                        ownerUserId, taskId, SessionStatus.CONFIRMED, now);
+        if (legacyScopeVerifiable) {
+            for (ScheduleSession s : legacy) {
+                s.cancel(reason, now);
+                sessionRepository.save(s);
+                legacyCancelled++;
+            }
+        } else {
+            legacySkipped = legacy.size();
+        }
+
+        if (draft.isPresent()) {
+            ScheduleProposal proposal = draft.get();
+            List<ScheduleSession> proposed = sessionRepository.findByProposalIdOrderByStartAtAsc(proposal.getId());
+            boolean affected = proposed.stream().anyMatch(s -> s.getStatus() == SessionStatus.PROPOSED
+                    && (Objects.equals(s.getAssignmentId(), assignmentId)
+                    || (legacyScopeVerifiable && s.getAssignmentId() == null && Objects.equals(s.getTaskId(), taskId))));
+            if (affected) {
+                // The whole draft is invalidated, not only the affected session (WP-3 policy).
+                for (ScheduleSession s : proposed) {
+                    if (s.getStatus() == SessionStatus.PROPOSED) {
+                        s.cancel(reason, now);
+                        sessionRepository.save(s);
+                        cancelled++;
+                    }
+                }
+                proposal.cancel(reason);
+                proposalRepository.save(proposal);
+            }
+        }
+        sessionRepository.flush();
+        return new SessionInvalidation(cancelled, legacyCancelled, legacySkipped);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int completedMinutes(Long assignmentId) {
+        int minutes = 0;
+        for (ScheduleSession s : sessionRepository.findByAssignmentIdAndStatusIn(
+                assignmentId, List.of(SessionStatus.COMPLETED))) {
+            minutes += SlotCalculator.minutesBetween(s.getStartAt(), s.getEndAt());
+        }
+        return minutes;
     }
 
     @Transactional(readOnly = true)
@@ -380,8 +623,20 @@ public class ScheduleService implements ScheduleApi {
         return sessionRepository
                 .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(userId, COMMITTED_STATUSES, end, start)
                 .stream()
-                .map(s -> new ScheduledSession(s.getId(), s.getTaskId(), s.getStartAt(), s.getEndAt(), s.getStatus()))
+                .map(s -> new ScheduledSession(s.getId(), s.getTaskId(), s.getStartAt(), s.getEndAt(), s.getStatus(),
+                        s.getVersion(), s.getCompletedAt()))
                 .toList();
+    }
+
+    /**
+     * The time a committed session still occupies, for scheduling inputs (Generate, Edit, Confirm): its planned
+     * interval, shortened to the completion time when the owner completed it early, and nothing at all when it was
+     * completed at or before its start. The session itself, its planned times and its credited minutes are untouched.
+     */
+    private static TimeRange busyRange(ScheduleSession s) {
+        Instant end = s.getStatus() == SessionStatus.COMPLETED && s.getCompletedAt() != null
+                && s.getCompletedAt().isBefore(s.getEndAt()) ? s.getCompletedAt() : s.getEndAt();
+        return end.isAfter(s.getStartAt()) ? new TimeRange(s.getStartAt(), end) : null;
     }
 
     private record HardConstraintCheck(List<ConflictErrorDto> conflicts, Map<Long, TaskSummary> summaries) {}
@@ -390,7 +645,8 @@ public class ScheduleService implements ScheduleApi {
      * Re-reads availability, fixed events, committed sessions and task eligibility, then checks HC-01..HC-08 (HC-04 in the
      * user's current timezone) for {@code sessions} (shared by edit, BR-10, and confirm, BR-11).
      */
-    private HardConstraintCheck checkHardConstraints(Long userId, List<ScheduleSession> sessions, Instant now) {
+    private HardConstraintCheck checkHardConstraints(Long userId, List<ScheduleSession> sessions, Instant now,
+                                                     Map<Long, AssignmentApi.EligibleAssignment> eligibleByTask) {
         Instant minStart = sessions.stream().map(ScheduleSession::getStartAt).min(Instant::compareTo).orElseThrow();
         Instant maxEnd = sessions.stream().map(ScheduleSession::getEndAt).max(Instant::compareTo).orElseThrow();
 
@@ -400,16 +656,18 @@ public class ScheduleService implements ScheduleApi {
         List<TimeRange> existingCommitted = sessionRepository
                 .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(userId, COMMITTED_STATUSES, maxEnd, minStart)
                 .stream()
-                .map(s -> new TimeRange(s.getStartAt(), s.getEndAt()))
+                .map(ScheduleService::busyRange)
+                .filter(Objects::nonNull)
                 .toList();
 
-        AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
-        Set<Long> acceptedGroupIds = assignmentApi != null ? assignmentApi.acceptedTaskIds(userId) : Set.of();
+        // Group tasks count only through an eligible assignment: Confirm passes the ones read under its locks,
+        // Edit the unlocked read of Generate's.
+        Set<Long> acceptedGroupIds = eligibleByTask.keySet();
 
         TaskApi taskApi = taskApiProvider.getIfAvailable();
         List<SchedulableTask> schedulableTasks = taskApi != null ? taskApi.schedulableTasks(userId, acceptedGroupIds) : List.of();
         Set<Long> schedulableTaskIds = schedulableTasks.stream().map(SchedulableTask::taskId).collect(Collectors.toSet());
-        Map<Long, Integer> remainingMinutes = computeRemainingMinutes(userId, schedulableTasks);
+        Map<Long, Integer> remainingMinutes = computeRemainingMinutes(userId, schedulableTasks, eligibleByTask);
 
         List<Long> taskIds = sessions.stream().map(ScheduleSession::getTaskId).distinct().toList();
         Map<Long, TaskSummary> summaryMap = taskApi != null
@@ -430,7 +688,14 @@ public class ScheduleService implements ScheduleApi {
         proposal.setVersion(proposal.getVersion() + 1);
     }
 
-    private Map<Long, Integer> computeRemainingMinutes(Long userId, List<SchedulableTask> tasks) {
+    /**
+     * Remaining minutes per task. A group task with an eligible assignment that has a scheduling budget (V18) uses
+     * {@code budget - CONFIRMED and COMPLETED minutes of that assignment}; CANCELLED and PROPOSED sessions never
+     * consume it. Personal tasks and legacy assignments (no budget) keep the task-level rule: estimate minus the
+     * owner's CONFIRMED and COMPLETED minutes of that task.
+     */
+    private Map<Long, Integer> computeRemainingMinutes(Long userId, List<SchedulableTask> tasks,
+                                                       Map<Long, AssignmentApi.EligibleAssignment> eligibleByTask) {
         if (tasks.isEmpty()) {
             return new HashMap<>();
         }
@@ -444,8 +709,18 @@ public class ScheduleService implements ScheduleApi {
 
         Map<Long, Integer> remaining = new HashMap<>();
         for (SchedulableTask t : tasks) {
-            int alreadyScheduled = committedMinutesByTask.getOrDefault(t.taskId(), 0);
-            remaining.put(t.taskId(), Math.max(0, t.estimatedDurationMinutes() - alreadyScheduled));
+            AssignmentApi.EligibleAssignment assignment = eligibleByTask.get(t.taskId());
+            if (assignment != null && assignment.budgetMinutes() != null) {
+                int charged = 0;
+                for (ScheduleSession s : sessionRepository.findByAssignmentIdAndStatusIn(
+                        assignment.assignmentId(), COMMITTED_STATUSES)) {
+                    charged += SlotCalculator.minutesBetween(s.getStartAt(), s.getEndAt());
+                }
+                remaining.put(t.taskId(), Math.max(0, assignment.budgetMinutes() - charged));
+            } else {
+                int alreadyScheduled = committedMinutesByTask.getOrDefault(t.taskId(), 0);
+                remaining.put(t.taskId(), Math.max(0, t.estimatedDurationMinutes() - alreadyScheduled));
+            }
         }
         return remaining;
     }
