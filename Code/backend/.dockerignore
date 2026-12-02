@@ -1,0 +1,12 @@
+.env
+.env.*
+.git
+.gradle
+build/
+bin/
+out/
+.idea/
+.vscode/
+src/test/
+*.md
+compose.yaml
