@@ -102,7 +102,7 @@ Before any task, run `git status` and `git rev-parse --abbrev-ref HEAD`. If any 
 - Staged/tracked `.env`, keys, or build output.
 - Hooks not installed (`git config core.hooksPath` != `scripts/git-hooks`) -> tell user to run `bash scripts/install-hooks.sh`.
 - User asks to push to `main`/`develop`, force push, or merge without PR -> refuse and explain the PR flow.
-  Enforcement layers: local hooks in `scripts/git-hooks/`, CI in `.github/workflows/gitflow-check.yml`, GitHub branch protection. Never bypass them (`--no-verify`, `ALLOW_PROTECTED_PUSH`) unless the user explicitly approves.
+  Enforcement layers: local hooks in `scripts/git-hooks/`, CI in `.github/workflows/ci.yml` (workflow name `gitflow-check`), GitHub branch protection. Never bypass them (`--no-verify`, `ALLOW_PROTECTED_PUSH`) unless the user explicitly approves.
 
 **Commits** (Conventional Commits, English, imperative)
 `type(scope): summary` — types: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `build`. Scope = module, e.g. `feat(schedule): add conflict check on confirm`.

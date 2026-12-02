@@ -131,7 +131,7 @@ Copy `Code/backend/.env.example` thành `Code/backend/.env` rồi chỉnh (scrip
 
 **Kiểm tra tự động**
 - *Git hooks* (`scripts/git-hooks/`, cài bằng `bash scripts/install-hooks.sh`): chặn commit/push thẳng lên `main`/`develop`, chặn commit `.env`/key/build output, bắt commit message đúng Conventional Commits, kiểm tra tên nhánh.
-- *CI* (`.github/workflows/gitflow-check.yml`): mỗi PR được kiểm tra tên nhánh, nhánh đích, commit message, file nhạy cảm và chạy `./gradlew build`.
+- *CI* (`.github/workflows/ci.yml`, workflow `gitflow-check`): mỗi PR được kiểm tra tên nhánh, nhánh đích, commit message, file nhạy cảm và chạy `./gradlew build`.
 - *Branch protection* trên GitHub: `main`/`develop` chỉ nhận thay đổi qua PR đã được review và CI pass.
 
 **Luồng cơ bản**
