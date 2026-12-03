@@ -16,8 +16,8 @@ import {
   useGroupEventInbox,
 } from '../groupEventsStore'
 
-/** Invitee's inbox of shared group event invitations (/groups/events). */
-export function GroupEventsInboxPage() {
+/** Invitee's inbox of shared group event invitations (/groups/events, or embedded in /events). */
+export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean }) {
   const state = useGroupEventInbox()
   const current = useCurrentUser()
   const accountZone = resolveTimeZone(
@@ -36,33 +36,59 @@ export function GroupEventsInboxPage() {
   }
 
   return (
-    <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
-      <Link
-        to="/groups"
-        className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      >
-        <ChevronLeft aria-hidden="true" className="size-4" />
-        Tất cả nhóm
-      </Link>
+    <section
+      aria-labelledby={embedded ? undefined : 'page-title'}
+      aria-label={embedded ? 'Sự kiện nhóm của tôi' : undefined}
+      className={embedded ? 'w-full' : 'mx-auto w-full max-w-6xl'}
+    >
+      {!embedded && (
+        <>
+          <Link
+            to="/groups"
+            className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <ChevronLeft aria-hidden="true" className="size-4" />
+            Tất cả nhóm
+          </Link>
 
-      <PageHeader
-        className="mt-2"
-        eyebrow="Không gian cộng tác"
-        title="Lịch chung của tôi"
-        description="Phản hồi lời mời tham gia các sự kiện chung từ nhóm của bạn."
-        actions={
+          <PageHeader
+            className="mt-2"
+            eyebrow="Không gian cộng tác"
+            title="Lịch chung của tôi"
+            description="Phản hồi lời mời tham gia các sự kiện chung từ nhóm của bạn."
+            actions={
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11"
+                disabled={state.status === 'loading'}
+                onClick={() => loadGroupEventInboxPage(state.page)}
+              >
+                <RefreshCw aria-hidden="true" />
+                Tải lại
+              </Button>
+            }
+          />
+        </>
+      )}
+
+      {embedded && (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            Phản hồi lời mời tham gia các sự kiện chung từ nhóm của bạn.
+          </p>
           <Button
             type="button"
             variant="outline"
-            className="h-11"
+            size="sm"
             disabled={state.status === 'loading'}
             onClick={() => loadGroupEventInboxPage(state.page)}
           >
-            <RefreshCw aria-hidden="true" />
+            <RefreshCw aria-hidden="true" className="size-4" />
             Tải lại
           </Button>
-        }
-      />
+        </div>
+      )}
 
       {actionError && (
         <div

@@ -372,7 +372,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/fixed-events/{id}": {
+    "/v1/fixed-events/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -380,6 +380,22 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        put?: never;
+        post: operations["preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/fixed-events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getFixedEvent"];
         put: operations["updateFixedEvent"];
         post?: never;
         delete: operations["deleteFixedEvent"];
@@ -806,6 +822,22 @@ export interface paths {
         patch: operations["markRead"];
         trace?: never;
     };
+    "/v1/schedules/alternatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["alternatives"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/schedules/conflicts/{id}": {
         parameters: {
             query?: never;
@@ -839,6 +871,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/schedules/manual-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createTaskWithSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/schedules/proposals/{proposalId}": {
         parameters: {
             query?: never;
@@ -850,6 +898,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["discardProposal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/schedules/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["placeSession"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -868,7 +932,7 @@ export interface paths {
         delete: operations["deleteSession"];
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["moveSession"];
         trace?: never;
     };
     "/v1/schedules/sessions/{id}/complete": {
@@ -897,6 +961,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/schedules/{proposalId}/confirm-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmPreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -971,6 +1051,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Alternative: {
+            /** Format: int64 */
+            distanceMinutes?: number;
+            /** Format: date-time */
+            endAt?: string;
+            /** Format: date-time */
+            startAt?: string;
+        };
         AlternativeCluster: {
             /** Format: int32 */
             availableCount?: number;
@@ -981,6 +1069,36 @@ export interface components {
             /** Format: date-time */
             startAt?: string;
             times?: components["schemas"]["ClusterTime"][];
+        };
+        AlternativesRequest: {
+            /** Format: date-time */
+            around?: string;
+            /** Format: int32 */
+            durationMinutes: number;
+            /** Format: int64 */
+            excludeSessionId?: number;
+            /** Format: int32 */
+            limit?: number;
+            /** Format: int32 */
+            searchDays?: number;
+            /** Format: int64 */
+            taskId: number;
+        };
+        AlternativesResponse: {
+            alternatives?: components["schemas"]["Alternative"][];
+            noSlotReason?: string;
+            /** Format: date-time */
+            searchedFrom?: string;
+            /** Format: date-time */
+            searchedUntil?: string;
+        };
+        ApiResponseAlternativesResponse: {
+            code?: string;
+            data?: components["schemas"]["AlternativesResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
         };
         ApiResponseAssignmentDestinationResponse: {
             code?: string;
@@ -1038,9 +1156,25 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseConfirmPreviewResponse: {
+            code?: string;
+            data?: components["schemas"]["ConfirmPreviewResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseDashboardSummaryResponse: {
             code?: string;
             data?: components["schemas"]["DashboardSummaryResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponseFixedEventPreviewResponse: {
+            code?: string;
+            data?: components["schemas"]["FixedEventPreviewResponse"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -1129,6 +1263,14 @@ export interface components {
         ApiResponseListGroupSummaryResponse: {
             code?: string;
             data?: components["schemas"]["GroupSummaryResponse"][];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        ApiResponseManualSessionResponse: {
+            code?: string;
+            data?: components["schemas"]["ManualSessionResponse"];
             message?: string;
             success?: boolean;
             /** Format: date-time */
@@ -1433,11 +1575,14 @@ export interface components {
             endAt?: string;
             /** Format: int64 */
             fixedEventId?: number;
+            location?: string;
+            occurrenceKey?: string;
             /** @enum {string} */
-            recurrenceType?: "ONCE" | "WEEKLY";
+            recurrenceType?: "ONCE" | "WEEKLY" | "CUSTOM";
             /** Format: date-time */
             startAt?: string;
             title?: string;
+            url?: string;
         };
         CalendarGroupEvent: {
             /** Format: date-time */
@@ -1524,9 +1669,29 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
+        ConfirmPreviewResponse: {
+            conflicts?: components["schemas"]["ConflictErrorDto"][];
+            /** Format: int64 */
+            proposalId?: number;
+            replacements?: components["schemas"]["ReplacedSession"][];
+            selected?: components["schemas"]["ProposedSession"][];
+            unselected?: components["schemas"]["ProposedSession"][];
+            valid?: boolean;
+            /** Format: int32 */
+            version?: number;
+        };
         ConfirmRequest: {
+            replacements?: components["schemas"]["Replacement"][];
+            sessionIds?: number[];
             /** Format: int32 */
             version: number;
+        };
+        ConflictErrorDto: {
+            /** @enum {string} */
+            code?: "SESSION_OVERLAP" | "FIXED_EVENT_OVERLAP" | "OUTSIDE_AVAILABILITY" | "DEADLINE_EXCEEDED" | "PAST_TIME" | "DURATION_EXCEEDED" | "TASK_NOT_SCHEDULABLE" | "INVALID_TIME_RANGE";
+            message?: string;
+            /** Format: int64 */
+            sessionId?: number;
         };
         DailyWindow: {
             /** Format: time-local */
@@ -1577,6 +1742,12 @@ export interface components {
             /** Format: int64 */
             userId: number;
         };
+        FixedEventPreviewResponse: {
+            /** Format: int32 */
+            droppedExceptions?: number;
+            occurrences?: components["schemas"]["PreviewOccurrence"][];
+            truncated?: boolean;
+        };
         /** @description ONCE requires startAt and endAt and must not send dayOfWeek, startTime or endTime. WEEKLY requires dayOfWeek, startTime and endTime and must not send startAt or endAt. A missing or not allowed field is 400 INVALID_INPUT with data = { field: message } naming each such field; start not before end is 400 INVALID_TIME_RANGE. */
         FixedEventRequest: {
             /** Format: int32 */
@@ -1589,14 +1760,21 @@ export interface components {
             endAt?: string;
             /** Format: time-local */
             endTime?: string;
+            location?: string;
             note?: string;
+            occurrenceKey?: string;
             /** @enum {string} */
-            recurrenceType: "ONCE" | "WEEKLY";
+            recurrenceType: "ONCE" | "WEEKLY" | "CUSTOM";
+            rule?: components["schemas"]["RecurrenceRule"];
+            /** @enum {string} */
+            scope?: "ALL" | "THIS_ONLY" | "THIS_AND_FOLLOWING";
             /** Format: date-time */
             startAt?: string;
             /** Format: time-local */
             startTime?: string;
+            timeZone?: string;
             title: string;
+            url?: string;
         } & ({
             /** @enum {unknown} */
             recurrenceType: "ONCE";
@@ -1609,6 +1787,8 @@ export interface components {
             createdAt?: string;
             /** Format: int32 */
             dayOfWeek?: number;
+            /** Format: int32 */
+            droppedExceptions?: number;
             /** Format: date */
             effectiveFrom?: string;
             /** Format: date */
@@ -1619,17 +1799,24 @@ export interface components {
             endTime?: string;
             /** Format: int64 */
             id?: number;
+            location?: string;
             note?: string;
+            overlapCheck?: components["schemas"]["OverlapCheck"];
+            /** Format: int64 */
+            pastSeriesId?: number;
             /** @enum {string} */
-            recurrenceType?: "ONCE" | "WEEKLY";
+            recurrenceType?: "ONCE" | "WEEKLY" | "CUSTOM";
+            rule?: components["schemas"]["RecurrenceRule"];
             /** Format: date-time */
             startAt?: string;
             /** Format: time-local */
             startTime?: string;
+            timeZone?: string;
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
-            warnings?: "SESSION_AFFECTED"[];
+            url?: string;
+            warnings?: ("SESSION_AFFECTED" | "EVENT_OVERLAP")[];
         };
         ForgotPasswordRequest: {
             /** Format: email */
@@ -1873,6 +2060,27 @@ export interface components {
             email: string;
             password: string;
         };
+        ManualSessionRequest: {
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: int64 */
+            taskId: number;
+        };
+        ManualSessionResponse: {
+            /** Format: int32 */
+            remainingAutoMinutes?: number;
+            session?: components["schemas"]["SessionView"];
+            warnings?: components["schemas"]["SessionWarning"][];
+        };
+        ManualTaskSessionRequest: {
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            startAt: string;
+            task: components["schemas"]["TaskCreateRequest"];
+        };
         MemberBusy: {
             busy?: components["schemas"]["BusyInterval"][];
             /** Format: int64 */
@@ -1936,6 +2144,14 @@ export interface components {
             /** Format: date-time */
             startAt?: string;
             utcOffset?: string;
+        };
+        OverlapCheck: {
+            /** Format: date-time */
+            checkedFrom?: string;
+            /** Format: date-time */
+            checkedUntil?: string;
+            /** Format: int32 */
+            overlappingOccurrences?: number;
         };
         PageResponseAssignmentHistoryItemResponse: {
             content?: components["schemas"]["AssignmentHistoryItemResponse"][];
@@ -2039,6 +2255,13 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
+        PreviewOccurrence: {
+            /** Format: date-time */
+            endAt?: string;
+            occurrenceKey?: string;
+            /** Format: date-time */
+            startAt?: string;
+        };
         ProfileUpdateRequest: {
             fullName: string;
             /** Format: time-local */
@@ -2058,6 +2281,7 @@ export interface components {
             horizonStart?: string;
             /** Format: int64 */
             proposalId?: number;
+            replacedSessions?: components["schemas"]["ReplacedSession"][];
             sessions?: components["schemas"]["ProposedSession"][];
             /** @enum {string} */
             status?: "PROPOSED" | "CONFIRMED" | "CANCELLED";
@@ -2087,6 +2311,27 @@ export interface components {
             remainingMinutesMin?: number;
             required?: boolean;
         };
+        RecurrenceRule: {
+            /** Format: int32 */
+            count?: number;
+            /** @enum {string} */
+            endMode?: "NEVER" | "UNTIL" | "COUNT";
+            /** Format: int32 */
+            interval?: number;
+            /** Format: int32 */
+            monthDay?: number;
+            /** @enum {string} */
+            monthMode?: "DAY_OF_MONTH" | "NTH_WEEKDAY";
+            /** Format: int32 */
+            nth?: number;
+            /** Format: int32 */
+            nthWeekday?: number;
+            /** @enum {string} */
+            unit?: "DAY" | "WEEK" | "MONTH";
+            /** Format: date */
+            until?: string;
+            weekdays?: number[];
+        };
         ReferenceLink: {
             label?: string;
             url?: string;
@@ -2097,6 +2342,30 @@ export interface components {
             fullName: string;
             password: string;
             timezone?: string;
+        };
+        ReplacedSession: {
+            /** Format: date-time */
+            newEndAt?: string;
+            /** Format: date-time */
+            newStartAt?: string;
+            /** Format: date-time */
+            oldEndAt?: string;
+            /** Format: date-time */
+            oldStartAt?: string;
+            /** Format: int64 */
+            replacedBySessionId?: number;
+            /** Format: int64 */
+            sessionId?: number;
+            /** Format: int64 */
+            taskId?: number;
+        };
+        Replacement: {
+            /** Format: int64 */
+            proposedSessionId: number;
+            /** Format: int64 */
+            replacesSessionId: number;
+            /** Format: int32 */
+            replacesSessionVersion: number;
         };
         ResendVerificationRequest: {
             /** Format: email */
@@ -2145,6 +2414,39 @@ export interface components {
             startAt: string;
             /** Format: int32 */
             version: number;
+        };
+        SessionMoveRequest: {
+            /** Format: date-time */
+            endAt: string;
+            /** Format: date-time */
+            startAt: string;
+            /** Format: int32 */
+            version: number;
+        };
+        SessionView: {
+            /** Format: int64 */
+            assignmentId?: number;
+            /** Format: date-time */
+            endAt?: string;
+            manualIntent?: boolean;
+            /** Format: int64 */
+            sessionId?: number;
+            /** @enum {string} */
+            source?: "ENGINE" | "MANUAL";
+            /** Format: date-time */
+            startAt?: string;
+            /** @enum {string} */
+            status?: "PROPOSED" | "CONFIRMED" | "COMPLETED" | "CANCELLED";
+            /** Format: int64 */
+            taskId?: number;
+            taskTitle?: string;
+            /** Format: int32 */
+            version?: number;
+        };
+        SessionWarning: {
+            /** @enum {string} */
+            code?: "SESSION_OVERLAP" | "FIXED_EVENT_OVERLAP" | "OUTSIDE_AVAILABILITY" | "DEADLINE_EXCEEDED" | "PAST_TIME" | "DURATION_EXCEEDED" | "TASK_NOT_SCHEDULABLE" | "INVALID_TIME_RANGE";
+            message?: string;
         };
         TaskCreateRequest: {
             /** @enum {string} */
@@ -2230,7 +2532,7 @@ export interface components {
             /** Format: int32 */
             missingMinutes?: number;
             /** @enum {string} */
-            reason?: "DEADLINE_PASSED" | "INSUFFICIENT_TIME";
+            reason?: "DEADLINE_PASSED" | "INSUFFICIENT_TIME" | "NOT_SELECTED";
             /** Format: int64 */
             taskId?: number;
             taskTitle?: string;
@@ -2899,6 +3201,55 @@ export interface operations {
             };
         };
     };
+    preview: {
+        parameters: {
+            query?: {
+                fixedEventId?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixedEventRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFixedEventPreviewResponse"];
+                };
+            };
+        };
+    };
+    getFixedEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseFixedEventResponse"];
+                };
+            };
+        };
+    };
     updateFixedEvent: {
         parameters: {
             query?: never;
@@ -2927,7 +3278,10 @@ export interface operations {
     };
     deleteFixedEvent: {
         parameters: {
-            query?: never;
+            query?: {
+                scope?: "ALL" | "THIS_ONLY" | "THIS_AND_FOLLOWING";
+                occurrenceKey?: string;
+            };
             header?: never;
             path: {
                 id: number;
@@ -3678,6 +4032,30 @@ export interface operations {
             };
         };
     };
+    alternatives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlternativesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAlternativesResponse"];
+                };
+            };
+        };
+    };
     getConflict: {
         parameters: {
             query?: never;
@@ -3724,6 +4102,30 @@ export interface operations {
             };
         };
     };
+    createTaskWithSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualTaskSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseManualSessionResponse"];
+                };
+            };
+        };
+    };
     getProposal: {
         parameters: {
             query?: never;
@@ -3765,6 +4167,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    placeSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManualSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseManualSessionResponse"];
+                };
             };
         };
     };
@@ -3818,6 +4244,32 @@ export interface operations {
             };
         };
     };
+    moveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseManualSessionResponse"];
+                };
+            };
+        };
+    };
     completeSession: {
         parameters: {
             query?: never;
@@ -3866,6 +4318,32 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseProposalBatchResponse"];
+                };
+            };
+        };
+    };
+    confirmPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposalId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseConfirmPreviewResponse"];
                 };
             };
         };

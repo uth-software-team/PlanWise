@@ -1,8 +1,27 @@
+import type { components } from '@/api/schema'
+import type { ConflictErrorDto } from '@/lib/apiClient'
+import type { TaskCreateRequest } from '@/features/tasks/types'
+
+type Schemas = components['schemas']
+
 export type ProposalStatus = 'PROPOSED' | 'CONFIRMED' | 'CANCELLED'
 export type SessionStatus = 'PROPOSED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED'
-export type UnscheduledReason = 'DEADLINE_PASSED' | 'INSUFFICIENT_TIME'
+export type SessionSource = NonNullable<Schemas['SessionView']['source']>
+export type UnscheduledReason = 'DEADLINE_PASSED' | 'INSUFFICIENT_TIME' | 'NOT_SELECTED'
 export type ConflictCause = 'TASK_UPDATE' | 'FIXED_EVENT' | 'AVAILABILITY' | 'TIMEZONE'
 export type ConflictStatus = 'ACTIVE' | 'RESOLVED'
+
+export type SessionWarningCode =
+  | 'SESSION_OVERLAP'
+  | 'FIXED_EVENT_OVERLAP'
+  | 'OUTSIDE_AVAILABILITY'
+  | 'DEADLINE_EXCEEDED'
+  | 'DURATION_EXCEEDED'
+
+export interface SessionWarning {
+  code: SessionWarningCode | string
+  message: string
+}
 
 export interface ProposedSession {
   sessionId: number
@@ -33,13 +52,16 @@ export interface CommittedSession {
 /** What the calendar grid renders: editable proposal sessions and read-only committed sessions. */
 export type ScheduleGridSession = ProposedSession | CommittedSession
 
-/** One occurrence of a fixed event from GET /v1/calendar (backend-expanded; WEEKLY repeats the same ID). */
+/** One occurrence of a fixed event from GET /v1/calendar (backend-expanded; WEEKLY/CUSTOM repeat the same ID). */
 export interface CalendarFixedEvent {
   fixedEventId: number
   title: string
-  recurrenceType: 'ONCE' | 'WEEKLY'
+  recurrenceType: 'ONCE' | 'WEEKLY' | 'CUSTOM'
   startAt: string
   endAt: string
+  occurrenceKey?: string | null
+  location?: string | null
+  url?: string | null
 }
 
 /** One accepted shared group event from GET /v1/calendar. */
@@ -105,6 +127,16 @@ export interface UnscheduledTask {
   missingMinutes: number
 }
 
+export interface ReplacedSession {
+  sessionId: number
+  taskId: number
+  oldStartAt: string
+  oldEndAt: string
+  replacedBySessionId: number
+  newStartAt: string
+  newEndAt: string
+}
+
 export interface ProposalBatchResponse {
   proposalId: number
   version: number
@@ -115,6 +147,7 @@ export interface ProposalBatchResponse {
   unscheduledTasks: UnscheduledTask[]
   createdAt: string
   confirmedAt: string | null
+  replacedSessions?: ReplacedSession[]
 }
 
 export interface GenerateScheduleRequest {
@@ -129,10 +162,87 @@ export interface SessionEditRequest {
   version: number
 }
 
+export interface ConfirmReplacement {
+  proposedSessionId: number
+  replacesSessionId: number
+  replacesSessionVersion: number
+}
+
 export interface ConfirmRequest {
   version: number
+  sessionIds?: number[]
+  replacements?: ConfirmReplacement[]
+}
+
+export interface ConfirmPreviewResponse {
+  proposalId: number
+  version: number
+  valid: boolean
+  selected: ProposedSession[]
+  replacements: ReplacedSession[]
+  unselected: ProposedSession[]
+  conflicts: ConflictErrorDto[]
 }
 
 export interface SessionCompleteRequest {
   version: number
+}
+
+export interface ManualSessionRequest {
+  taskId: number
+  startAt: string
+  endAt: string
+}
+
+export interface ManualTaskSessionRequest {
+  task: TaskCreateRequest
+  startAt: string
+  endAt: string
+}
+
+export interface SessionMoveRequest {
+  startAt: string
+  endAt: string
+  version: number
+}
+
+export interface ManualSessionView {
+  sessionId: number
+  taskId: number
+  taskTitle: string
+  startAt: string
+  endAt: string
+  status: SessionStatus
+  version: number
+  source: SessionSource
+  manualIntent: boolean
+  assignmentId: number | null
+}
+
+export interface ManualSessionResponse {
+  session: ManualSessionView
+  warnings: SessionWarning[]
+  remainingAutoMinutes: number
+}
+
+export interface AlternativesRequest {
+  taskId: number
+  durationMinutes: number
+  around?: string | null
+  searchDays?: number | null
+  limit?: number | null
+  excludeSessionId?: number | null
+}
+
+export interface AlternativeSlot {
+  startAt: string
+  endAt: string
+  distanceMinutes: number
+}
+
+export interface AlternativesResponse {
+  alternatives: AlternativeSlot[]
+  searchedFrom: string
+  searchedUntil: string
+  noSlotReason: string | null
 }

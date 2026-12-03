@@ -24,8 +24,8 @@ import java.util.TreeSet;
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	/**
-	 * The 76 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
-	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history, plus the read-only group common-time lookup and the six shared group event operations).
+	 * The 83 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history, plus the read-only group common-time lookup and the six shared group event operations, plus E1/E2: manual session place/move/create-with-task, personal event read and preview, nearest alternatives and the Confirm preview).
 	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
@@ -38,6 +38,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"PUT /v1/availability-rules/{id}", "DELETE /v1/availability-rules/{id}",
 			"GET /v1/fixed-events", "POST /v1/fixed-events",
 			"PUT /v1/fixed-events/{id}", "DELETE /v1/fixed-events/{id}",
+			"GET /v1/fixed-events/{id}", "POST /v1/fixed-events/preview",
 			"GET /v1/calendar",
 			"GET /v1/groups", "POST /v1/groups", "GET /v1/groups/{id}", "PUT /v1/groups/{id}",
 			"PATCH /v1/groups/{id}/members/{userId}",
@@ -62,6 +63,8 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"POST /v1/schedules/generate", "GET /v1/schedules/proposals/{proposalId}",
 			"DELETE /v1/schedules/proposals/{proposalId}", "PUT /v1/schedules/sessions/{id}",
 			"DELETE /v1/schedules/sessions/{id}", "POST /v1/schedules/{proposalId}/confirm",
+			"POST /v1/schedules/sessions", "PATCH /v1/schedules/sessions/{id}", "POST /v1/schedules/manual-tasks",
+			"POST /v1/schedules/alternatives", "POST /v1/schedules/{proposalId}/confirm-preview",
 			"POST /v1/ai/tasks/parse", "GET /v1/dashboard/summary", "GET /v1/dashboard/tasks",
 			"GET /v1/notifications", "GET /v1/notifications/unread-count",
 			"PATCH /v1/notifications/{id}/read", "PATCH /v1/notifications/read-all");
@@ -81,7 +84,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(76);
+		assertThat(EXPECTED_OPERATIONS).hasSize(83);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 

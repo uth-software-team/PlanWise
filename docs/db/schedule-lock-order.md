@@ -29,6 +29,9 @@ A command never takes an earlier-ranked lock while it holds a later-ranked one. 
 | Group event create / respond / cancel (`GroupEventServiceImpl`) | group S (membership removal takes group X, so it excludes them), owner locks of the organizer and invitees (user id ascending, `ScheduleApi.lockOwnersForSourceWrite`), event row, invitee rows (user id ascending); no proposal, session or task row. Create reserves its idempotency key with `INSERT ... ON CONFLICT DO NOTHING` after the group lock, so identical concurrent creates serialize and a rollback releases the key |
 | Membership end -> event invitations (`GroupMembershipEndListener`) | already under group X: owner locks, event rows, invitee rows of the member's future PENDING/ACCEPTED invitations set to WITHDRAWN |
 | Personal task soft delete (QA BUG-09) | owner lock, task row, proposal (the owner's draft), session rows |
+| Manual place / move / create task with session (E1, `ManualScheduleService`) | group S and assignment S (`lockForConfirm`, group tasks only), owner lock, then the session row FOR UPDATE (move); a new personal task has no lock to take. No proposal row: a MANUAL session never belongs to a draft |
+| Confirm with a selected set and replacements (E2) | as Confirm (group S, assignments S, owner lock, proposal), then the committed sessions named by `replacements` FOR UPDATE by id ascending (rank 5, after the proposal); unselected draft sessions are written last |
+| Personal event create / update / delete, scoped edit or delete of a series (E1) | owner lock only (`FixedEventService`), then the event, exception and history rows; revalidation of CONFIRMED sessions in the same transaction |
 
 ### The owner lock
 
@@ -70,6 +73,9 @@ under it. Proved in `GroupTaskUpdatePgTests` (Update vs Accept, Reassign and Com
 | Personal Task deadline or estimate | yes | yes (`TASK_UPDATE`) | `ConfirmVsSourceWritersPgTests` (both orders) |
 | Group Task deadline or estimate (PUT) | yes (recipient) | yes (`TASK_UPDATE`), ACCEPTED recipient only | `GroupTaskUpdatePgTests` |
 | Personal Task soft delete (QA BUG-09) | yes | cancels CONFIRMED sessions with `end_at > now` and a draft holding the task (`TASK_DELETED`), resolves their conflicts | `TaskDeleteSchedulePgTests` |
+| Manual place / move (E1) | yes (before the session row) | advisory warnings in the response; conflicts of a moved session are resolved | `ManualAndSelectedConfirmPgTests` (both orders against Confirm, two moves with one version) |
+| Personal event series write (E1) | yes | yes (`FIXED_EVENT`), overlap with other items is a warning only | `ManualAndSelectedConfirmPgTests` (both orders against Confirm) |
+| Selected Confirm and replacement (E2) | yes | rejects an invalid selected set as a whole; the replaced sessions are CANCELLED (`REPLACED`) with their old times | `ManualAndSelectedConfirmPgTests` (stale target version, replaced session moved concurrently, foreign target, subset atomicity) |
 | `invalidateForEndedAssignment`, Complete Session | yes | resolves the conflicts of the ended sessions | `ConfirmEligibilityRacePgTests`, `ScheduleConflictLifecyclePgTests` |
 | First use of the lock row | n/a | n/a | `ConfirmVsSourceWritersPgTests` (two concurrent first users, rollback of the first, no draft, caller holding other locks) |
 
@@ -100,3 +106,16 @@ before the task row (`invalidateForEndedAssignment`, then `transitionGroupTask`)
 the update takes neither proposal nor sessions. The Javadocs now describe the code; no acquisition order was changed
 and no lock cycle was found. **`Code/backend/CLAUDE.md` D17 still says `proposal -> task row -> session rows` and
 lists Fixed Event, availability and profile/timezone writes as excluded: TV1 to update it (team decision file).**
+
+## E1/E2 additions (manual scheduling, events, selected Confirm)
+
+* Migration V22. `schedule_sessions.proposal_id` is nullable: a MANUAL session has no draft (check constraints:
+  MANUAL needs a NULL proposal and manual intent, ENGINE needs a proposal, a draftless session is never PROPOSED).
+  `manual_intent` is durable and also set when a confirmed ENGINE session is moved. Assignment provenance
+  (`assignment_id`) is written for group-task sessions and never changed by a move.
+* Generate, Confirm and revalidation already read CONFIRMED sessions as busy time, so MANUAL sessions are protected
+  without a new rule; personal events and accepted group events reach all of them through one expansion
+  (`FixedEventService.occurrencesOf`, then `AvailabilityService.fixedEventOccurrences` / `CalendarService.busyIntervals`).
+* Selected Confirm: unselected draft sessions become CANCELLED (`NOT_SELECTED`). Only CONFIRMED and COMPLETED sessions use
+  up a task's time, so the unscheduled duration is never lost. Replacement targets are cancelled (`REPLACED`).
+* Remaining limitation (unchanged class): Generate and alternatives take no owner lock, they only read.
