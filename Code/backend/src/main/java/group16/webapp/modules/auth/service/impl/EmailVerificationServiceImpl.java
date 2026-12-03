@@ -68,7 +68,7 @@ public class EmailVerificationServiceImpl implements EmailVerificationService {
         this.mailDispatcher = mailDispatcher;
         this.rateLimits = rateLimits;
         this.tokenTtl = tokenTtl;
-        this.frontendBaseUrl = OneTimeTokens.stripTrailingSlash(frontendBaseUrl);
+        this.frontendBaseUrl = OneTimeTokens.frontendBaseUrl(frontendBaseUrl);
         this.clock = clock;
     }
 

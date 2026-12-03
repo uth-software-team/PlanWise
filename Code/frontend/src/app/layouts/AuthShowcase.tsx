@@ -1,78 +1,77 @@
-import { CalendarDays, ListTodo, Sparkles } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
-const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const
+const WEEKDAYS_VI = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const
+const WEEKDAYS_EN = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] as const
+const DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
 
-const FEATURES = [
-  { icon: ListTodo, label: 'Quản lý công việc' },
-  { icon: CalendarDays, label: 'Lịch trình thông minh' },
-  { icon: Sparkles, label: 'Trợ lý AI' },
-] as const
-
-/** 4 weeks (Monday first) with today's week as the third row, like the team design. */
-function previewDays(today: Date): Date[] {
-  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  const sinceMonday = (start.getDay() + 6) % 7
-  start.setDate(start.getDate() - sinceMonday - 14)
-  return Array.from({ length: 28 }, (_, index) => {
-    const day = new Date(start)
-    day.setDate(start.getDate() + index)
-    return day
-  })
-}
-
-/** Decorative preview on the auth panel (team design 02.59.59): a month card and three feature chips. */
+/**
+ * Decorative scheduling scene inspired by the login reference:
+ * floating checklist pill, 28-day mini calendar card with highlighted day 16,
+ * and subtle sparkle badges. Purely illustrative (`aria-hidden`).
+ */
 export function AuthShowcase() {
-  const today = new Date()
-  const days = previewDays(today)
+  const { i18n, t } = useTranslation()
+  const weekdays = i18n.resolvedLanguage?.startsWith('en') ? WEEKDAYS_EN : WEEKDAYS_VI
 
   return (
-    <div aria-hidden="true" className="mt-10 max-w-md">
-      <div className="rounded-2xl border border-white/25 bg-white/10 p-6 shadow-lg backdrop-blur-sm">
+    <div aria-hidden="true" className="relative max-w-md pt-6 pb-4 select-none">
+      {/* Floating checklist pill at top-right */}
+      <div className="mb-4 ml-auto flex w-56 items-center gap-3 rounded-2xl border border-border/70 bg-card/90 px-4 py-2.5 shadow-lg shadow-primary/10 backdrop-blur-md">
+        <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <Check className="size-3.5" strokeWidth={2.5} />
+        </span>
+        <span className="text-sm font-semibold text-foreground">{t('auth.showcaseChecklist')}</span>
+      </div>
+
+      {/* Main mini calendar card */}
+      <div className="relative rounded-3xl border border-border/70 bg-card/95 p-6 shadow-2xl shadow-primary/12 backdrop-blur-md">
+        {/* Decorative floating badges */}
+        <span className="absolute -top-4 -left-4 inline-flex size-10 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-md">
+          <Check className="size-5 text-primary" strokeWidth={2.5} />
+        </span>
+        <span className="absolute top-1/2 -right-4 inline-flex size-10 -translate-y-1/2 items-center justify-center rounded-2xl border border-border/70 bg-card shadow-md">
+          <Sparkles className="size-5 text-brand-violet" />
+        </span>
+
         <div className="flex items-center justify-between">
-          <p className="font-semibold">Lịch trình của bạn</p>
-          <span className="inline-flex size-9 items-center justify-center rounded-lg border border-white/25 bg-white/10">
-            <Sparkles className="size-4" />
+          <p className="text-sm font-bold text-foreground">{t('auth.showcaseTitle')}</p>
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
+            <ChevronLeft className="size-4" />
+            <ChevronRight className="size-4" />
           </span>
         </div>
-        <div className="mt-5 grid grid-cols-7 gap-y-2 text-center text-sm">
-          {WEEKDAYS.map((weekday) => (
-            <span key={weekday} className="text-xs text-white/85">
+
+        <div className="mt-4 grid grid-cols-7 gap-y-2 text-center text-xs">
+          {weekdays.map((weekday) => (
+            <span key={weekday} className="font-semibold text-muted-foreground">
               {weekday}
             </span>
           ))}
-          {days.map((day) => {
-            const isToday = day.toDateString() === today.toDateString()
+          {DAYS.map((day) => {
+            const isHighlighted = day === 16
             return (
               <span
-                key={day.toISOString()}
+                key={day}
                 className={
-                  isToday
-                    ? 'mx-auto rounded-lg bg-white px-3 py-1 font-semibold text-brand-surface-via shadow-sm'
-                    : 'py-1 text-white/90'
+                  isHighlighted
+                    ? 'mx-auto inline-flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-brand-indigo to-brand-violet font-bold text-white shadow-sm shadow-primary/30'
+                    : 'inline-flex h-8 items-center justify-center font-medium text-foreground/85'
                 }
               >
-                {day.getDate()}
+                {day}
               </span>
             )
           })}
         </div>
-        <div className="mt-5 grid grid-cols-3 gap-2">
-          <span className="h-1 rounded-full bg-white" />
-          <span className="h-1 rounded-full bg-white/30" />
-          <span className="h-1 rounded-full bg-white/30" />
-        </div>
       </div>
-      <ul className="mt-5 flex flex-wrap gap-3">
-        {FEATURES.map(({ icon: Icon, label }) => (
-          <li
-            key={label}
-            className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/5 px-4 py-2 text-sm text-white/90"
-          >
-            <Icon className="size-4" />
-            {label}
-          </li>
-        ))}
-      </ul>
+
+      {/* Decorative bottom indicator pill */}
+      <div className="mt-4 ml-10 inline-flex items-center gap-2 rounded-full border border-border/70 bg-card/90 px-3.5 py-2 shadow-md">
+        <span className="size-2.5 rounded-full bg-success" />
+        <span className="size-2.5 rounded-full bg-primary" />
+        <span className="size-2.5 rounded-full bg-muted-foreground/30" />
+      </div>
     </div>
   )
 }

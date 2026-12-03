@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
@@ -63,6 +64,7 @@ function parseTaskIdParam(raw: string | null): number | null {
 }
 
 export function TasksPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTaskId = parseTaskIdParam(searchParams.get('taskId'))
   const current = useCurrentUser()
@@ -403,18 +405,19 @@ export function TasksPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+            {t('tasks.eyebrow')}
+          </p>
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="text-2xl font-bold tracking-tight text-foreground focus:outline-none"
+            className="mt-2 text-3xl font-bold tracking-tight text-foreground focus:outline-none"
           >
-            Công việc cá nhân
+            {t('tasks.title')}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Quản lý danh sách công việc, mức độ ưu tiên và hạn chót để lên lịch thông minh.
-          </p>
+          <p className="mt-2 text-muted-foreground">{t('tasks.description')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -422,6 +425,7 @@ export function TasksPage() {
             type="button"
             variant="outline"
             size="sm"
+            className="rounded-full"
             disabled={isLoading}
             onClick={() => {
               void fetchTasks()
@@ -429,11 +433,16 @@ export function TasksPage() {
             }}
           >
             <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
-            Làm mới
+            {t('common.reload')}
           </Button>
-          <Button type="button" size="sm" onClick={openCreateModal}>
+          <Button
+            type="button"
+            size="sm"
+            className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
+            onClick={openCreateModal}
+          >
             <Plus className="h-4 w-4" />
-            Tạo công việc
+            {t('tasks.createTask')}
           </Button>
         </div>
       </div>
@@ -499,11 +508,11 @@ export function TasksPage() {
 
       <section
         aria-label="Bộ lọc công việc"
-        className="rounded-xl border border-border bg-card p-4 shadow-xs"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs"
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
-            <Label htmlFor="filter-task-status">Trạng thái</Label>
+            <Label htmlFor="filter-task-status">{t('tasks.filterStatus')}</Label>
             <select
               id="filter-task-status"
               value={statusFilter}
@@ -511,9 +520,9 @@ export function TasksPage() {
                 setStatusFilter(e.target.value as TaskStatus | '')
                 setPage(0)
               }}
-              className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-xl border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <option value="">Tất cả trạng thái</option>
+              <option value="">{t('tasks.allStatuses')}</option>
               {TASK_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {STATUS_LABELS[status]}
@@ -523,7 +532,7 @@ export function TasksPage() {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="filter-task-priority">Mức độ ưu tiên</Label>
+            <Label htmlFor="filter-task-priority">{t('tasks.filterPriority')}</Label>
             <select
               id="filter-task-priority"
               value={priorityFilter}
@@ -531,9 +540,9 @@ export function TasksPage() {
                 setPriorityFilter(e.target.value as TaskPriority | '')
                 setPage(0)
               }}
-              className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-xl border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <option value="">Tất cả mức ưu tiên</option>
+              <option value="">{t('tasks.allPriorities')}</option>
               {TASK_PRIORITIES.map((priority) => (
                 <option key={priority} value={priority}>
                   {PRIORITY_LABELS[priority]}

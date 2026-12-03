@@ -55,7 +55,7 @@ public class AuthServiceImpl implements AuthService {
         this.mailDispatcher = mailDispatcher;
         this.rateLimits = rateLimits;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.frontendBaseUrl = OneTimeTokens.stripTrailingSlash(frontendBaseUrl);
+        this.frontendBaseUrl = OneTimeTokens.frontendBaseUrl(frontendBaseUrl);
         this.dummyPasswordHash = passwordEncoder.encode("planwise-timing-equalizer");
     }
 

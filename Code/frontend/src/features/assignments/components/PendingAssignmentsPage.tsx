@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, Eye, RefreshCw, X } from 'lucide-react'
 
@@ -87,6 +88,7 @@ export function PendingAssignmentsPage() {
 }
 
 function PendingInbox() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedAssignmentId = parseAssignmentReferenceParam(searchParams.get('assignmentId'))
   const { status, items, error, busyIds, lockedIds, detail, viewedTasks } = usePendingInbox()
@@ -210,7 +212,7 @@ function PendingInbox() {
         className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium text-primary focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Nhóm của tôi
+        {t('groups.title')}
       </Link>
 
       <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
@@ -218,27 +220,25 @@ function PendingInbox() {
           <h1
             id={HEADING_ID}
             tabIndex={-1}
-            className="text-3xl font-semibold tracking-tight text-foreground focus-visible:outline-none"
+            className="text-3xl font-bold tracking-tight text-foreground focus-visible:outline-none"
           >
-            Việc được giao
+            {t('groups.inboxTitle')}
           </h1>
-          <p className="mt-2 text-muted-foreground">
-            Việc đang chờ bạn phản hồi và việc bạn đã nhận.
-          </p>
+          <p className="mt-2 text-muted-foreground">{t('groups.inboxDesc')}</p>
         </div>
         <Button
           type="button"
           variant="outline"
-          className="h-11"
+          className="h-11 rounded-full"
           disabled={loading}
           onClick={() => void reload()}
         >
           <RefreshCw aria-hidden="true" />
-          Tải lại
+          {t('common.reload')}
         </Button>
       </div>
 
-      <h2 className="mt-8 text-xl font-semibold text-foreground">Chờ phản hồi</h2>
+      <h2 className="mt-8 text-xl font-semibold text-foreground">{t('groups.pendingHeading')}</h2>
 
       <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm text-foreground">
         {notice}
@@ -280,7 +280,6 @@ function PendingInbox() {
               const canOpenDetail =
                 isValidAssignmentId(item.task?.groupId) && isValidAssignmentId(item.task?.taskId)
               const viewed = viewedTasks[id]
-              const canAccept = Boolean(viewed) && isValidTaskVersion(viewed?.taskVersion)
               return (
                 <li key={id} className="flex flex-wrap items-start justify-between gap-3 p-5">
                   <div className="min-w-0 flex-1 space-y-1">
@@ -325,17 +324,6 @@ function PendingInbox() {
                         Xem chi tiết
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      className="h-11"
-                      disabled={busy || locked || !canAccept}
-                      title={!canAccept ? 'Hãy xem chi tiết công việc trước khi nhận' : undefined}
-                      aria-label={`Nhận việc ${title}`}
-                      onClick={() => void accept(id)}
-                    >
-                      <Check aria-hidden="true" />
-                      Nhận việc
-                    </Button>
                     <Button
                       type="button"
                       variant="outline"

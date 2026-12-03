@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { MailCheck } from 'lucide-react'
+import { Mail, MailCheck } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 
 import { FormField } from '@/features/auth/components/FormField'
@@ -22,46 +23,43 @@ function readState(state: unknown): CheckEmailLocationState {
  * the invalid-link view of /verify-email. The address can be corrected before resending.
  */
 export function CheckEmailPage() {
+  const { t } = useTranslation()
   const location = useLocation()
   const { email: initialEmail, justSent } = readState(location.state)
   const [email, setEmail] = useState(initialEmail ?? '')
 
   return (
     <section aria-labelledby="check-email-title">
-      <p className="text-xs font-semibold tracking-widest text-primary uppercase">Xác nhận email</p>
+      <p className="text-xs font-bold tracking-widest text-primary uppercase">
+        {t('auth.verifyEmailLabel')}
+      </p>
       <h1
         id="check-email-title"
-        className="mt-3 flex items-center gap-3 text-3xl font-semibold tracking-tight text-foreground"
+        className="mt-2 flex items-center gap-2.5 text-2xl font-bold tracking-tight text-foreground sm:text-3xl"
       >
-        <MailCheck aria-hidden="true" className="size-8 shrink-0 text-primary" />
-        Kiểm tra hộp thư của bạn
+        <MailCheck aria-hidden="true" className="size-7 shrink-0 text-primary" />
+        {t('auth.checkInboxTitle')}
       </h1>
       {justSent && initialEmail ? (
-        <p className="mt-2 text-muted-foreground">
-          Nếu email{' '}
-          <strong className="font-semibold break-all text-foreground">{initialEmail}</strong> có thể
-          dùng để đăng ký, chúng tôi đã gửi một liên kết xác nhận tới đó. Mở email và bấm{' '}
-          <strong className="font-semibold text-foreground">Xác nhận email</strong> để kích hoạt tài
-          khoản, rồi đăng nhập.
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t('auth.checkInboxDescJustSent', { email: initialEmail })}
         </p>
       ) : (
-        <p className="mt-2 text-muted-foreground">
-          Nhập email bạn đã dùng để đăng ký, chúng tôi sẽ gửi lại liên kết xác nhận nếu tài khoản
-          chưa được xác nhận.
-        </p>
+        <p className="mt-2 text-sm text-muted-foreground">{t('auth.checkInboxDescDefault')}</p>
       )}
-      <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Liên kết có hiệu lực trong 5 phút và chỉ dùng được một lần.</li>
-        <li>Không thấy email? Hãy xem thư mục Spam hoặc Quảng cáo.</li>
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+        <li>{t('auth.checkInboxRule1')}</li>
+        <li>{t('auth.checkInboxRule2')}</li>
       </ul>
 
-      <div className="mt-8 space-y-5">
+      <div className="mt-6 space-y-4">
         <FormField
           id="check-email-address"
-          label="Email"
+          label={t('auth.emailLabel')}
           type="email"
           autoComplete="email"
-          placeholder="ten@email.com"
+          placeholder={t('auth.emailPlaceholder')}
+          startIcon={<Mail className="size-4" />}
           maxLength={255}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -71,9 +69,9 @@ export function CheckEmailPage() {
       </div>
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
-        Đã xác nhận email?{' '}
+        {t('auth.alreadyVerified')}{' '}
         <Link to={{ pathname: '/login', search: location.search }} className={LINK_CLASS}>
-          Đăng nhập
+          {t('auth.loginButton')}
         </Link>
       </p>
     </section>

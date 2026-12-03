@@ -15,6 +15,7 @@ import {
   SendHorizontal,
   Sparkles,
 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -85,6 +86,7 @@ function requestErrorMessage(error: unknown, action: string): string {
  * itself never writes. On AI failure the history and the typed text are kept, and a task can be entered by hand.
  */
 export function AiAssistantPage() {
+  const { t } = useTranslation()
   const token = useSyncExternalStore(subscribeToken, getToken)
   const current = useCurrentUser()
   const [chatGuard] = useState(createRequestGuard)
@@ -278,9 +280,9 @@ export function AiAssistantPage() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
       <PageHeader
-        eyebrow="PlanWise AI"
-        title="Trợ lý AI"
-        description="Hỏi về lịch hôm nay, việc nên làm trước, giờ rảnh, hoặc nhờ gợi ý và tạo bản nháp công việc. Trợ lý chỉ đọc dữ liệu của bạn; không có gì được lưu nếu bạn không bấm “Lưu”."
+        eyebrow={t('ai.eyebrow')}
+        title={t('ai.title')}
+        description={t('ai.description')}
         actions={
           <Button
             type="button"

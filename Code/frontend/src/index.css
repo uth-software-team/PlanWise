@@ -4,32 +4,32 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  /* PlanWise indigo theme, sampled from PlanWise AI Web Design (03.06.36.png) */
-  --radius: 0.625rem;
-  --background: #f8fafc;
+  /* Planwise design system: derived from the official logo & login visual language */
+  --radius: 0.75rem;
+  --background: #f8f7ff;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
   --popover: #ffffff;
   --popover-foreground: #0f172a;
-  --primary: #4f46e5;
+  --primary: #5b46f6;
   --primary-foreground: #ffffff;
-  --secondary: #f1f5f9;
+  --secondary: #f1f0fb;
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #475569;
-  --accent: #eef2ff;
+  --accent: #ede9fe;
   --accent-foreground: #4338ca;
   --destructive: #dc2626;
   --border: #e2e8f0;
   --input: #cbd5e1;
-  --ring: #4f46e5;
-  /* Brand (logo gradient, auth panel). Not for body text. */
+  --ring: #5b46f6;
+  /* Brand (logo gradient, auth ambient). */
   --brand-blue: #3b82f6;
   --brand-indigo: #4f46e5;
   --brand-violet: #7c3aed;
-  --brand-ink: #1e1b4b;
-  /* Auth panel gradient: same in both themes, white text >= 6.7:1 on every stop. */
+  --brand-ink: #0a1e5e;
+  /* Preserved brand surface stops (WCAG >= 4.5:1 with white text). */
   --brand-surface-from: #1d4ed8;
   --brand-surface-via: #4338ca;
   --brand-surface-to: #6d28d9;
@@ -51,24 +51,24 @@
 }
 
 .dark {
-  --background: #0f172a;
+  --background: #0d111d;
   --foreground: #f8fafc;
-  --card: #1e293b;
+  --card: #151b2e;
   --card-foreground: #f8fafc;
-  --popover: #1e293b;
+  --popover: #151b2e;
   --popover-foreground: #f8fafc;
-  --primary: #818cf8;
-  --primary-foreground: #0f172a;
-  --secondary: #1e293b;
+  --primary: #8b7dff;
+  --primary-foreground: #0d111d;
+  --secondary: #1e2640;
   --secondary-foreground: #f8fafc;
-  --muted: #1e293b;
+  --muted: #1e2640;
   --muted-foreground: #94a3b8;
-  --accent: #312e81;
+  --accent: #2c255e;
   --accent-foreground: #e0e7ff;
   --destructive: #f87171;
-  --border: #334155;
+  --border: #2a344d;
   --input: #475569;
-  --ring: #818cf8;
+  --ring: #8b7dff;
   --brand-blue: #60a5fa;
   --brand-indigo: #818cf8;
   --brand-violet: #a78bfa;
@@ -132,7 +132,8 @@
   --color-destructive-soft: var(--destructive-soft);
   --color-destructive-soft-foreground: var(--destructive-soft-foreground);
   --color-destructive-border: var(--destructive-border);
-  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans:
+    'Noto Sans Variable', 'Noto Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
 @layer base {

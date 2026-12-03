@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Lock, Mail, User } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -29,6 +30,7 @@ function browserTimezone(): string | undefined {
  * to /register/check-email with the address and the same `?redirect=`.
  */
 export function RegisterPage() {
+  const { t } = useTranslation()
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -43,8 +45,8 @@ export function RegisterPage() {
   function validate(): Record<string, string> {
     const errors: Record<string, string> = {}
     const name = fullName.trim()
-    if (!name) errors.fullName = 'Vui lòng nhập họ và tên.'
-    else if (name.length > 100) errors.fullName = 'Họ và tên tối đa 100 ký tự.'
+    if (!name) errors.fullName = t('auth.validation.fullNameRequired')
+    else if (name.length > 100) errors.fullName = t('auth.validation.fullNameMax')
     const mail = email.trim()
     const emailError = emailProblem(mail)
     if (emailError) errors.email = emailError
@@ -83,23 +85,21 @@ export function RegisterPage() {
 
   return (
     <section aria-labelledby="register-title">
-      <p className="text-xs font-semibold tracking-widest text-primary uppercase">
-        Bắt đầu miễn phí
+      <p className="text-xs font-bold tracking-widest text-primary uppercase">
+        {t('auth.getStartedFree')}
       </p>
-      <h1
-        id="register-title"
-        className="mt-3 text-3xl font-semibold tracking-tight text-foreground"
-      >
-        Tạo tài khoản
+      <h1 id="register-title" className="mt-2 text-3xl font-bold tracking-tight text-foreground">
+        {t('auth.registerTitle')}
       </h1>
-      <p className="mt-2 text-muted-foreground">Tạo không gian để bắt đầu sắp xếp tuần của bạn.</p>
+      <p className="mt-1.5 text-sm text-muted-foreground">{t('auth.registerSubtitle')}</p>
 
-      <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
+      <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-4">
         <FormField
           id="register-full-name"
-          label="Họ và tên"
+          label={t('auth.fullNameLabel')}
           autoComplete="name"
-          placeholder="Nguyễn Minh Anh"
+          placeholder={t('auth.fullNamePlaceholder')}
+          startIcon={<User className="size-4" />}
           maxLength={100}
           value={fullName}
           onChange={(event) => setFullName(event.target.value)}
@@ -108,10 +108,11 @@ export function RegisterPage() {
         />
         <FormField
           id="register-email"
-          label="Email"
+          label={t('auth.emailLabel')}
           type="email"
           autoComplete="email"
-          placeholder="ten@email.com"
+          placeholder={t('auth.emailPlaceholder')}
+          startIcon={<Mail className="size-4" />}
           maxLength={255}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -120,11 +121,12 @@ export function RegisterPage() {
         />
         <FormField
           id="register-password"
-          label="Mật khẩu"
+          label={t('auth.passwordLabel')}
           type="password"
           autoComplete="new-password"
-          placeholder="Tối thiểu 8 ký tự"
-          hint="Ít nhất 8 ký tự, có chữ in hoa, chữ số và ký tự đặc biệt (ví dụ @ # ! $ %); tối đa 72 byte (chữ có dấu chiếm nhiều byte hơn)."
+          placeholder={t('auth.passwordPlaceholder')}
+          startIcon={<Lock className="size-4" />}
+          hint={t('auth.passwordHint')}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}
@@ -132,28 +134,34 @@ export function RegisterPage() {
         />
         <FormField
           id="register-confirm-password"
-          label="Nhập lại mật khẩu"
+          label={t('auth.confirmPasswordLabel')}
           type="password"
           autoComplete="new-password"
+          placeholder={t('auth.confirmPasswordPlaceholder')}
+          startIcon={<Lock className="size-4" />}
           value={confirm}
           onChange={(event) => setConfirm(event.target.value)}
           error={fieldErrors.confirm}
           required
         />
         <FormAlert message={formError} />
-        <Button type="submit" className="h-11 w-full" disabled={submitting}>
-          {submitting ? 'Đang tạo tài khoản…' : 'Tạo tài khoản'}
-          {!submitting && <ArrowRight aria-hidden="true" />}
+        <Button
+          type="submit"
+          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          disabled={submitting}
+        >
+          {submitting ? t('auth.registering') : t('auth.registerButton')}
+          {!submitting && <ArrowRight aria-hidden="true" className="size-4" />}
         </Button>
       </form>
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
-        Đã có tài khoản?{' '}
+        {t('auth.hasAccount')}{' '}
         <Link
           to={{ pathname: '/login', search: location.search }}
           className="rounded-sm font-semibold text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Đăng nhập
+          {t('auth.loginButton')}
         </Link>
       </p>
     </section>
