@@ -113,6 +113,31 @@ public class CalendarService implements CalendarApi {
 
     @Override
     @Transactional(readOnly = true)
+    public List<AgendaItem> agenda(Long userId, Instant start, Instant end) {
+        if (userId == null || start == null || end == null || !start.isBefore(end)
+                || DateUtils.exceedsMaxQueryRange(start, end)) {
+            return List.of();
+        }
+        CalendarResponse calendar = getCalendar(userId, start, end);
+        List<AgendaItem> items = new ArrayList<>();
+        for (CalendarResponse.CalendarFixedEvent event : calendar.fixedEvents()) {
+            items.add(new AgendaItem(AgendaKind.FIXED_EVENT, event.title(), event.startAt(), event.endAt(), false));
+        }
+        for (CalendarResponse.CalendarGroupEvent event : calendar.groupEvents()) {
+            items.add(new AgendaItem(AgendaKind.GROUP_EVENT, event.title(), event.startAt(), event.endAt(), false));
+        }
+        for (CalendarSession session : calendar.sessions()) {
+            items.add(new AgendaItem(AgendaKind.SESSION, session.taskTitle(), session.startAt(), session.endAt(),
+                    "COMPLETED".equals(session.status())));
+        }
+        items.sort(Comparator.comparing(AgendaItem::startAt)
+                .thenComparing(AgendaItem::endAt)
+                .thenComparing(AgendaItem::kind));
+        return items;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<TimeRange> busyIntervals(Long userId, Instant start, Instant end) {
         if (start == null || end == null || !start.isBefore(end)) {
             return List.of();

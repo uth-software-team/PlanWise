@@ -45,6 +45,10 @@
 //         re-read the proposal by its ID only (write never resent; gone → dropped + Calendar reload), edit reasons of a
 //         409 CONSTRAINT_VIOLATION kept for the form, rejected-Confirm conflicts cleared by a successful Calendar load,
 //         and a failed refresh keeps the last active conflicts of the same range marked outdated.
+//     T35 AI assistant chat (phase 1): USER/ADVICE/DATA wire messages (DATA text never sent), history trimming
+//         (newest question kept, oldest whole pairs dropped at 20 messages / 12000 code points), the longest ADVICE answer
+//         sent back verbatim, 400 on the conversation → new conversation, 429/503 keep the session, complete answers only.
+//         Pure logic and requests; page rendering is a manual check.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -105,6 +109,7 @@ async function load(server) {
   const zoned = await server.ssrLoadModule('/src/lib/zoned-time.ts')
   const aiDraft = await server.ssrLoadModule('/src/features/ai/draft.ts')
   const aiApi = await server.ssrLoadModule('/src/features/ai/api/aiApi.ts')
+  const assistant = await server.ssrLoadModule('/src/features/ai/assistant.ts')
   const assignments = await server.ssrLoadModule(
     '/src/features/assignments/groupAssignmentsStore.ts',
   )
@@ -179,6 +184,7 @@ async function load(server) {
     zoned,
     aiDraft,
     aiApi,
+    assistant,
     assignments,
     assignmentsApi,
     inbox,
@@ -10806,6 +10812,263 @@ async function unitChecks() {
         expectEqual(res2.ok, false, 'late manual place rejected after account switch')
         expectEqual(state.confirmPreview, null, 'account B confirmPreview stays null')
         expectEqual(state.manualWarnings.length, 0, 'account B manualWarnings stays empty')
+      },
+    )
+
+    // ---------- T36: AI assistant chat (phase 1): wire messages, history trimming, requests, answers ----------
+    await check(
+      'T36a',
+      'assistant: USER text, ADVICE verbatim with its signature, DATA only as a reference (never its text)',
+      async () => {
+        reset()
+        const { assistant } = await load(server)
+        expectEqual(
+          JSON.stringify(
+            assistant.toWireMessage({ id: 1, role: 'user', text: 'Hôm nay mình có gì?' }),
+          ),
+          JSON.stringify({ role: 'USER', text: 'Hôm nay mình có gì?' }),
+          'USER',
+        )
+        const advice = {
+          id: 2,
+          role: 'assistant',
+          kind: 'ADVICE',
+          text: 'Bước 1…\nBước 2…',
+          issuedAt: '2026-12-03T01:00:00.123Z',
+          signature: 'v1.abc',
+        }
+        expectEqual(
+          JSON.stringify(assistant.toWireMessage(advice)),
+          JSON.stringify({
+            role: 'ASSISTANT',
+            kind: 'ADVICE',
+            text: 'Bước 1…\nBước 2…',
+            issuedAt: '2026-12-03T01:00:00.123Z',
+            signature: 'v1.abc',
+          }),
+          'ADVICE verbatim',
+        )
+        const data = {
+          topic: 'FREE_TIME',
+          date: '2026-12-04',
+          partOfDay: 'EVENING',
+          durationMinutes: 45,
+        }
+        const wire = assistant.toWireMessage({
+          id: 3,
+          role: 'assistant',
+          kind: 'DATA',
+          text: 'Tối mai bạn rảnh 19:00–20:00 (Ôn thi riêng tư)',
+          data,
+        })
+        expectEqual(
+          JSON.stringify(wire),
+          JSON.stringify({ role: 'ASSISTANT', kind: 'DATA', data }),
+          'DATA ref',
+        )
+        expectEqual('text' in wire, false, 'DATA text never sent')
+      },
+    )
+
+    await check(
+      'T36b',
+      'assistant: trimming keeps the new question, drops the oldest question–answer pairs, never splits a pair',
+      async () => {
+        reset()
+        const { assistant } = await load(server)
+        const pair = (n, answer) => [{ id: 2 * n, role: 'user', text: `q${n}` }, answer(2 * n + 1)]
+        const advice = (text) => (id) => ({
+          id,
+          role: 'assistant',
+          kind: 'ADVICE',
+          text,
+          issuedAt: '2026-12-03T01:00:00.000Z',
+          signature: 'v1.x',
+        })
+        const dataAnswer = (text) => (id) => ({
+          id,
+          role: 'assistant',
+          kind: 'DATA',
+          text,
+          data: { topic: 'TODAY' },
+        })
+        // 10 pairs = 20 messages + the question = 21 > 20 → the oldest pair goes.
+        const ten = Array.from({ length: 10 }, (_, i) => pair(i, advice('a'))).flat()
+        const trimmed = assistant.trimHistory(ten, 'mới')
+        expectEqual(trimmed.length, 18, '9 pairs kept')
+        expectEqual(trimmed[0].text, 'q1', 'oldest pair dropped')
+        expectEqual(trimmed[0].role, 'user', 'starts with a question')
+        expectEqual(
+          assistant.buildRequest(ten, 'mới', null).messages.length,
+          19,
+          '18 kept + question (pairs never split)',
+        )
+        // 8 longest answers (1500 code points, emoji) + questions = 12008 + 1 > 12000 → one pair goes.
+        const longest = '😀'.repeat(assistant.ADVICE_TEXT_MAX)
+        const eight = Array.from({ length: 8 }, (_, i) => pair(i, advice(longest))).flat()
+        const byText = assistant.trimHistory(eight, '?')
+        expectEqual(byText.length, 14, '7 pairs kept')
+        expectEqual(byText[0].text, 'q1', 'oldest dropped by size')
+        // DATA text stays on screen only: it does not count towards the 12000 code points.
+        const nine = Array.from({ length: 9 }, (_, i) =>
+          pair(i, dataAnswer('x'.repeat(5000))),
+        ).flat()
+        expectEqual(assistant.trimHistory(nine, '?').length, 18, 'DATA text not counted')
+        // A pair with a question but a failed answer never exists: history only grows on success.
+        expectEqual(assistant.trimHistory([], 'q').length, 0, 'empty history')
+      },
+    )
+
+    await check(
+      'T36c',
+      'assistant: the longest ADVICE answer is sent back unchanged with the follow-up question and the context',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { assistant, aiApi } = await load(server)
+        const longest = 'ă'.repeat(assistant.ADVICE_TEXT_MAX)
+        const history = [
+          { id: 1, role: 'user', text: 'Thứ Sáu mình thuyết trình, nên chuẩn bị gì?' },
+          {
+            id: 2,
+            role: 'assistant',
+            kind: 'ADVICE',
+            text: longest,
+            issuedAt: '2026-12-03T01:00:00.000Z',
+            signature: 'v1.sig',
+          },
+        ]
+        const context = { topic: 'ADVICE' }
+        const body = assistant.buildRequest(history, 'Vậy bước thứ hai là gì?', context)
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: {
+              reply: 'Bước 2: …',
+              kind: 'ADVICE',
+              issuedAt: '2026-12-03T01:01:00.000Z',
+              signature: 'v1.next',
+              context: { topic: 'ADVICE' },
+            },
+          }),
+        )
+        const response = await aiApi.sendAssistantMessage(body)
+        expectEqual(calls[0].method, 'POST', 'method')
+        expectEqual(calls[0].url, '/api/v1/ai/assistant/chat', 'URL')
+        expectEqual(calls[0].auth, 'Bearer tok-a', 'bearer')
+        const sent = JSON.parse(calls[0].body)
+        expectEqual(sent.messages.length, 3, '3 messages')
+        expectEqual(sent.messages[1].text, longest, 'longest answer verbatim')
+        expectEqual(sent.messages[1].signature, 'v1.sig', 'signature kept')
+        expectEqual(sent.messages[2].text, 'Vậy bước thứ hai là gì?', 'question last')
+        expectEqual(JSON.stringify(sent.context), JSON.stringify(context), 'context sent')
+        expectEqual(response.signature, 'v1.next', 'response data')
+        expectEqual(
+          'context' in assistant.buildRequest([], 'Hôm nay?', null),
+          false,
+          'no context on a new conversation',
+        )
+      },
+    )
+
+    await check(
+      'T36d',
+      'assistant: 400 on the conversation asks for a new one; 429 / 503 are ApiErrors that keep the session',
+      async () => {
+        reset({ [KEY]: 'tok-a' })
+        const { assistant, aiApi } = await load(server)
+        const request = assistant.buildRequest([], 'Hôm nay?', null)
+        useFakeFetch(() =>
+          json(400, {
+            success: false,
+            code: 'INVALID_INPUT',
+            message: 'Invalid input',
+            data: { messages: 'An earlier answer was changed or has expired' },
+          }),
+        )
+        try {
+          await aiApi.sendAssistantMessage(request)
+          throw new Error('expected 400')
+        } catch (err) {
+          expectEqual(err.status, 400, 'status')
+          expectEqual(assistant.isConversationRejected(err.fieldErrors), true, 'restart offered')
+        }
+        for (const fields of [
+          { 'messages[1].signature': 'size' },
+          { 'context.taskIds': 'size' },
+          { messages: 'x' },
+        ])
+          expectEqual(assistant.isConversationRejected(fields), true, JSON.stringify(fields))
+        expectEqual(assistant.isConversationRejected({}), false, 'no field')
+        expectEqual(assistant.isConversationRejected({ messagesX: 'x' }), false, 'other field')
+        useFakeFetch(() =>
+          json(429, { success: false, code: 'TOO_MANY_REQUESTS', message: 'Too many requests' }),
+        )
+        await expectApiError(aiApi.sendAssistantMessage(request), 429, 'TOO_MANY_REQUESTS')
+        useFakeFetch(() =>
+          json(503, { success: false, code: 'AI_UNAVAILABLE', message: 'AI unavailable' }),
+        )
+        await expectApiError(aiApi.sendAssistantMessage(request), 503, 'AI_UNAVAILABLE')
+        expectEqual(store.get(KEY), 'tok-a', 'session kept')
+        expectEqual(calls.length, 1, 'never retried')
+      },
+    )
+
+    await check(
+      'T36e',
+      'assistant: answers become entries only when complete (ADVICE signed, DATA with its reference)',
+      async () => {
+        reset()
+        const { assistant } = await load(server)
+        const advice = assistant.entryFromResponse(
+          {
+            reply: 'Gợi ý',
+            kind: 'ADVICE',
+            issuedAt: '2026-12-03T01:00:00.000Z',
+            signature: 'v1.s',
+          },
+          7,
+        )
+        expectEqual(advice?.kind, 'ADVICE', 'ADVICE entry')
+        expectEqual(advice?.signature, 'v1.s', 'signature kept')
+        const data = assistant.entryFromResponse(
+          { reply: 'Hôm nay…', kind: 'DATA', data: { topic: 'TODAY', date: '2026-12-03' } },
+          8,
+        )
+        expectEqual(data?.kind, 'DATA', 'DATA entry')
+        expectEqual(data?.data?.date, '2026-12-03', 'reference kept')
+        expectEqual(
+          assistant.entryFromResponse({ reply: 'x', kind: 'ADVICE', issuedAt: 'x' }, 9),
+          null,
+          'unsigned ADVICE',
+        )
+        expectEqual(
+          assistant.entryFromResponse({ reply: 'x', kind: 'DATA' }, 9),
+          null,
+          'DATA without ref',
+        )
+        expectEqual(assistant.entryFromResponse({ kind: 'DATA', data: {} }, 9), null, 'no reply')
+      },
+    )
+
+    await check(
+      'T36f',
+      'assistant: question limit (1000 code points, blank blocked) mirrors the backend limits',
+      async () => {
+        reset()
+        const { assistant } = await load(server)
+        expectEqual(assistant.questionError('   ') !== null, true, 'blank rejected')
+        expectEqual(assistant.questionError('😀'.repeat(1000)), null, '1000 emoji accepted')
+        expectEqual(assistant.questionError('a'.repeat(1001)) !== null, true, '1001 rejected')
+        expectEqual(
+          [
+            assistant.USER_TEXT_MAX,
+            assistant.ADVICE_TEXT_MAX,
+            assistant.MESSAGES_MAX,
+            assistant.TOTAL_TEXT_MAX,
+          ].join(),
+          '1000,1500,20,12000',
+          'AssistantLimits',
+        )
       },
     )
   } finally {

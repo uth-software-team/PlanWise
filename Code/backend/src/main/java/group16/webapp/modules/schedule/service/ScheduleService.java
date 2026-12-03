@@ -176,19 +176,7 @@ public class ScheduleService implements ScheduleApi {
 
         Map<Long, Integer> remainingByTask = computeRemainingMinutes(userId, targetTasks, assignmentsByTask);
 
-        List<TimeRange> availIntervals = availabilityApi.availableIntervals(userId, request.windowStart(), request.windowEnd());
-        List<TimeRange> fixedEvents = availabilityApi.fixedEventOccurrences(userId, request.windowStart(), request.windowEnd());
-        List<TimeRange> committedBusy = sessionRepository
-                .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(
-                        userId, COMMITTED_STATUSES, request.windowEnd(), request.windowStart())
-                .stream()
-                .map(ScheduleService::busyRange)
-                .filter(Objects::nonNull)
-                .toList();
-
-        List<TimeRange> allBusy = new ArrayList<>(fixedEvents);
-        allBusy.addAll(committedBusy);
-        List<TimeRange> freeSlots = SlotCalculator.subtractBusy(availIntervals, allBusy);
+        List<TimeRange> freeSlots = freeSlots(availabilityApi, userId, request.windowStart(), request.windowEnd());
 
         ZoneId userZone = resolveUserZone(userId);
         SchedulingEngine.EngineResult result = schedulingEngine.generate(targetTasks, remainingByTask, freeSlots, userZone, now);
@@ -239,6 +227,76 @@ public class ScheduleService implements ScheduleApi {
                 .toList();
 
         return toBatchResponse(proposal, savedSessions, unscheduledDtos, titleMap);
+    }
+
+    /**
+     * Free time in {@code [start, end)}: availability rules minus fixed-event occurrences (accepted group events
+     * included by the availability module) minus the time committed sessions still occupy. Shared by Generate and
+     * {@link #freeIntervals}, so both always agree.
+     */
+    private List<TimeRange> freeSlots(AvailabilityApi availabilityApi, Long userId, Instant start, Instant end) {
+        List<TimeRange> availIntervals = availabilityApi.availableIntervals(userId, start, end);
+        List<TimeRange> fixedEvents = availabilityApi.fixedEventOccurrences(userId, start, end);
+        List<TimeRange> committedBusy = sessionRepository
+                .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(userId, COMMITTED_STATUSES, end, start)
+                .stream()
+                .map(ScheduleService::busyRange)
+                .filter(Objects::nonNull)
+                .toList();
+
+        List<TimeRange> allBusy = new ArrayList<>(fixedEvents);
+        allBusy.addAll(committedBusy);
+        return SlotCalculator.subtractBusy(availIntervals, allBusy);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TimeRange> freeIntervals(Long userId, Instant start, Instant end) {
+        if (userId == null || start == null || end == null || !start.isBefore(end)
+                || DateUtils.exceedsMaxQueryRange(start, end)) {
+            return List.of();
+        }
+        AvailabilityApi availabilityApi = availabilityApiProvider.getIfAvailable();
+        if (availabilityApi == null || !availabilityApi.hasActiveRule(userId)) {
+            return List.of();
+        }
+        List<TimeRange> clipped = new ArrayList<>();
+        for (TimeRange slot : SlotCalculator.mergeOverlapping(freeSlots(availabilityApi, userId, start, end))) {
+            Instant from = slot.start().isBefore(start) ? start : slot.start();
+            Instant to = slot.end().isAfter(end) ? end : slot.end();
+            if (from.isBefore(to)) {
+                clipped.add(new TimeRange(from, to));
+            }
+        }
+        return clipped;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RankedTask> rankedTasks(Long userId) {
+        TaskApi taskApi = taskApiProvider.getIfAvailable();
+        if (userId == null || taskApi == null) {
+            return List.of();
+        }
+        AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
+        Map<Long, AssignmentApi.EligibleAssignment> assignmentsByTask =
+                assignmentApi != null ? assignmentApi.eligibleAssignmentsByTask(userId) : Map.of();
+        List<SchedulableTask> tasks = new ArrayList<>(taskApi.schedulableTasks(userId, assignmentsByTask.keySet()));
+        Map<Long, Integer> remaining = computeRemainingMinutes(userId, tasks, assignmentsByTask);
+        tasks.sort(SchedulingEngine.priorityOrder(remaining));
+        return tasks.stream()
+                .map(t -> new RankedTask(t.taskId(), t.priority(), t.deadline(),
+                        SchedulingEngine.remaining(t, remaining)))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int proposedSessionCount(Long userId, Instant start, Instant end) {
+        if (userId == null || start == null || end == null || !start.isBefore(end)) {
+            return 0;
+        }
+        return Math.toIntExact(sessionRepository.countActiveProposedOverlapping(userId, start, end));
     }
 
     @Transactional(readOnly = true)

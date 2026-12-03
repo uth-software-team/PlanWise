@@ -24,8 +24,8 @@ import java.util.TreeSet;
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	/**
-	 * The 83 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
-	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history, plus the read-only group common-time lookup and the six shared group event operations, plus E1/E2: manual session place/move/create-with-task, personal event read and preview, nearest alternatives and the Confirm preview).
+	 * The 84 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history, plus the read-only group common-time lookup and the six shared group event operations, plus E1/E2: manual session place/move/create-with-task, personal event read and preview, nearest alternatives and the Confirm preview, plus the read-only AI assistant chat of phase 1).
 	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
@@ -65,7 +65,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"DELETE /v1/schedules/sessions/{id}", "POST /v1/schedules/{proposalId}/confirm",
 			"POST /v1/schedules/sessions", "PATCH /v1/schedules/sessions/{id}", "POST /v1/schedules/manual-tasks",
 			"POST /v1/schedules/alternatives", "POST /v1/schedules/{proposalId}/confirm-preview",
-			"POST /v1/ai/tasks/parse", "GET /v1/dashboard/summary", "GET /v1/dashboard/tasks",
+			"POST /v1/ai/tasks/parse", "POST /v1/ai/assistant/chat", "GET /v1/dashboard/summary", "GET /v1/dashboard/tasks",
 			"GET /v1/notifications", "GET /v1/notifications/unread-count",
 			"PATCH /v1/notifications/{id}/read", "PATCH /v1/notifications/read-all");
 
@@ -84,7 +84,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(83);
+		assertThat(EXPECTED_OPERATIONS).hasSize(84);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 
@@ -144,6 +144,18 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 		assertThat(groupId.get("required")).isIn(null, Boolean.FALSE);
 		assertThat(asMap(groupId.get("schema"))).containsEntry("type", "integer");
 		assertThat(parameters.stream().map(p -> asMap(p).get("name")).toList()).contains("page", "size");
+	}
+
+	@Test
+	void assistantChatNeedsBearerAndDocumentsItsErrorStatuses() {
+		assertThat(effectiveSecurity("/v1/ai/assistant/chat", "post"))
+				.isEqualTo(List.of(Map.of("bearerAuth", List.of())));
+		Map<String, Object> responses = responses("/v1/ai/assistant/chat", "post");
+		assertThat(responses).containsKeys("200", "400", "401", "429", "503");
+		assertThat(asMap(responses.get("200"))).containsKey("content");
+		// The existing parse operation is unchanged.
+		assertThat(effectiveSecurity("/v1/ai/tasks/parse", "post")).isEqualTo(List.of(Map.of("bearerAuth", List.of())));
+		assertThat(responses("/v1/ai/tasks/parse", "post")).containsOnlyKeys("200");
 	}
 
 	@Test

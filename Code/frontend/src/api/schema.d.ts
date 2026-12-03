@@ -4,6 +4,22 @@
  */
 
 export interface paths {
+    "/v1/ai/assistant/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assistantChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/tasks/parse": {
         parameters: {
             query?: never;
@@ -1124,6 +1140,14 @@ export interface components {
             /** Format: date-time */
             timestamp?: string;
         };
+        ApiResponseAssistantChatResponse: {
+            code?: string;
+            data?: components["schemas"]["AssistantChatResponse"];
+            message?: string;
+            success?: boolean;
+            /** Format: date-time */
+            timestamp?: string;
+        };
         ApiResponseAuthResponse: {
             code?: string;
             data?: components["schemas"]["AuthResponse"];
@@ -1522,6 +1546,53 @@ export interface components {
             /** Format: int32 */
             taskVersion?: number;
             title?: string;
+        };
+        AssistantChatRequest: {
+            context?: components["schemas"]["AssistantContext"];
+            messages: components["schemas"]["AssistantMessage"][];
+        };
+        AssistantChatResponse: {
+            context?: components["schemas"]["AssistantContext"];
+            data?: components["schemas"]["AssistantDataRef"];
+            /** Format: date-time */
+            issuedAt?: string;
+            /** @enum {string} */
+            kind?: "ADVICE" | "DATA";
+            reply?: string;
+            signature?: string;
+            taskDraft?: components["schemas"]["TaskDraftResponse"];
+        };
+        AssistantContext: {
+            /** Format: date */
+            date?: string;
+            /** Format: int32 */
+            durationMinutes?: number;
+            /** @enum {string} */
+            partOfDay?: "MORNING" | "AFTERNOON" | "EVENING";
+            taskIds?: number[];
+            /** @enum {string} */
+            topic?: "TODAY" | "PRIORITY" | "FREE_TIME" | "ADVICE" | "TASK_DRAFT";
+        };
+        AssistantDataRef: {
+            /** Format: date */
+            date?: string;
+            /** Format: int32 */
+            durationMinutes?: number;
+            /** @enum {string} */
+            partOfDay?: "MORNING" | "AFTERNOON" | "EVENING";
+            /** @enum {string} */
+            topic: "TODAY" | "PRIORITY" | "FREE_TIME" | "ADVICE" | "TASK_DRAFT";
+        };
+        AssistantMessage: {
+            data?: components["schemas"]["AssistantDataRef"];
+            /** Format: date-time */
+            issuedAt?: string;
+            /** @enum {string} */
+            kind?: "ADVICE" | "DATA";
+            /** @enum {string} */
+            role: "USER" | "ASSISTANT";
+            signature?: string;
+            text?: string;
         };
         AuthResponse: {
             accessToken?: string;
@@ -2570,6 +2641,66 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    assistantChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantChatRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssistantChatResponse"];
+                };
+            };
+            /** @description INVALID_INPUT: shape, size, or a changed or expired ADVICE answer */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssistantChatResponse"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssistantChatResponse"];
+                };
+            };
+            /** @description TOO_MANY_REQUESTS: AI rate limits */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssistantChatResponse"];
+                };
+            };
+            /** @description AI_UNAVAILABLE: Gemini failed, timed out or answered invalid data */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssistantChatResponse"];
+                };
+            };
+        };
+    };
     parseTask: {
         parameters: {
             query?: never;

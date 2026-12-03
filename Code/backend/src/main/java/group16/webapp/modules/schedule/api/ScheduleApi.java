@@ -1,5 +1,8 @@
 package group16.webapp.modules.schedule.api;
 
+import group16.webapp.modules.availability.api.TimeRange;
+import group16.webapp.modules.task.api.TaskPriority;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -67,6 +70,37 @@ public interface ScheduleApi {
 
     /** Minutes of the COMPLETED sessions generated for the assignment (completed minutes of that assignment only). */
     default int completedMinutes(Long assignmentId) {
+        return 0;
+    }
+
+    /**
+     * Read-only (AI assistant, phase 1): the user's free time inside {@code [start, end)}, computed exactly as
+     * Generate does: active availability rules minus fixed-event occurrences (accepted group events included) minus
+     * the time CONFIRMED/COMPLETED sessions still occupy. Empty for an invalid range or when the user has no rule.
+     */
+    default List<TimeRange> freeIntervals(Long userId, Instant start, Instant end) {
+        return List.of();
+    }
+
+    /** A schedulable task with the remaining minutes Generate would use. No title (callers ask TaskApi). */
+    record RankedTask(Long taskId, TaskPriority priority, Instant deadline, int remainingMinutes) {
+    }
+
+    /**
+     * Read-only (AI assistant, phase 1): every task Generate may schedule for the user (personal TODO/IN_PROGRESS
+     * plus group tasks of eligible ACCEPTED assignments, D18), in the engine's order
+     * ({@code SchedulingEngine.priorityOrder}).
+     */
+    default List<RankedTask> rankedTasks(Long userId) {
+        return List.of();
+    }
+
+    /**
+     * Read-only (AI assistant, phase 1): number of the user's PROPOSED sessions of a still PROPOSED batch that
+     * overlap the half-open {@code [start, end)}. Sessions of other users and of cancelled or superseded batches
+     * never count.
+     */
+    default int proposedSessionCount(Long userId, Instant start, Instant end) {
         return 0;
     }
 }
