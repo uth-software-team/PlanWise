@@ -1,4 +1,3 @@
-
 package group16.webapp.modules.auth.service.impl;
 
 import group16.webapp.common.mail.EmailMessage;
@@ -9,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
@@ -18,6 +18,11 @@ import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Account emails in Vietnamese (default) or English: plain text + HTML from the templates in {@code /mail/auth/}, no
+ * images, no tracking. Links point at the frontend ({@code app.frontend.base-url}, checked at startup by
+ * {@link OneTimeTokens#frontendBaseUrl}), never at the Host header of the request.
+ */
 final class AuthEmails {
 
     static final String KIND_VERIFY = "email-verification";
@@ -306,28 +311,31 @@ final class AuthEmails {
         return locale != null && "en".equals(locale.getLanguage());
     }
 
+    /**
+     * The link must be http(s) with a host and no user info. Only the part before {@code ?}/{@code #} is parsed: the
+     * token part is HTML-escaped where it is used, so it need not be a strict RFC 3986 URI.
+     */
     private static String safeLink(String link) {
-
-        try {
-            URI uri = URI.create(link);
-
-            boolean validScheme =
-                    "https".equalsIgnoreCase(uri.getScheme())
-                    || "http".equalsIgnoreCase(uri.getScheme());
-
-            if (validScheme
-                    && uri.getHost() != null
-                    && uri.getRawUserInfo() == null) {
-                return link;
+        if (link != null) {
+            int cut = link.length();
+            for (char c : new char[] {'?', '#'}) {
+                int at = link.indexOf(c);
+                if (at >= 0 && at < cut) {
+                    cut = at;
+                }
             }
-
-        } catch (IllegalArgumentException | NullPointerException ignored) {
-            // Never include sensitive tokens in exception messages.
+            try {
+                URI uri = new URI(link.substring(0, cut));
+                boolean validScheme = "https".equalsIgnoreCase(uri.getScheme())
+                        || "http".equalsIgnoreCase(uri.getScheme());
+                if (validScheme && uri.getHost() != null && uri.getRawUserInfo() == null) {
+                    return link;
+                }
+            } catch (URISyntaxException ignored) {
+                // Never include sensitive tokens in exception messages.
+            }
         }
-
-        throw new IllegalArgumentException(
-                "Invalid account email URL"
-        );
+        throw new IllegalArgumentException("Invalid account email URL");
     }
 
     // TEMPLATE ENGINE
