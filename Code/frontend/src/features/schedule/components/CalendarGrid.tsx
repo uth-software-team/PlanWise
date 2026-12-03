@@ -1,14 +1,23 @@
-import { Calendar as CalendarIcon, CalendarClock, Clock, Lock, Sparkles } from 'lucide-react'
+import {
+  Calendar as CalendarIcon,
+  CalendarClock,
+  Clock,
+  Lock,
+  Plus,
+  Sparkles,
+  Users,
+} from 'lucide-react'
 import type { CivilDate } from '@/features/groups/availability'
 import { cn } from '@/lib/utils'
 import {
   KIND_LABELS,
+  formatDay,
   weekdayLabel,
   type DayLayout,
   type DaySlice,
   type ViewMode,
 } from '../calendarTime'
-import type { ProposedSession } from '../types'
+import type { CalendarFixedEvent, CommittedSession, ProposedSession } from '../types'
 
 interface CalendarGridProps {
   viewMode: ViewMode
@@ -21,8 +30,13 @@ interface CalendarGridProps {
   /** Show "no sessions" only when the calendar loaded successfully; otherwise render the empty grid. */
   showEmptyState: boolean
   conflictSessionIds: Set<number>
-  /** Only PROPOSED sessions are selectable; committed sessions and fixed events are read-only. */
+  /** E2: selected draft session IDs (unselected drafts are dimmed). */
+  selectedSessionIds?: number[]
   onSelectSession: (session: ProposedSession) => void
+  onSelectCommittedSession?: (session: CommittedSession) => void
+  onSelectFixedEvent?: (event: CalendarFixedEvent) => void
+  onSelectEmptySlot?: (day: CivilDate, hour: number) => void
+  onOpenManualCreate?: () => void
 }
 
 const START_HOUR = 6
@@ -31,6 +45,7 @@ const HOUR_HEIGHT = 56 // px per hour
 
 const KIND_CLASS = {
   fixed: 'border border-border bg-muted text-foreground',
+  groupEvent: 'border border-primary/40 bg-accent text-accent-foreground',
   proposed:
     'border-2 border-dashed border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-border/30',
   committed: 'border border-success-border bg-success-soft text-success-soft-foreground',
@@ -38,6 +53,8 @@ const KIND_CLASS = {
 
 function KindIcon({ kind }: { kind: DaySlice['item']['kind'] }) {
   if (kind === 'fixed') return <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+  if (kind === 'groupEvent')
+    return <Users className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
   if (kind === 'proposed') {
     return <Sparkles className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
   }
@@ -56,13 +73,19 @@ export function CalendarGrid({
   zoneLabel,
   showEmptyState,
   conflictSessionIds,
+  selectedSessionIds,
   onSelectSession,
+  onSelectCommittedSession,
+  onSelectFixedEvent,
+  onSelectEmptySlot,
+  onOpenManualCreate,
 }: CalendarGridProps) {
   const hours = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i)
   const columns =
     viewMode === 'week' ? 'grid-cols-[64px_repeat(7,minmax(0,1fr))]' : 'grid-cols-[64px_1fr]'
   const hasItems = layouts.some((layout) => layout.slices.length > 0)
   const hasOutside = layouts.some((layout) => layout.slices.some((slice) => slice.outside))
+  const selectedSet = selectedSessionIds ? new Set(selectedSessionIds) : null
 
   if (!hasItems && showEmptyState) {
     return (
@@ -75,8 +98,18 @@ export function CalendarGrid({
         </h3>
         <p className="mt-1 max-w-md text-sm text-muted-foreground">
           Bấm <span className="font-medium text-primary">Lập lịch thông minh</span> để tự động xếp
-          các công việc đang chờ vào khung giờ rảnh của bạn.
+          các công việc đang chờ, hoặc đặt lịch thủ công / thêm sự kiện vào khung giờ bạn muốn.
         </p>
+        {onOpenManualCreate && (
+          <button
+            type="button"
+            onClick={onOpenManualCreate}
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus aria-hidden="true" className="h-4 w-4 text-primary" />
+            Đặt lịch thủ công / Tạo sự kiện
+          </button>
+        )}
       </div>
     )
   }
@@ -144,6 +177,12 @@ export function CalendarGrid({
                   .filter((slice) => slice.outside)
                   .map((slice) => {
                     const proposed = slice.item.proposed
+                    const committed = slice.item.committed
+                    const fixedEvent = slice.item.fixedEvent
+                    const isUnselectedProposed =
+                      proposed !== null &&
+                      selectedSet !== null &&
+                      !selectedSet.has(proposed.sessionId)
                     const chip = (
                       <>
                         <span className="flex items-center gap-1 font-semibold leading-tight">
@@ -156,21 +195,57 @@ export function CalendarGrid({
                     const chipClass = cn(
                       'block w-full rounded-md px-1.5 py-1 text-left text-[11px]',
                       KIND_CLASS[slice.item.kind],
+                      isUnselectedProposed && 'opacity-55',
                     )
-                    return proposed ? (
-                      <button
-                        key={slice.key}
-                        type="button"
-                        onClick={() => onSelectSession(proposed)}
-                        aria-label={`${KIND_LABELS.proposed}: ${slice.item.title}, ${slice.agendaText}`}
-                        className={cn(
-                          chipClass,
-                          'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                        )}
-                      >
-                        {chip}
-                      </button>
-                    ) : (
+                    if (proposed) {
+                      return (
+                        <button
+                          key={slice.key}
+                          type="button"
+                          onClick={() => onSelectSession(proposed)}
+                          aria-label={`${KIND_LABELS.proposed}: ${slice.item.title}, ${slice.agendaText}`}
+                          className={cn(
+                            chipClass,
+                            'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          )}
+                        >
+                          {chip}
+                        </button>
+                      )
+                    }
+                    if (committed && committed.status === 'CONFIRMED' && onSelectCommittedSession) {
+                      return (
+                        <button
+                          key={slice.key}
+                          type="button"
+                          onClick={() => onSelectCommittedSession(committed)}
+                          aria-label={`${KIND_LABELS.committed}: ${slice.item.title}, ${slice.agendaText}`}
+                          className={cn(
+                            chipClass,
+                            'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          )}
+                        >
+                          {chip}
+                        </button>
+                      )
+                    }
+                    if (fixedEvent && onSelectFixedEvent) {
+                      return (
+                        <button
+                          key={slice.key}
+                          type="button"
+                          onClick={() => onSelectFixedEvent(fixedEvent)}
+                          aria-label={`${KIND_LABELS.fixed}: ${slice.item.title}, ${slice.agendaText}`}
+                          className={cn(
+                            chipClass,
+                            'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          )}
+                        >
+                          {chip}
+                        </button>
+                      )
+                    }
+                    return (
                       <div key={slice.key} className={chipClass} title={readOnlyTitle(slice)}>
                         {chip}
                       </div>
@@ -202,30 +277,47 @@ export function CalendarGrid({
           {/* Day columns */}
           {layouts.map((layout) => (
             <div key={layout.day} className="relative border-r border-border last:border-r-0">
-              {hours.map((h) => (
-                <div
-                  key={h}
-                  style={{ height: `${HOUR_HEIGHT}px` }}
-                  className="border-b border-border/60"
-                />
-              ))}
+              {hours.map((h) =>
+                onSelectEmptySlot ? (
+                  <button
+                    key={h}
+                    type="button"
+                    onClick={() => onSelectEmptySlot(layout.day, h)}
+                    style={{ height: `${HOUR_HEIGHT}px` }}
+                    aria-label={`Đặt lịch vào ${formatDay(layout.day)} lúc ${String(h).padStart(2, '0')}:00`}
+                    className="block w-full border-b border-border/60 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  />
+                ) : (
+                  <div
+                    key={h}
+                    style={{ height: `${HOUR_HEIGHT}px` }}
+                    className="border-b border-border/60"
+                  />
+                ),
+              )}
 
               {layout.slices.map((slice) => {
                 const block = slice.grid
                 if (block === null) return null
+                const laneWidthPct = 100 / Math.max(1, slice.laneCount)
                 const style = {
                   top: `${(block.topMin / 60) * HOUR_HEIGHT}px`,
                   height: `${Math.max(28, (block.heightMin / 60) * HOUR_HEIGHT)}px`,
-                  left: `${6 + slice.depth * 8}px`,
-                  right: '6px',
+                  left: `calc(${slice.lane * laneWidthPct}% + 3px)`,
+                  width: `calc(${laneWidthPct}% - 6px)`,
                 }
                 const item = slice.item
                 const hasConflict =
                   item.sessionId !== null && conflictSessionIds.has(item.sessionId)
+                const isUnselectedProposed =
+                  item.proposed !== null &&
+                  selectedSet !== null &&
+                  !selectedSet.has(item.proposed.sessionId)
                 const baseClass = cn(
-                  'absolute flex flex-col justify-between overflow-hidden rounded-lg px-2.5 py-1.5 text-left text-xs shadow-xs',
+                  'absolute flex flex-col justify-between overflow-hidden rounded-lg px-2 py-1.5 text-left text-xs shadow-xs',
                   item.kind === 'fixed' ? 'z-0' : 'z-10',
                   KIND_CLASS[item.kind],
+                  isUnselectedProposed && 'opacity-55',
                   hasConflict &&
                     'ring-2 ring-destructive border-destructive bg-destructive-soft text-destructive-soft-foreground',
                 )
@@ -247,33 +339,76 @@ export function CalendarGrid({
                   </>
                 )
 
-                if (item.proposed === null) {
+                if (item.proposed !== null) {
+                  const proposed = item.proposed
                   return (
-                    <div
+                    <button
                       key={slice.key}
+                      type="button"
+                      onClick={() => onSelectSession(proposed)}
                       style={style}
-                      title={readOnlyTitle(slice)}
-                      className={baseClass}
+                      aria-label={`${KIND_LABELS.proposed}: ${item.title}, ${slice.agendaText}`}
+                      className={cn(
+                        baseClass,
+                        'cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      )}
                     >
                       {content}
-                    </div>
+                    </button>
                   )
                 }
-                const proposed = item.proposed
+
+                if (
+                  item.committed !== null &&
+                  item.committed.status === 'CONFIRMED' &&
+                  onSelectCommittedSession
+                ) {
+                  const committed = item.committed
+                  return (
+                    <button
+                      key={slice.key}
+                      type="button"
+                      onClick={() => onSelectCommittedSession(committed)}
+                      style={style}
+                      aria-label={`${KIND_LABELS.committed}: ${item.title}, ${slice.agendaText}`}
+                      className={cn(
+                        baseClass,
+                        'cursor-pointer transition-all hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      )}
+                    >
+                      {content}
+                    </button>
+                  )
+                }
+
+                if (item.fixedEvent !== null && onSelectFixedEvent) {
+                  const fixedEvent = item.fixedEvent
+                  return (
+                    <button
+                      key={slice.key}
+                      type="button"
+                      onClick={() => onSelectFixedEvent(fixedEvent)}
+                      style={style}
+                      aria-label={`${KIND_LABELS.fixed}: ${item.title}, ${slice.agendaText}`}
+                      className={cn(
+                        baseClass,
+                        'cursor-pointer transition-all hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      )}
+                    >
+                      {content}
+                    </button>
+                  )
+                }
+
                 return (
-                  <button
+                  <div
                     key={slice.key}
-                    type="button"
-                    onClick={() => onSelectSession(proposed)}
                     style={style}
-                    aria-label={`${KIND_LABELS.proposed}: ${item.title}, ${slice.agendaText}`}
-                    className={cn(
-                      baseClass,
-                      'cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    )}
+                    title={readOnlyTitle(slice)}
+                    className={baseClass}
                   >
                     {content}
-                  </button>
+                  </div>
                 )
               })}
             </div>

@@ -1,5 +1,7 @@
 package group16.webapp.modules.group.service;
 
+import group16.webapp.modules.group.dto.CommonTimesRequest;
+import group16.webapp.modules.group.dto.CommonTimesResponse;
 import group16.webapp.modules.group.dto.GroupAvailabilityResponse;
 
 import java.time.Instant;
@@ -18,4 +20,12 @@ public interface GroupAvailabilityService {
      * (CAL-01) is available.
      */
     GroupAvailabilityResponse getAvailability(Long callerId, Long groupId, Instant start, Instant end);
+
+    /**
+     * Read-only common-time lookup for the selected members. Checks in order: 401 UNAUTHENTICATED (caller missing or
+     * inactive), 400 INVALID_TIME_RANGE (end before start, or more than 7 calendar days), 404 RESOURCE_NOT_FOUND
+     * (group), 403 FORBIDDEN (caller not an ACTIVE member), 400 INVALID_INPUT when any participant id is not an
+     * ACTIVE member (the whole request is rejected), 501 NOT_IMPLEMENTED without a calendar or availability provider.
+     */
+    CommonTimesResponse findCommonTimes(Long callerId, Long groupId, CommonTimesRequest request);
 }

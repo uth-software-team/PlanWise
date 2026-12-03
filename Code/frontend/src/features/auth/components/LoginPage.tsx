@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Lock, Mail } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ function readState(state: unknown): LoginLocationState {
  * address that was typed.
  */
 export function LoginPage() {
+  const { t } = useTranslation()
   const location = useLocation()
   const { passwordReset, emailVerified } = readState(location.state)
 
@@ -39,8 +41,8 @@ export function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const errors: Record<string, string> = {}
-    if (!email.trim()) errors.email = 'Vui lòng nhập email.'
-    if (!password) errors.password = 'Vui lòng nhập mật khẩu.'
+    if (!email.trim()) errors.email = t('auth.validation.emailRequired')
+    if (!password) errors.password = t('auth.validation.passwordRequired')
     setFieldErrors(errors)
     setFormError(null)
     setUnverifiedEmail(null)
@@ -50,7 +52,7 @@ export function LoginPage() {
     try {
       const result = await login({ email: email.trim(), password })
       if (!result.accessToken) {
-        setFormError('Máy chủ không trả về phiên đăng nhập. Vui lòng thử lại.')
+        setFormError(t('auth.missingTokenSession'))
         return
       }
       setToken(result.accessToken)
@@ -66,38 +68,39 @@ export function LoginPage() {
 
   return (
     <section aria-labelledby="login-title">
-      <p className="text-xs font-semibold tracking-widest text-primary uppercase">
-        Chào mừng trở lại
+      <p className="text-xs font-bold tracking-widest text-primary uppercase">
+        {t('auth.welcomeBack')}
       </p>
-      <h1 id="login-title" className="mt-3 text-3xl font-semibold tracking-tight text-foreground">
-        Đăng nhập
+      <h1 id="login-title" className="mt-2 text-3xl font-bold tracking-tight text-foreground">
+        {t('auth.loginTitle')}
       </h1>
-      <p className="mt-2 text-muted-foreground">Đăng nhập để tiếp tục với kế hoạch của bạn.</p>
+      <p className="mt-1.5 text-sm text-muted-foreground">{t('auth.loginSubtitle')}</p>
 
       {emailVerified && (
         <p
           role="status"
-          className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground"
+          className="mt-5 rounded-xl border border-primary/30 bg-accent px-3.5 py-2.5 text-sm text-accent-foreground"
         >
-          Email đã được xác nhận. Vui lòng đăng nhập để tiếp tục.
+          {t('auth.emailVerifiedBanner')}
         </p>
       )}
       {passwordReset && (
         <p
           role="status"
-          className="mt-6 rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground"
+          className="mt-5 rounded-xl border border-primary/30 bg-accent px-3.5 py-2.5 text-sm text-accent-foreground"
         >
-          Mật khẩu đã được đặt lại. Vui lòng đăng nhập bằng mật khẩu mới.
+          {t('auth.passwordResetBanner')}
         </p>
       )}
 
-      <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
+      <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-4">
         <FormField
           id="login-email"
-          label="Email"
+          label={t('auth.emailLabel')}
           type="email"
           autoComplete="email"
-          placeholder="ten@email.com"
+          placeholder={t('auth.emailPlaceholder')}
+          startIcon={<Mail className="size-4" />}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           error={fieldErrors.email}
@@ -105,38 +108,43 @@ export function LoginPage() {
         />
         <FormField
           id="login-password"
-          label="Mật khẩu"
+          label={t('auth.passwordLabel')}
           type="password"
           autoComplete="current-password"
-          placeholder="Tối thiểu 8 ký tự"
+          placeholder={t('auth.passwordPlaceholder')}
+          startIcon={<Lock className="size-4" />}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           error={fieldErrors.password}
           required
         />
-        <p className="-mt-2 text-right text-sm">
+        <div className="flex justify-end">
           <Link
             to={{ pathname: '/forgot-password', search: location.search }}
-            className="rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-sm text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Quên mật khẩu?
+            {t('auth.forgotPasswordLink')}
           </Link>
-        </p>
+        </div>
         <FormAlert message={formError} />
         {unverifiedEmail && <ResendVerification key={unverifiedEmail} email={unverifiedEmail} />}
-        <Button type="submit" className="h-11 w-full" disabled={submitting}>
-          {submitting ? 'Đang đăng nhập…' : 'Đăng nhập'}
-          {!submitting && <ArrowRight aria-hidden="true" />}
+        <Button
+          type="submit"
+          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          disabled={submitting}
+        >
+          {submitting ? t('auth.loggingIn') : t('auth.loginButton')}
+          {!submitting && <ArrowRight aria-hidden="true" className="size-4" />}
         </Button>
       </form>
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
-        Chưa có tài khoản?{' '}
+        {t('auth.noAccount')}{' '}
         <Link
           to={{ pathname: '/register', search: location.search }}
           className="rounded-sm font-semibold text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Đăng ký miễn phí
+          {t('auth.registerNow')}
         </Link>
       </p>
     </section>

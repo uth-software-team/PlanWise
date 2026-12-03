@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
   ChevronLeft,
   ChevronRight,
+  Plus,
   RefreshCw,
   Sparkles,
   AlertCircle,
@@ -12,14 +14,20 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { reloadCurrentUser, useCurrentUser } from '@/features/auth/session'
+import { getFixedEvent } from '@/features/availability/api/availabilityApi'
+import { PersonalEventDialog } from '@/features/availability/components/PersonalEventDialog'
+import type { FixedEventResponse } from '@/features/availability/types'
 import { addDays, civilDateOf, type CivilDate } from '@/features/groups/availability'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { formatTaskDateTime } from '@/features/tasks/taskTime'
+import { getAuthToken } from '@/lib/apiClient'
+import { fromZonedLocalInput } from '@/lib/zoned-time'
 import {
   INITIAL_SCHEDULE_STATE,
   createScheduleController,
   deriveScheduleView,
   formatConflictReason,
+  formatSessionWarning,
   type ScheduleState,
 } from '../api/scheduleApi'
 import {
@@ -33,14 +41,22 @@ import {
   type CompletableSession,
   type ViewMode,
 } from '../calendarTime'
-import type { GenerateScheduleRequest, ProposedSession } from '../types'
+import type {
+  CalendarFixedEvent,
+  CommittedSession,
+  GenerateScheduleRequest,
+  ProposedSession,
+} from '../types'
 import { CalendarAgenda } from './CalendarAgenda'
 import { CalendarGrid } from './CalendarGrid'
+import { CommittedSessionDialog } from './CommittedSessionDialog'
 import { EditSessionModal } from './EditSessionModal'
 import { GenerateScheduleModal } from './GenerateScheduleModal'
+import { ManualScheduleDialog } from './ManualScheduleDialog'
 import { ProposalReviewBar } from './ProposalReviewBar'
 
 export function SchedulePage() {
+  const { t } = useTranslation()
   const [viewMode, setViewMode] = useState<ViewMode>('week')
   // The civil day (account zone) the view is anchored on; null = today.
   const [anchorDay, setAnchorDay] = useState<CivilDate | null>(null)
@@ -55,6 +71,17 @@ export function SchedulePage() {
   const [isGenerateOpen, setIsGenerateOpen] = useState<boolean>(false)
   const [generateKey, setGenerateKey] = useState(0)
   const [selectedSession, setSelectedSession] = useState<ProposedSession | null>(null)
+  const [selectedCommitted, setSelectedCommitted] = useState<CommittedSession | null>(null)
+  const [manualSlot, setManualSlot] = useState<{ startIso: string; endIso: string } | null>(null)
+  const [personalEventModal, setPersonalEventModal] = useState<{
+    open: boolean
+    mode: 'create' | 'edit'
+    event: FixedEventResponse | null
+    occurrenceKey: string | null
+    initialStartIso?: string
+    initialEndIso?: string
+  }>({ open: false, mode: 'create', event: null, occurrenceKey: null })
+  const [eventLoadError, setEventLoadError] = useState<string | null>(null)
 
   const controller = useMemo(
     () =>
@@ -62,6 +89,10 @@ export function SchedulePage() {
         // Another account (this tab or another one): close everything that belonged to the previous one.
         onAccountChange() {
           setSelectedSession(null)
+          setSelectedCommitted(null)
+          setManualSlot(null)
+          setPersonalEventModal({ open: false, mode: 'create', event: null, occurrenceKey: null })
+          setEventLoadError(null)
           setIsGenerateOpen(false)
         },
       }),
@@ -69,6 +100,12 @@ export function SchedulePage() {
   )
   const view = useMemo(() => deriveScheduleView(schedule), [schedule])
   const activeProposal = schedule.proposal
+  // QA BUG-02: a PROPOSED session is always shown as it is in the proposal on screen; after a reload it gets the
+  // fresh times, and when it is no longer in the proposal the form closes (the error then shows on the page).
+  const shownSession =
+    selectedSession === null || selectedSession.status !== 'PROPOSED'
+      ? selectedSession
+      : (activeProposal?.sessions.find((s) => s.sessionId === selectedSession.sessionId) ?? null)
 
   // The account zone decides every day, hour and query boundary; the browser zone is never used. Calendar is
   // requested only once the profile is ready (`zone` is null while it loads or failed).
@@ -108,7 +145,7 @@ export function SchedulePage() {
     })
   }, [controller, zone, queryWindow, retryNonce])
 
-  const items = useMemo(() => buildItems(view.fixedEvents, view.sessions), [view])
+  const items = useMemo(() => buildItems(view.fixedEvents, view.sessions, view.groupEvents), [view])
   const layouts = useMemo(
     () => (zone === null ? [] : buildDayLayouts(items, days, zone)),
     [items, days, zone],
@@ -190,6 +227,53 @@ export function SchedulePage() {
     void controller.requestCompleteSession(session)
   }
 
+  function openManualForDefaultSlot() {
+    if (zone === null) return
+    const nextHourMs = Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000
+    setManualSlot({
+      startIso: new Date(nextHourMs).toISOString(),
+      endIso: new Date(nextHourMs + 3_600_000).toISOString(),
+    })
+  }
+
+  function handleSelectEmptySlot(day: CivilDate, hour: number) {
+    if (zone === null) return
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const startIso = fromZonedLocalInput(`${day}T${pad(hour)}:00`, zone)
+    const endHour = Math.min(23, hour + 1)
+    const endMin = hour === 23 ? 59 : 0
+    const endIso = fromZonedLocalInput(`${day}T${pad(endHour)}:${pad(endMin)}`, zone)
+    if (startIso && endIso) {
+      setManualSlot({ startIso, endIso })
+    } else {
+      openManualForDefaultSlot()
+    }
+  }
+
+  async function handleSelectFixedEvent(calEvent: CalendarFixedEvent) {
+    setEventLoadError(null)
+    const token = getAuthToken()
+    try {
+      const fullEvent = await getFixedEvent(calEvent.fixedEventId)
+      if (getAuthToken() !== token) return
+      setPersonalEventModal({
+        open: true,
+        mode: 'edit',
+        event: fullEvent,
+        occurrenceKey: calEvent.occurrenceKey ?? null,
+      })
+    } catch {
+      if (getAuthToken() !== token) return
+      setEventLoadError('Không tải được chi tiết sự kiện cá nhân. Hãy thử làm mới lịch.')
+    }
+  }
+
+  const shownCommitted =
+    selectedCommitted === null || schedule.calendar.status !== 'ready'
+      ? selectedCommitted
+      : (schedule.calendar.sessions.find((s) => s.sessionId === selectedCommitted.sessionId) ??
+        null)
+
   const calendarStatus = schedule.calendar.status
   const zoneProblem =
     schedule.calendar.status === 'zone-mismatch'
@@ -207,31 +291,44 @@ export function SchedulePage() {
     >
       {/* Page header — matches PageHeader contract (UI-02). Actions are right-aligned at wide screens. */}
       <PageHeader
-        eyebrow="Lập kế hoạch của bạn"
-        title="Lịch biểu"
-        description="Mỗi khoảng thời gian đều có thể trở nên ý nghĩa."
+        eyebrow={t('schedule.eyebrow')}
+        title={t('schedule.title')}
+        description={t('schedule.description')}
         actions={
           <>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/settings#availability">Thời gian rảnh &amp; Lịch cố định</Link>
+            <Button asChild variant="outline" size="sm" className="rounded-full">
+              <Link to="/events">Sự kiện</Link>
             </Button>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              className="rounded-full"
+              disabled={zone === null}
+              onClick={openManualForDefaultSlot}
+            >
+              <Plus aria-hidden="true" />
+              Đặt lịch thủ công
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full"
               onClick={() => void controller.refresh()}
               disabled={zone === null || calendarStatus === 'loading'}
-              aria-label="Làm mới lịch"
+              aria-label={t('common.reload')}
             >
               <RefreshCw
                 aria-hidden="true"
                 className={calendarStatus === 'loading' ? 'animate-spin' : ''}
               />
-              Làm mới
+              {t('common.reload')}
             </Button>
             <Button
               type="button"
               size="sm"
+              className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
               disabled={zone === null}
               onClick={() => {
                 controller.dismiss('generateError')
@@ -240,20 +337,49 @@ export function SchedulePage() {
               }}
             >
               <Sparkles aria-hidden="true" />
-              Lập lịch thông minh
+              {t('schedule.generateCta')}
             </Button>
           </>
         }
       />
 
       {/* Global Error State */}
-      {schedule.pageError && (
+      {(schedule.pageError || eventLoadError) && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-          <div>{schedule.pageError}</div>
+          <div>{schedule.pageError ?? eventLoadError}</div>
+        </div>
+      )}
+
+      {/* E1 Advisory Manual Save Notice & Warnings */}
+      {schedule.manualNotice && (
+        <div
+          role="status"
+          className="space-y-2 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">{schedule.manualNotice}</span>
+            <button
+              type="button"
+              onClick={() => controller.dismiss('manualNotice')}
+              className="text-xs font-medium underline hover:text-foreground"
+            >
+              Đóng
+            </button>
+          </div>
+          {schedule.manualWarnings.length > 0 && (
+            <ul className="space-y-1 text-xs">
+              {schedule.manualWarnings.map((w, idx) => (
+                <li key={`${w.code}-${idx}`} className="flex items-start gap-1.5">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{formatSessionWarning(w)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -333,6 +459,12 @@ export function SchedulePage() {
               Phát hiện {view.calendarConflicts.length} xung đột trên các phiên lịch đã xác nhận
             </span>
           </div>
+          {view.calendarConflictsOutdated && (
+            <p className="mt-1 text-xs">
+              Chưa cập nhật được danh sách này: đây là kết quả của lần tải lịch trước. Hãy thử Làm
+              mới.
+            </p>
+          )}
           <ul className="mt-2 space-y-1.5 text-xs">
             {view.calendarConflicts.map((c) => {
               const session = committedSessionById.get(c.sessionId)
@@ -364,12 +496,20 @@ export function SchedulePage() {
       )}
 
       {/* FE-SC-03: Active Proposal Review & Conflict Resolution Bar */}
-      {activeProposal && (
+      {activeProposal && zone !== null && (
         <ProposalReviewBar
           proposal={activeProposal}
+          timeZone={zone}
+          selectedSessionIds={schedule.selectedSessionIds}
+          replacements={schedule.replacements}
+          confirmPreview={schedule.confirmPreview}
+          confirmPreviewLoading={schedule.confirmPreviewLoading}
+          confirmPreviewError={schedule.confirmPreviewError}
           conflicts={schedule.conflicts}
           isBusy={schedule.isBusy}
           recovery={schedule.staleRecovery}
+          onToggleSession={(id) => controller.toggleDraftSessionSelection(id)}
+          onRefreshPreview={() => controller.refreshConfirmPreview()}
           onRetryRecovery={() => controller.retryStaleRecovery()}
           onConfirm={async () => {
             await controller.confirm()
@@ -381,13 +521,14 @@ export function SchedulePage() {
       )}
 
       {/* FE-CAL Toolbar: Date Navigation, View Switcher & Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="outline"
             size="icon"
-            aria-label="Kỳ trước"
+            className="rounded-full"
+            aria-label={t('schedule.prevRange')}
             disabled={zone === null}
             onClick={() => handleNavigate(-1)}
           >
@@ -397,16 +538,18 @@ export function SchedulePage() {
             type="button"
             variant="outline"
             size="sm"
+            className="rounded-full"
             disabled={zone === null}
             onClick={() => handleNavigate(0)}
           >
-            Hôm nay
+            {t('schedule.today')}
           </Button>
           <Button
             type="button"
             variant="outline"
             size="icon"
-            aria-label="Kỳ sau"
+            className="rounded-full"
+            aria-label={t('schedule.nextRange')}
             disabled={zone === null}
             onClick={() => handleNavigate(1)}
           >
@@ -445,7 +588,7 @@ export function SchedulePage() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              Tuần
+              {t('schedule.viewWeek')}
             </button>
             <button
               type="button"
@@ -457,7 +600,7 @@ export function SchedulePage() {
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              Ngày
+              {t('schedule.viewDay')}
             </button>
           </div>
         </div>
@@ -499,12 +642,17 @@ export function SchedulePage() {
             zoneLabel={zoneLabel}
             showEmptyState={view.showEmptyState}
             conflictSessionIds={conflictSessionIds}
+            selectedSessionIds={activeProposal ? schedule.selectedSessionIds : undefined}
             onSelectSession={(s) => {
               controller.dismiss('sessionError')
               setSelectedSession(s)
             }}
+            onSelectCommittedSession={(s) => setSelectedCommitted(s)}
+            onSelectFixedEvent={(e) => void handleSelectFixedEvent(e)}
+            onSelectEmptySlot={handleSelectEmptySlot}
+            onOpenManualCreate={openManualForDefaultSlot}
           />
-          {selectedSession === null && schedule.sessionError && (
+          {shownSession === null && schedule.sessionError && (
             <div
               role="alert"
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive-border bg-destructive-soft px-3 py-2 text-sm text-destructive-soft-foreground"
@@ -528,6 +676,8 @@ export function SchedulePage() {
               controller.dismiss('sessionError')
               setSelectedSession(s)
             }}
+            onSelectCommittedSession={(s) => setSelectedCommitted(s)}
+            onSelectFixedEvent={(e) => void handleSelectFixedEvent(e)}
             onCompleteSession={handleCompleteSession}
           />
         </>
@@ -551,15 +701,97 @@ export function SchedulePage() {
       {zone !== null && (
         <EditSessionModal
           key={zone}
-          session={selectedSession}
+          session={shownSession}
           batchVersion={activeProposal?.version ?? null}
+          conflicts={schedule.sessionConflicts}
           isBusy={schedule.isBusy}
           errorMessage={schedule.sessionError}
           timeZone={zone}
+          isSelected={
+            shownSession !== null && schedule.selectedSessionIds.includes(shownSession.sessionId)
+          }
+          onToggleSelected={(id) => controller.toggleDraftSessionSelection(id)}
+          futureCommittedForTask={
+            shownSession && schedule.calendar.status === 'ready'
+              ? schedule.calendar.sessions.filter(
+                  (c) =>
+                    c.taskId === shownSession.taskId &&
+                    c.status === 'CONFIRMED' &&
+                    typeof c.version === 'number' &&
+                    Date.parse(c.startAt) > now,
+                )
+              : []
+          }
+          replacementTargetId={
+            shownSession
+              ? (schedule.replacements.find((r) => r.proposedSessionId === shownSession.sessionId)
+                  ?.replacesSessionId ?? null)
+              : null
+          }
+          onSetReplacement={(pid, target) => controller.setReplacement(pid, target)}
+          onManualPlaceInstead={(req) => controller.placeManualSession(req)}
           focusFallback={() => pageSectionRef.current}
           onClose={() => setSelectedSession(null)}
           onSave={handleEditSession}
           onDelete={handleDeleteSession}
+        />
+      )}
+
+      {/* E1: Empty-slot Manual Scheduling Modal */}
+      {zone !== null && (
+        <ManualScheduleDialog
+          open={manualSlot !== null}
+          initialStartIso={manualSlot?.startIso ?? new Date(now).toISOString()}
+          initialEndIso={manualSlot?.endIso ?? new Date(now + 3_600_000).toISOString()}
+          timeZone={zone}
+          isBusy={schedule.isBusy}
+          focusFallback={() => pageSectionRef.current}
+          onClose={() => setManualSlot(null)}
+          onPlaceExistingTask={(req) => controller.placeManualSession(req)}
+          onCreateTaskWithSession={(req) => controller.createManualTaskWithSession(req)}
+          onSwitchToPersonalEvent={(startIso, endIso) => {
+            setManualSlot(null)
+            setPersonalEventModal({
+              open: true,
+              mode: 'create',
+              event: null,
+              occurrenceKey: null,
+              initialStartIso: startIso,
+              initialEndIso: endIso,
+            })
+          }}
+        />
+      )}
+
+      {/* E1: Move/Resize/Complete Future Confirmed Session Modal */}
+      {zone !== null && (
+        <CommittedSessionDialog
+          session={shownCommitted}
+          timeZone={zone}
+          isBusy={schedule.isBusy}
+          focusFallback={() => pageSectionRef.current}
+          onClose={() => setSelectedCommitted(null)}
+          onMoveSession={(sessionId, req) => controller.moveConfirmedSession(sessionId, req)}
+          onCompleteSession={handleCompleteSession}
+        />
+      )}
+
+      {/* E1: Shared Personal Event Dialog (create from slot or edit occurrence) */}
+      {zone !== null && (
+        <PersonalEventDialog
+          open={personalEventModal.open}
+          mode={personalEventModal.mode}
+          event={personalEventModal.event}
+          initialStartIso={personalEventModal.initialStartIso}
+          initialEndIso={personalEventModal.initialEndIso}
+          occurrenceKey={personalEventModal.occurrenceKey}
+          accountTimeZone={zone}
+          focusFallback={() => pageSectionRef.current}
+          onClose={() =>
+            setPersonalEventModal({ open: false, mode: 'create', event: null, occurrenceKey: null })
+          }
+          onSaved={() => void controller.refresh()}
+          onDeleted={() => void controller.refresh()}
         />
       )}
 

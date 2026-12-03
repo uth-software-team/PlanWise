@@ -177,6 +177,6 @@ class ScheduleControllerStubTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.components.schemas.ProposedSession.properties.status.enum")
 						.value(contains("PROPOSED", "CONFIRMED", "COMPLETED", "CANCELLED")))
 				.andExpect(jsonPath("$.components.schemas.UnscheduledTask.properties.reason.enum")
-						.value(contains("DEADLINE_PASSED", "INSUFFICIENT_TIME")));
+						.value(contains("DEADLINE_PASSED", "INSUFFICIENT_TIME", "NOT_SELECTED")));
 	}
 }

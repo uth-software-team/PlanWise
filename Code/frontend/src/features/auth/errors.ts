@@ -92,6 +92,13 @@ export function passwordProblem(password: string): string | null {
   return null
 }
 
+/** Register "Nhập lại mật khẩu" (BUG-14, TV1 2026-12-03): checked in the browser only, never sent. */
+export function confirmPasswordProblem(password: string, confirm: string): string | null {
+  if (!confirm) return 'Vui lòng nhập lại mật khẩu.'
+  if (confirm !== password) return 'Mật khẩu nhập lại không khớp.'
+  return null
+}
+
 /** Same shape as CredentialRules.EMAIL_REGEX: no whitespace, one '@', a domain ending in a dot plus 2+ letters. */
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/
 export const EMAIL_MAX_LENGTH = 255

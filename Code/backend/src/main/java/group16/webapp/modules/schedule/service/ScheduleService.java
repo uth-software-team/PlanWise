@@ -14,6 +14,7 @@ import group16.webapp.modules.notification.api.NotificationType;
 import group16.webapp.modules.schedule.api.*;
 import group16.webapp.modules.schedule.domain.ScheduleProposal;
 import group16.webapp.modules.schedule.domain.ScheduleSession;
+import group16.webapp.modules.schedule.dto.ConfirmPreviewResponse;
 import group16.webapp.modules.schedule.dto.ConfirmRequest;
 import group16.webapp.modules.schedule.dto.GenerateScheduleRequest;
 import group16.webapp.modules.schedule.dto.ProposalBatchResponse;
@@ -49,6 +50,9 @@ public class ScheduleService implements ScheduleApi {
     /** Cancel reason codes of sessions/proposals (V18 cancel_reason). */
     static final String CANCEL_SUPERSEDED = "SUPERSEDED";
     static final String CANCEL_DISCARDED = "USER_DISCARDED";
+    /** E2: a draft session that was not chosen at Confirm; a committed session replaced by a chosen one. */
+    static final String CANCEL_NOT_SELECTED = "NOT_SELECTED";
+    static final String CANCEL_REPLACED = "REPLACED";
 
     private final ScheduleProposalRepository proposalRepository;
     private final ScheduleSessionRepository sessionRepository;
@@ -102,10 +106,14 @@ public class ScheduleService implements ScheduleApi {
         this.impactService = impactService;
     }
 
-    private void lockOwner(Long ownerUserId) {
+    void lockOwner(Long ownerUserId) {
         if (ownerLockService != null) {
             ownerLockService.lock(List.of(ownerUserId));
         }
+    }
+
+    void resolveConflictsOf(Collection<Long> sessionIds, Instant now) {
+        resolveConflicts(sessionIds, now);
     }
 
     private void resolveConflicts(Collection<Long> sessionIds, Instant now) {
@@ -168,19 +176,7 @@ public class ScheduleService implements ScheduleApi {
 
         Map<Long, Integer> remainingByTask = computeRemainingMinutes(userId, targetTasks, assignmentsByTask);
 
-        List<TimeRange> availIntervals = availabilityApi.availableIntervals(userId, request.windowStart(), request.windowEnd());
-        List<TimeRange> fixedEvents = availabilityApi.fixedEventOccurrences(userId, request.windowStart(), request.windowEnd());
-        List<TimeRange> committedBusy = sessionRepository
-                .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(
-                        userId, COMMITTED_STATUSES, request.windowEnd(), request.windowStart())
-                .stream()
-                .map(ScheduleService::busyRange)
-                .filter(Objects::nonNull)
-                .toList();
-
-        List<TimeRange> allBusy = new ArrayList<>(fixedEvents);
-        allBusy.addAll(committedBusy);
-        List<TimeRange> freeSlots = SlotCalculator.subtractBusy(availIntervals, allBusy);
+        List<TimeRange> freeSlots = freeSlots(availabilityApi, userId, request.windowStart(), request.windowEnd());
 
         ZoneId userZone = resolveUserZone(userId);
         SchedulingEngine.EngineResult result = schedulingEngine.generate(targetTasks, remainingByTask, freeSlots, userZone, now);
@@ -231,6 +227,76 @@ public class ScheduleService implements ScheduleApi {
                 .toList();
 
         return toBatchResponse(proposal, savedSessions, unscheduledDtos, titleMap);
+    }
+
+    /**
+     * Free time in {@code [start, end)}: availability rules minus fixed-event occurrences (accepted group events
+     * included by the availability module) minus the time committed sessions still occupy. Shared by Generate and
+     * {@link #freeIntervals}, so both always agree.
+     */
+    private List<TimeRange> freeSlots(AvailabilityApi availabilityApi, Long userId, Instant start, Instant end) {
+        List<TimeRange> availIntervals = availabilityApi.availableIntervals(userId, start, end);
+        List<TimeRange> fixedEvents = availabilityApi.fixedEventOccurrences(userId, start, end);
+        List<TimeRange> committedBusy = sessionRepository
+                .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(userId, COMMITTED_STATUSES, end, start)
+                .stream()
+                .map(ScheduleService::busyRange)
+                .filter(Objects::nonNull)
+                .toList();
+
+        List<TimeRange> allBusy = new ArrayList<>(fixedEvents);
+        allBusy.addAll(committedBusy);
+        return SlotCalculator.subtractBusy(availIntervals, allBusy);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TimeRange> freeIntervals(Long userId, Instant start, Instant end) {
+        if (userId == null || start == null || end == null || !start.isBefore(end)
+                || DateUtils.exceedsMaxQueryRange(start, end)) {
+            return List.of();
+        }
+        AvailabilityApi availabilityApi = availabilityApiProvider.getIfAvailable();
+        if (availabilityApi == null || !availabilityApi.hasActiveRule(userId)) {
+            return List.of();
+        }
+        List<TimeRange> clipped = new ArrayList<>();
+        for (TimeRange slot : SlotCalculator.mergeOverlapping(freeSlots(availabilityApi, userId, start, end))) {
+            Instant from = slot.start().isBefore(start) ? start : slot.start();
+            Instant to = slot.end().isAfter(end) ? end : slot.end();
+            if (from.isBefore(to)) {
+                clipped.add(new TimeRange(from, to));
+            }
+        }
+        return clipped;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RankedTask> rankedTasks(Long userId) {
+        TaskApi taskApi = taskApiProvider.getIfAvailable();
+        if (userId == null || taskApi == null) {
+            return List.of();
+        }
+        AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
+        Map<Long, AssignmentApi.EligibleAssignment> assignmentsByTask =
+                assignmentApi != null ? assignmentApi.eligibleAssignmentsByTask(userId) : Map.of();
+        List<SchedulableTask> tasks = new ArrayList<>(taskApi.schedulableTasks(userId, assignmentsByTask.keySet()));
+        Map<Long, Integer> remaining = computeRemainingMinutes(userId, tasks, assignmentsByTask);
+        tasks.sort(SchedulingEngine.priorityOrder(remaining));
+        return tasks.stream()
+                .map(t -> new RankedTask(t.taskId(), t.priority(), t.deadline(),
+                        SchedulingEngine.remaining(t, remaining)))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public int proposedSessionCount(Long userId, Instant start, Instant end) {
+        if (userId == null || start == null || end == null || !start.isBefore(end)) {
+            return 0;
+        }
+        return Math.toIntExact(sessionRepository.countActiveProposedOverlapping(userId, start, end));
     }
 
     @Transactional(readOnly = true)
@@ -455,16 +521,21 @@ public class ScheduleService implements ScheduleApi {
 
         verifyAndBumpBatchVersion(proposal, request.version());
 
-        List<ScheduleSession> sessions = sessionRepository.findByProposalIdOrderByStartAtAsc(proposal.getId());
-        if (sessions.isEmpty()) {
+        List<ScheduleSession> all = sessionRepository.findByProposalIdOrderByStartAtAsc(proposal.getId());
+        if (all.isEmpty()) {
             throw new AppException(ErrorCode.DATA_CONFLICT, "Cannot confirm an empty schedule proposal");
         }
-        Map<Long, TaskSummary> taskSummaries = summariesOf(sessions);
-        if (!scope.covers(scopeOf(sessions.stream().map(ScheduleSession::getTaskId).toList(),
-                sessions.stream().map(ScheduleSession::getAssignmentId).toList()))) {
+        if (!scope.covers(scopeOf(all.stream().map(ScheduleSession::getTaskId).toList(),
+                all.stream().map(ScheduleSession::getAssignmentId).toList()))) {
             // The batch needs a lock this attempt does not hold (an earlier rank): release everything and restart.
             throw new ScheduleRestartCoordinator.RestartRequired();
         }
+
+        // E2: the chosen subset (absent = the whole batch, the legacy meaning) and the explicit replacements.
+        List<ScheduleSession> sessions = selectSessions(all, request);
+        Set<Long> selectedIds = sessions.stream().map(ScheduleSession::getId).collect(Collectors.toSet());
+        List<ScheduleSession> unselected = all.stream().filter(s -> !selectedIds.contains(s.getId())).toList();
+        Map<Long, TaskSummary> taskSummaries = summariesOf(sessions);
         for (ScheduleSession s : sessions) {
             TaskSummary task = taskSummaries.get(s.getTaskId());
             if (task != null && task.groupId() != null && s.getAssignmentId() == null) {
@@ -474,6 +545,10 @@ public class ScheduleService implements ScheduleApi {
                         "This draft predates assignment tracking. Generate a new schedule proposal");
             }
         }
+
+        // Rank 5: the committed sessions to replace, locked by id ascending, after the proposal.
+        Instant now = Instant.now();
+        Map<Long, ScheduleSession> targets = lockReplacementTargets(userId, request, sessions, now);
 
         // Eligibility read under the locks: a session's assignment must be eligible and belong to its task.
         Map<Long, AssignmentApi.EligibleAssignment> eligible = new HashMap<>();
@@ -485,7 +560,7 @@ public class ScheduleService implements ScheduleApi {
             }
         }
 
-        HardConstraintCheck check = checkHardConstraints(userId, sessions, Instant.now(), eligible);
+        HardConstraintCheck check = checkHardConstraints(userId, sessions, now, eligible, targets.keySet());
         if (!check.conflicts().isEmpty()) {
             throw AppException.conflicts(check.conflicts());
         }
@@ -496,15 +571,184 @@ public class ScheduleService implements ScheduleApi {
         proposal.setConfirmedAt(confirmedAt);
         proposalRepository.save(proposal);
 
+        List<ProposalBatchResponse.ReplacedSession> replaced = new ArrayList<>();
+        Map<Long, Long> replacedBy = new HashMap<>();
+        if (request.replacements() != null) {
+            for (ConfirmRequest.Replacement r : request.replacements()) {
+                replacedBy.put(r.replacesSessionId(), r.proposedSessionId());
+            }
+        }
+        for (ScheduleSession target : targets.values()) {
+            ScheduleSession replacement = sessions.stream()
+                    .filter(s -> Objects.equals(s.getId(), replacedBy.get(target.getId()))).findFirst().orElseThrow();
+            replaced.add(new ProposalBatchResponse.ReplacedSession(target.getId(), target.getTaskId(),
+                    target.getStartAt(), target.getEndAt(), replacement.getId(), replacement.getStartAt(),
+                    replacement.getEndAt()));
+            target.cancel(CANCEL_REPLACED, confirmedAt);
+            target.setVersion(target.getVersion() + 1);
+        }
+        if (!targets.isEmpty()) {
+            sessionRepository.saveAllAndFlush(targets.values());
+            resolveConflicts(targets.keySet(), confirmedAt);
+        }
         for (ScheduleSession s : sessions) {
             s.setStatus(SessionStatus.CONFIRMED);
         }
+        for (ScheduleSession s : unselected) {
+            s.cancel(CANCEL_NOT_SELECTED, confirmedAt);
+        }
+        sessionRepository.saveAll(unselected);
         sessions = sessionRepository.saveAll(sessions);
 
-        Map<Long, String> titleMap = summaryMap.values().stream()
-                .collect(Collectors.toMap(TaskSummary::taskId, TaskSummary::title));
+        Map<Long, String> titleMap = new HashMap<>(fetchTaskTitles(all.stream().map(ScheduleSession::getTaskId).toList()));
+        titleMap.putAll(summaryMap.values().stream()
+                .collect(Collectors.toMap(TaskSummary::taskId, TaskSummary::title, (a, b) -> a)));
 
-        return toBatchResponse(proposal, sessions, List.of(), titleMap);
+        List<ScheduleSession> shown = new ArrayList<>(all);
+        shown.sort(Comparator.comparing(ScheduleSession::getStartAt));
+        ProposalBatchResponse base = toBatchResponse(proposal, shown,
+                unselected.stream().map(u -> new ProposalBatchResponse.UnscheduledTask(u.getTaskId(),
+                        titleMap.getOrDefault(u.getTaskId(), "Task #" + u.getTaskId()), UnscheduledReason.NOT_SELECTED,
+                        SlotCalculator.minutesBetween(u.getStartAt(), u.getEndAt()))).toList(), titleMap);
+        return new ProposalBatchResponse(base.proposalId(), base.version(), base.status(), base.horizonStart(),
+                base.horizonEnd(), base.sessions(), base.unscheduledTasks(), base.createdAt(), base.confirmedAt(), replaced);
+    }
+
+    /**
+     * The draft sessions a Confirm applies to. {@code sessionIds} absent = every session (legacy callers); an explicit
+     * empty list is 400, never "all"; a duplicate is 400; an id that is not in this draft is 404 (no existence leak).
+     */
+    private List<ScheduleSession> selectSessions(List<ScheduleSession> all, ConfirmRequest request) {
+        if (request.sessionIds() == null) {
+            if (request.replacements() != null && !request.replacements().isEmpty()) {
+                throw new AppException(ErrorCode.INVALID_INPUT, "Replacements need an explicit session selection");
+            }
+            return all;
+        }
+        if (request.sessionIds().isEmpty()) {
+            throw new AppException(ErrorCode.INVALID_INPUT, "Select at least one session to confirm");
+        }
+        Set<Long> wanted = new HashSet<>(request.sessionIds());
+        if (wanted.size() != request.sessionIds().size()) {
+            throw new AppException(ErrorCode.INVALID_INPUT, "A session is selected more than once");
+        }
+        List<ScheduleSession> chosen = all.stream().filter(s -> wanted.contains(s.getId())).toList();
+        if (chosen.size() != wanted.size()) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        return chosen;
+    }
+
+    /**
+     * Validates and locks the committed sessions named by the replacements. Each target must be the caller's CONFIRMED
+     * session of the same task and assignment as its replacement, not started, at the version the user previewed; each
+     * replacement must be a chosen draft session. Anything else fails the whole Confirm.
+     */
+    private Map<Long, ScheduleSession> lockReplacementTargets(Long userId, ConfirmRequest request,
+                                                              List<ScheduleSession> chosen, Instant now) {
+        List<ConfirmRequest.Replacement> replacements = request.replacements();
+        if (replacements == null || replacements.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, ScheduleSession> chosenById = chosen.stream()
+                .collect(Collectors.toMap(ScheduleSession::getId, Function.identity()));
+        Set<Long> drafts = new HashSet<>();
+        Set<Long> targetIds = new TreeSet<>();
+        for (ConfirmRequest.Replacement r : replacements) {
+            if (!chosenById.containsKey(r.proposedSessionId()) || !drafts.add(r.proposedSessionId())
+                    || !targetIds.add(r.replacesSessionId())) {
+                throw new AppException(ErrorCode.INVALID_INPUT,
+                        "Each replacement must name a different chosen draft session and a different committed session");
+            }
+        }
+        Map<Long, ScheduleSession> locked = new LinkedHashMap<>();
+        for (Long id : targetIds) {
+            locked.put(id, sessionRepository.findByIdAndUserIdForUpdate(id, userId)
+                    .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND)));
+        }
+        for (ConfirmRequest.Replacement r : replacements) {
+            ScheduleSession target = locked.get(r.replacesSessionId());
+            ScheduleSession draft = chosenById.get(r.proposedSessionId());
+            if (target.getStatus() != SessionStatus.CONFIRMED || !target.getStartAt().isAfter(now)) {
+                throw new AppException(ErrorCode.DATA_CONFLICT,
+                        "Only a CONFIRMED session that has not started can be replaced");
+            }
+            if (!Objects.equals(target.getVersion(), r.replacesSessionVersion())) {
+                throw new AppException(ErrorCode.STALE_VERSION);
+            }
+            if (!Objects.equals(target.getTaskId(), draft.getTaskId())
+                    || !Objects.equals(target.getAssignmentId(), draft.getAssignmentId())) {
+                throw new AppException(ErrorCode.INVALID_INPUT,
+                        "A session can only be replaced by a session of the same task");
+            }
+        }
+        return locked;
+    }
+
+    /**
+     * Read-only preview of a Confirm (E2): the chosen sessions, each replacement as old time to new time, the draft
+     * sessions that would be left out and every constraint the confirm would fail on. Takes no locks and writes
+     * nothing; the real Confirm checks everything again under the locks.
+     */
+    @Transactional(readOnly = true)
+    public ConfirmPreviewResponse previewConfirm(Long userId, Long proposalId, ConfirmRequest request) {
+        ScheduleProposal proposal = proposalRepository.findByIdAndUserId(proposalId, userId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        if (proposal.getStatus() != ProposalStatus.PROPOSED) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Only PROPOSED batches can be confirmed");
+        }
+        if (!Objects.equals(proposal.getVersion(), request.version())) {
+            throw new AppException(ErrorCode.STALE_VERSION);
+        }
+        List<ScheduleSession> all = sessionRepository.findByProposalIdOrderByStartAtAsc(proposal.getId());
+        if (all.isEmpty()) {
+            throw new AppException(ErrorCode.DATA_CONFLICT, "Cannot confirm an empty schedule proposal");
+        }
+        List<ScheduleSession> chosen = selectSessions(all, request);
+        Set<Long> chosenIds = chosen.stream().map(ScheduleSession::getId).collect(Collectors.toSet());
+        Instant now = Instant.now();
+
+        Map<Long, ScheduleSession> targets = new LinkedHashMap<>();
+        Map<Long, ScheduleSession> chosenById = chosen.stream()
+                .collect(Collectors.toMap(ScheduleSession::getId, Function.identity()));
+        List<ProposalBatchResponse.ReplacedSession> replaced = new ArrayList<>();
+        if (request.replacements() != null) {
+            for (ConfirmRequest.Replacement r : request.replacements()) {
+                ScheduleSession draft = chosenById.get(r.proposedSessionId());
+                ScheduleSession target = sessionRepository.findByIdAndUserId(r.replacesSessionId(), userId).orElse(null);
+                if (draft == null || target == null || targets.putIfAbsent(target.getId(), target) != null) {
+                    throw new AppException(ErrorCode.INVALID_INPUT,
+                            "Each replacement must name a different chosen draft session and a committed session");
+                }
+                if (target.getStatus() != SessionStatus.CONFIRMED || !target.getStartAt().isAfter(now)) {
+                    throw new AppException(ErrorCode.DATA_CONFLICT,
+                            "Only a CONFIRMED session that has not started can be replaced");
+                }
+                if (!Objects.equals(target.getVersion(), r.replacesSessionVersion())) {
+                    throw new AppException(ErrorCode.STALE_VERSION);
+                }
+                if (!Objects.equals(target.getTaskId(), draft.getTaskId())
+                        || !Objects.equals(target.getAssignmentId(), draft.getAssignmentId())) {
+                    throw new AppException(ErrorCode.INVALID_INPUT,
+                            "A session can only be replaced by a session of the same task");
+                }
+                replaced.add(new ProposalBatchResponse.ReplacedSession(target.getId(), target.getTaskId(),
+                        target.getStartAt(), target.getEndAt(), draft.getId(), draft.getStartAt(), draft.getEndAt()));
+            }
+        }
+        AssignmentApi assignmentApi = assignmentApiProvider.getIfAvailable();
+        Map<Long, AssignmentApi.EligibleAssignment> eligible =
+                assignmentApi != null ? assignmentApi.eligibleAssignmentsByTask(userId) : Map.of();
+        HardConstraintCheck check = checkHardConstraints(userId, chosen, now, eligible, targets.keySet());
+        Map<Long, String> titles = fetchTaskTitles(all.stream().map(ScheduleSession::getTaskId).toList());
+        Function<ScheduleSession, ProposalBatchResponse.ProposedSession> view = s ->
+                new ProposalBatchResponse.ProposedSession(s.getId(), s.getTaskId(),
+                        titles.getOrDefault(s.getTaskId(), "Task #" + s.getTaskId()), s.getStartAt(), s.getEndAt(),
+                        s.getStatus(), s.getVersion());
+        return new ConfirmPreviewResponse(proposal.getId(), proposal.getVersion(), check.conflicts().isEmpty(),
+                chosen.stream().map(view).toList(), replaced,
+                all.stream().filter(s -> !chosenIds.contains(s.getId())).map(view).toList(),
+                check.conflicts());
     }
 
     /**
@@ -696,7 +940,7 @@ public class ScheduleService implements ScheduleApi {
      * interval, shortened to the completion time when the owner completed it early, and nothing at all when it was
      * completed at or before its start. The session itself, its planned times and its credited minutes are untouched.
      */
-    private static TimeRange busyRange(ScheduleSession s) {
+    static TimeRange busyRange(ScheduleSession s) {
         Instant end = s.getStatus() == SessionStatus.COMPLETED && s.getCompletedAt() != null
                 && s.getCompletedAt().isBefore(s.getEndAt()) ? s.getCompletedAt() : s.getEndAt();
         return end.isAfter(s.getStartAt()) ? new TimeRange(s.getStartAt(), end) : null;
@@ -710,6 +954,13 @@ public class ScheduleService implements ScheduleApi {
      */
     private HardConstraintCheck checkHardConstraints(Long userId, List<ScheduleSession> sessions, Instant now,
                                                      Map<Long, AssignmentApi.EligibleAssignment> eligibleByTask) {
+        return checkHardConstraints(userId, sessions, now, eligibleByTask, Set.of());
+    }
+
+    /** {@code replacedIds}: committed sessions the batch replaces; they neither block time nor use up task minutes. */
+    private HardConstraintCheck checkHardConstraints(Long userId, List<ScheduleSession> sessions, Instant now,
+                                                     Map<Long, AssignmentApi.EligibleAssignment> eligibleByTask,
+                                                     Set<Long> replacedIds) {
         Instant minStart = sessions.stream().map(ScheduleSession::getStartAt).min(Instant::compareTo).orElseThrow();
         Instant maxEnd = sessions.stream().map(ScheduleSession::getEndAt).max(Instant::compareTo).orElseThrow();
 
@@ -719,6 +970,7 @@ public class ScheduleService implements ScheduleApi {
         List<TimeRange> existingCommitted = sessionRepository
                 .findByUserIdAndStatusInAndStartAtLessThanAndEndAtGreaterThan(userId, COMMITTED_STATUSES, maxEnd, minStart)
                 .stream()
+                .filter(c -> !replacedIds.contains(c.getId()))
                 .map(ScheduleService::busyRange)
                 .filter(Objects::nonNull)
                 .toList();
@@ -730,7 +982,7 @@ public class ScheduleService implements ScheduleApi {
         TaskApi taskApi = taskApiProvider.getIfAvailable();
         List<SchedulableTask> schedulableTasks = taskApi != null ? taskApi.schedulableTasks(userId, acceptedGroupIds) : List.of();
         Set<Long> schedulableTaskIds = schedulableTasks.stream().map(SchedulableTask::taskId).collect(Collectors.toSet());
-        Map<Long, Integer> remainingMinutes = computeRemainingMinutes(userId, schedulableTasks, eligibleByTask);
+        Map<Long, Integer> remainingMinutes = computeRemainingMinutes(userId, schedulableTasks, eligibleByTask, replacedIds);
 
         List<Long> taskIds = sessions.stream().map(ScheduleSession::getTaskId).distinct().toList();
         Map<Long, TaskSummary> summaryMap = taskApi != null
@@ -759,6 +1011,13 @@ public class ScheduleService implements ScheduleApi {
      */
     private Map<Long, Integer> computeRemainingMinutes(Long userId, List<SchedulableTask> tasks,
                                                        Map<Long, AssignmentApi.EligibleAssignment> eligibleByTask) {
+        return computeRemainingMinutes(userId, tasks, eligibleByTask, Set.of());
+    }
+
+    /** As above, but the {@code exclude}d sessions (one being moved, or being replaced) are not charged. */
+    Map<Long, Integer> computeRemainingMinutes(Long userId, List<SchedulableTask> tasks,
+                                               Map<Long, AssignmentApi.EligibleAssignment> eligibleByTask,
+                                               Set<Long> exclude) {
         if (tasks.isEmpty()) {
             return new HashMap<>();
         }
@@ -766,6 +1025,9 @@ public class ScheduleService implements ScheduleApi {
         Set<Long> taskIds = tasks.stream().map(SchedulableTask::taskId).collect(Collectors.toSet());
         Map<Long, Integer> committedMinutesByTask = new HashMap<>();
         for (ScheduleSession s : sessionRepository.findByUserIdAndTaskIdInAndStatusIn(userId, taskIds, COMMITTED_STATUSES)) {
+            if (exclude.contains(s.getId())) {
+                continue;
+            }
             int mins = SlotCalculator.minutesBetween(s.getStartAt(), s.getEndAt());
             committedMinutesByTask.merge(s.getTaskId(), mins, Integer::sum);
         }
@@ -777,6 +1039,9 @@ public class ScheduleService implements ScheduleApi {
                 int charged = 0;
                 for (ScheduleSession s : sessionRepository.findByAssignmentIdAndStatusIn(
                         assignment.assignmentId(), COMMITTED_STATUSES)) {
+                    if (exclude.contains(s.getId())) {
+                        continue;
+                    }
                     charged += SlotCalculator.minutesBetween(s.getStartAt(), s.getEndAt());
                 }
                 remaining.put(t.taskId(), Math.max(0, assignment.budgetMinutes() - charged));
@@ -788,14 +1053,14 @@ public class ScheduleService implements ScheduleApi {
         return remaining;
     }
 
-    private Map<Long, String> fetchTaskTitles(Collection<Long> taskIds) {
+    Map<Long, String> fetchTaskTitles(Collection<Long> taskIds) {
         TaskApi taskApi = taskApiProvider.getIfAvailable();
         if (taskApi == null || taskIds == null || taskIds.isEmpty()) return Map.of();
         return taskApi.summaries(new HashSet<>(taskIds)).stream()
                 .collect(Collectors.toMap(TaskSummary::taskId, TaskSummary::title, (a, b) -> a));
     }
 
-    private ZoneId resolveUserZone(Long userId) {
+    ZoneId resolveUserZone(Long userId) {
         UserApi userApi = userApiProvider.getIfAvailable();
         if (userApi == null) return ZoneId.of(DateUtils.DEFAULT_TIMEZONE);
         return userApi.findById(userId)

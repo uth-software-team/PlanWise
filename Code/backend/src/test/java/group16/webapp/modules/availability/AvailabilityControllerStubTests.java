@@ -2,6 +2,7 @@ package group16.webapp.modules.availability;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -124,17 +125,19 @@ class AvailabilityControllerStubTests extends AuthenticatedMvcTest {
     void openApiDocumentsStableEnumsAndWarnings() throws Exception {
         apiDocs()
                 .andExpect(jsonPath("$.components.schemas.FixedEventRequest.properties.recurrenceType.enum")
-                        .value(contains("ONCE", "WEEKLY")))
+                        .value(contains("ONCE", "WEEKLY", "CUSTOM")))
                 .andExpect(jsonPath("$.components.schemas.FixedEventResponse.properties.recurrenceType.enum")
-                        .value(contains("ONCE", "WEEKLY")))
+                        .value(contains("ONCE", "WEEKLY", "CUSTOM")))
                 .andExpect(jsonPath("$.components.schemas.CalendarFixedEvent.properties.recurrenceType.enum")
-                        .value(contains("ONCE", "WEEKLY")))
+                        .value(contains("ONCE", "WEEKLY", "CUSTOM")))
                 .andExpect(jsonPath("$.components.schemas.FixedEventResponse.properties.warnings.items.enum")
-                        .value(contains("SESSION_AFFECTED")))
+                        .value(contains("SESSION_AFFECTED", "EVENT_OVERLAP")))
                 .andExpect(jsonPath("$.components.schemas.CalendarSession.properties.status.enum")
                         .value(contains("CONFIRMED", "COMPLETED")))
                 .andExpect(jsonPath("$.components.schemas.FixedEventRequest.properties.requiredRecurrenceFieldsPresent")
                         .doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.FixedEventRequest.description")
+                        .value(containsString("400 INVALID_INPUT with data = { field: message }")))
                 .andExpect(jsonPath("$.components.schemas.CalendarFixedEvent.properties.note").doesNotExist());
     }
 

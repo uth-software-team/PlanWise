@@ -151,18 +151,22 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
         </p>
       )}
 
-      <div className="rounded-xl border border-border bg-card p-6">
+      <div className="rounded-2xl border border-border bg-card p-6 shadow-xs">
         <DetailRows invitation={invitation} leaderView={isLeaderView} />
 
         {pending && !isLeaderView && (
           <div className="mt-6 flex flex-wrap gap-3">
-            <Button className="h-11" disabled={busy} onClick={() => void run(acceptCurrent)}>
+            <Button
+              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-6 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              disabled={busy}
+              onClick={() => void run(acceptCurrent)}
+            >
               <Check aria-hidden="true" />
               {busy ? 'Đang xử lý…' : 'Chấp nhận'}
             </Button>
             <Button
               variant="outline"
-              className="h-11"
+              className="h-11 rounded-full"
               disabled={busy}
               onClick={() => void run(declineCurrent)}
             >

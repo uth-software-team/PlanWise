@@ -10,19 +10,28 @@ import {
   type CompletableSession,
   type DayLayout,
 } from '../calendarTime'
-import type { ProposedSession } from '../types'
+import type { CalendarFixedEvent, CommittedSession, ProposedSession } from '../types'
 
 interface CalendarAgendaProps {
   layouts: DayLayout[]
   conflictSessionIds: Set<number>
   isBusy?: boolean
-  /** Only PROPOSED sessions can be opened for editing. */
+  /** Only PROPOSED sessions can be opened for proposal editing. */
   onSelectSession: (session: ProposedSession) => void
+  /** Future CONFIRMED sessions can be opened to move/resize. */
+  onSelectCommittedSession?: (session: CommittedSession) => void
+  /** Personal fixed events can be opened in the shared event form. */
+  onSelectFixedEvent?: (event: CalendarFixedEvent) => void
   /** Only CONFIRMED sessions that carry a valid `version` can be completed. */
   onCompleteSession?: (session: CompletableSession) => void
 }
 
-const BADGE_VARIANT = { fixed: 'neutral', proposed: 'proposed', committed: 'confirmed' } as const
+const BADGE_VARIANT = {
+  fixed: 'neutral',
+  groupEvent: 'neutral',
+  proposed: 'proposed',
+  committed: 'confirmed',
+} as const
 
 function RowBody({ row }: { row: AgendaRow }) {
   return (
@@ -32,7 +41,7 @@ function RowBody({ row }: { row: AgendaRow }) {
         {row.tag && <span className="text-xs font-medium text-muted-foreground">{row.tag}</span>}
         <span className="font-semibold text-foreground">{row.title}</span>
       </span>
-      <span className="mt-1 block text-sm text-muted-foreground">
+      <span className="mt-1 block wrap-break-word whitespace-normal text-sm text-muted-foreground">
         {row.text}
         {row.continuesBefore && ' · tiếp tục từ hôm trước'}
         {row.continuesAfter && ' · tiếp tục sang hôm sau'}
@@ -51,6 +60,8 @@ export function CalendarAgenda({
   conflictSessionIds,
   isBusy = false,
   onSelectSession,
+  onSelectCommittedSession,
+  onSelectFixedEvent,
   onCompleteSession,
 }: CalendarAgendaProps) {
   const days = layouts.filter((layout) => layout.slices.length > 0)
@@ -78,6 +89,8 @@ export function CalendarAgenda({
             <ul className="mt-2 space-y-2">
               {agendaRows(layout).map((row) => {
                 const proposed = row.proposed
+                const committed = row.committed
+                const fixedEvent = row.fixedEvent
                 const conflict = row.sessionId !== null && conflictSessionIds.has(row.sessionId)
                 const rowClass = cn(
                   'block w-full rounded-lg border bg-background px-3 py-2 text-left',
@@ -96,7 +109,7 @@ export function CalendarAgenda({
                       >
                         <RowBody row={row} />
                         <span className="mt-1 block text-xs font-medium text-primary">
-                          Bấm để sửa giờ
+                          Bấm để sửa giờ / chọn phương án
                         </span>
                       </button>
                     ) : (
@@ -106,12 +119,30 @@ export function CalendarAgenda({
                           'flex flex-wrap items-center justify-between gap-2',
                         )}
                       >
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <RowBody row={row} />
-                          {!row.completable && (
-                            <span className="mt-1 block text-xs text-muted-foreground">
-                              Chỉ đọc
-                            </span>
+                          {committed?.status === 'CONFIRMED' && onSelectCommittedSession ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectCommittedSession(committed)}
+                              className="mt-1 inline-block text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Đổi giờ / thời lượng
+                            </button>
+                          ) : fixedEvent && onSelectFixedEvent ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectFixedEvent(fixedEvent)}
+                              className="mt-1 inline-block text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              Xem / sửa sự kiện
+                            </button>
+                          ) : (
+                            !row.completable && (
+                              <span className="mt-1 block text-xs text-muted-foreground">
+                                Chỉ đọc
+                              </span>
+                            )
                           )}
                         </div>
                         {row.completable && onCompleteSession && (

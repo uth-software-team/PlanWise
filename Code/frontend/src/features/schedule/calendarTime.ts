@@ -12,7 +12,13 @@ import {
   toZonedLocalInput,
   zonedLocalInstants,
 } from '@/lib/zoned-time'
-import type { CalendarFixedEvent, ProposedSession, ScheduleGridSession } from './types'
+import type {
+  CalendarFixedEvent,
+  CalendarGroupEvent,
+  CommittedSession,
+  ProposedSession,
+  ScheduleGridSession,
+} from './types'
 
 /**
  * Pure time logic of the personal schedule (FIX-04). Every day, hour and offset is read in the account's IANA
@@ -309,25 +315,30 @@ function gridStartMs(frame: DayFrame, zone: string): number {
 
 // ---------- items, slices and layout ----------
 
-export type ItemKind = 'fixed' | 'proposed' | 'committed'
+export type ItemKind = 'fixed' | 'groupEvent' | 'proposed' | 'committed'
 
 export const KIND_LABELS: Record<ItemKind, string> = {
   fixed: 'Sự kiện cố định',
+  groupEvent: 'Sự kiện nhóm',
   proposed: 'Đề xuất',
   committed: 'Đã chốt',
 }
 
 export interface ScheduleItem {
-  /** Fixed events: event ID + start instant (WEEKLY repeats the ID). Sessions: session ID. */
+  /** Fixed events: event ID + start instant (WEEKLY/CUSTOM repeats the ID). Sessions: session ID. */
   key: string
   kind: ItemKind
   title: string
   startMs: number
   endMs: number
-  /** `Một lần` / `Hằng tuần` for fixed events, `Đã hoàn thành` for COMPLETED sessions, else ''. */
+  /** `Một lần` / `Hằng tuần` / `Tùy chỉnh` for fixed events, `Đã hoàn thành` for COMPLETED sessions, else ''. */
   tag: string
-  /** Set only for PROPOSED sessions: the only items that can open the edit form. */
+  /** Set only for PROPOSED sessions: the only items that can open the proposal edit form. */
   proposed: ProposedSession | null
+  /** Set only for CONFIRMED/COMPLETED sessions. */
+  committed: CommittedSession | null
+  /** Set only for personal fixed events. */
+  fixedEvent: CalendarFixedEvent | null
   /** Set only for CONFIRMED sessions that carry a valid optimistic-lock `version`. */
   completable: CompletableSession | null
   sessionId: number | null
@@ -349,10 +360,11 @@ function completableTarget(session: ScheduleGridSession): CompletableSession | n
   }
 }
 
-/** Fixed events and sessions as items; anything with an unreadable or empty range is dropped. */
+/** Fixed events, group events, and sessions as items; anything with an unreadable or empty range is dropped. */
 export function buildItems(
   fixedEvents: readonly CalendarFixedEvent[],
   sessions: readonly ScheduleGridSession[],
+  groupEvents: readonly CalendarGroupEvent[] = [],
 ): ScheduleItem[] {
   const items: ScheduleItem[] = []
   for (const event of fixedEvents) {
@@ -365,8 +377,33 @@ export function buildItems(
       title: event.title,
       startMs,
       endMs,
-      tag: event.recurrenceType === 'WEEKLY' ? 'Hằng tuần' : 'Một lần',
+      tag:
+        event.recurrenceType === 'WEEKLY'
+          ? 'Hằng tuần'
+          : event.recurrenceType === 'CUSTOM'
+            ? 'Tùy chỉnh'
+            : 'Một lần',
       proposed: null,
+      committed: null,
+      fixedEvent: event,
+      completable: null,
+      sessionId: null,
+    })
+  }
+  for (const ge of groupEvents) {
+    const startMs = Date.parse(ge.startAt)
+    const endMs = Date.parse(ge.endAt)
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || startMs >= endMs) continue
+    items.push({
+      key: `group-event-${ge.eventId}`,
+      kind: 'groupEvent',
+      title: ge.title,
+      startMs,
+      endMs,
+      tag: 'Lịch chung',
+      proposed: null,
+      committed: null,
+      fixedEvent: null,
       completable: null,
       sessionId: null,
     })
@@ -384,6 +421,8 @@ export function buildItems(
       endMs,
       tag: session.status === 'COMPLETED' ? 'Đã hoàn thành' : '',
       proposed: proposed ? session : null,
+      committed: proposed ? null : (session as CommittedSession),
+      fixedEvent: null,
       completable: completableTarget(session),
       sessionId: session.sessionId,
     })
@@ -415,8 +454,12 @@ export interface DaySlice {
   grid: GridBlock | null
   /** True when any part of the slice is before the grid starts (06:00). */
   outside: boolean
-  /** Overlap depth among drawn blocks of the day (0–3), for the staggered left edge. */
+  /** Overlap depth among drawn blocks of the day (0–3), kept for compatibility. */
   depth: number
+  /** Side-by-side column index (0-based) within the overlapping cluster. */
+  lane: number
+  /** Total side-by-side columns in the overlapping cluster (>= 1). */
+  laneCount: number
   /** Range of the whole item; with offsets only when the slice is ambiguous. */
   gridText: string
   /** Range of the whole item; with offsets and duration on a day that changes offset. */
@@ -481,6 +524,8 @@ export function buildDayLayouts(
         grid: crossesOffset ? null : gridGeometry(frame, gridStart, startMs, endMs, zone),
         outside: startMs < gridStart,
         depth: 0,
+        lane: 0,
+        laneCount: 1,
         gridText: formatItemRange(item.startMs, item.endMs, zone, ambiguous),
         agendaText:
           formatItemRange(item.startMs, item.endMs, zone, frame.flagged) +
@@ -497,6 +542,39 @@ export function buildDayLayouts(
       slice.depth = Math.min(overlapping, 3)
       drawn.push(slice)
     }
+
+    // Side-by-side column packing per connected overlap cluster of drawn blocks.
+    let cluster: DaySlice[] = []
+    let clusterEnd = -Infinity
+    const flushCluster = () => {
+      if (cluster.length === 0) return
+      const laneEnds: number[] = []
+      for (const item of cluster) {
+        let assigned = laneEnds.findIndex((end) => end <= item.startMs)
+        if (assigned === -1) {
+          assigned = laneEnds.length
+          laneEnds.push(item.endMs)
+        } else {
+          laneEnds[assigned] = item.endMs
+        }
+        item.lane = assigned
+      }
+      const total = Math.max(1, laneEnds.length)
+      for (const item of cluster) {
+        item.laneCount = total
+      }
+      cluster = []
+      clusterEnd = -Infinity
+    }
+    for (const slice of drawn) {
+      if (cluster.length > 0 && slice.startMs >= clusterEnd) {
+        flushCluster()
+      }
+      cluster.push(slice)
+      clusterEnd = Math.max(clusterEnd, slice.endMs)
+    }
+    flushCluster()
+
     return { day, frame, indicator: describeFrame(frame), slices }
   })
 }
@@ -533,8 +611,12 @@ export interface AgendaRow {
   text: string
   continuesBefore: boolean
   continuesAfter: boolean
-  /** Only PROPOSED sessions can be opened for editing. */
+  /** Only PROPOSED sessions can be opened for proposal editing. */
   proposed: ProposedSession | null
+  /** Set for CONFIRMED/COMPLETED sessions. */
+  committed: CommittedSession | null
+  /** Set for personal fixed events. */
+  fixedEvent: CalendarFixedEvent | null
   /** Set only for CONFIRMED sessions that carry a valid `version`. */
   completable: CompletableSession | null
 }
@@ -552,6 +634,8 @@ export function agendaRows(layout: DayLayout): AgendaRow[] {
     continuesBefore: slice.continuesBefore,
     continuesAfter: slice.continuesAfter,
     proposed: slice.item.proposed,
+    committed: slice.item.committed,
+    fixedEvent: slice.item.fixedEvent,
     completable: slice.item.completable,
   }))
 }
@@ -619,4 +703,51 @@ export function defaultGenerateWindow(
   const endIso =
     fromZonedLocalInput(endLocal, zone) ?? new Date(startMs + 7 * 86_400_000).toISOString()
   return { startIso, endIso }
+}
+
+export type ManualRangeIssue = 'reversed' | 'past' | 'cross-day'
+
+export interface ManualRangeCheck {
+  ok: boolean
+  issue: ManualRangeIssue | null
+  message: string | null
+}
+
+/**
+ * Validates a manual session time range against the current backend rules:
+ * - ordered (`start < end`)
+ * - not in the past (`start >= now`)
+ * - stays within one local civil day in the account `zone`.
+ */
+export function validateManualRange(
+  startIso: string,
+  endIso: string,
+  zone: string,
+  nowMs: number = Date.now(),
+): ManualRangeCheck {
+  const startMs = Date.parse(startIso)
+  const endMs = Date.parse(endIso)
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs >= endMs) {
+    return {
+      ok: false,
+      issue: 'reversed',
+      message: 'Giờ kết thúc phải sau giờ bắt đầu.',
+    }
+  }
+  if (startMs < nowMs) {
+    return {
+      ok: false,
+      issue: 'past',
+      message: 'Không thể đặt lịch thủ công trong quá khứ. Hãy chọn thời điểm từ hiện tại trở đi.',
+    }
+  }
+  if (civilDateOf(startMs, zone) !== civilDateOf(endMs - 1, zone)) {
+    return {
+      ok: false,
+      issue: 'cross-day',
+      message:
+        'Phiên thủ công phải nằm trọn trong một ngày theo múi giờ tài khoản (không vắt qua nửa đêm).',
+    }
+  }
+  return { ok: true, issue: null, message: null }
 }

@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { RefreshCw, X } from 'lucide-react'
+import { CalendarPlus, RefreshCw, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { resolveFormInput, validateManualRange } from '@/features/schedule/calendarTime'
+import { toZonedLocalInput } from '@/lib/zoned-time'
 import { isStaleVersionError, taskErrorMessageOf, taskFieldErrorsOf } from '../errors'
 import {
   CATEGORY_LABELS,
@@ -28,8 +30,21 @@ interface TaskFormDialogProps {
   focusFallback?: () => HTMLElement | null
   onClose: () => void
   onCreate: (payload: TaskCreateRequest) => Promise<void>
+  onCreateWithSchedule?: (payload: {
+    task: TaskCreateRequest
+    startAt: string
+    endAt: string
+  }) => Promise<void>
   onUpdate: (taskId: number, payload: TaskUpdateRequest) => Promise<void>
   onReloadLatest: (taskId: number) => Promise<void>
+}
+
+function defaultSlotBounds(timeZone: string): { startLocal: string; endLocal: string } {
+  const nextHourMs = Math.ceil((Date.now() + 60_000) / 3_600_000) * 3_600_000
+  return {
+    startLocal: toZonedLocalInput(new Date(nextHourMs).toISOString(), timeZone),
+    endLocal: toZonedLocalInput(new Date(nextHourMs + 3_600_000).toISOString(), timeZone),
+  }
 }
 
 export function TaskFormDialog({
@@ -40,6 +55,7 @@ export function TaskFormDialog({
   focusFallback,
   onClose,
   onCreate,
+  onCreateWithSchedule,
   onUpdate,
   onReloadLatest,
 }: TaskFormDialogProps) {
@@ -57,6 +73,14 @@ export function TaskFormDialog({
   )
   const [deadlineLocal, setDeadlineLocal] = useState<string>(() =>
     isEdit ? deadlineToInput(task.deadline, timeZone) : '',
+  )
+
+  const [scheduleNow, setScheduleNow] = useState<boolean>(false)
+  const [slotStartLocal, setSlotStartLocal] = useState<string>(
+    () => defaultSlotBounds(timeZone).startLocal,
+  )
+  const [slotEndLocal, setSlotEndLocal] = useState<string>(
+    () => defaultSlotBounds(timeZone).endLocal,
   )
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
@@ -91,6 +115,29 @@ export function TaskFormDialog({
       nextErrors.deadline = `Hạn chót không hợp lệ hoặc không tồn tại ở múi giờ ${timeZone}.`
     }
 
+    if (!isEdit && scheduleNow) {
+      const startInput = resolveFormInput(slotStartLocal, null, timeZone)
+      const endInput = resolveFormInput(slotEndLocal, null, timeZone)
+      if (!('iso' in startInput)) {
+        nextErrors.startAt =
+          startInput.kind === 'missing'
+            ? 'Giờ bắt đầu không tồn tại do đổi giờ (DST).'
+            : 'Giờ bắt đầu không hợp lệ.'
+      }
+      if (!('iso' in endInput)) {
+        nextErrors.endAt =
+          endInput.kind === 'missing'
+            ? 'Giờ kết thúc không tồn tại do đổi giờ (DST).'
+            : 'Giờ kết thúc không hợp lệ.'
+      }
+      if ('iso' in startInput && 'iso' in endInput) {
+        const range = validateManualRange(startInput.iso, endInput.iso, timeZone)
+        if (!range.ok) {
+          nextErrors.endAt = range.message ?? 'Khoảng thời gian xếp lịch không hợp lệ.'
+        }
+      }
+    }
+
     setFieldErrors(nextErrors)
     return Object.keys(nextErrors).length === 0
   }
@@ -117,6 +164,25 @@ export function TaskFormDialog({
           estimatedDurationMinutes,
           actualDurationMinutes,
           version: task.version,
+        })
+      } else if (scheduleNow && onCreateWithSchedule) {
+        const startInput = resolveFormInput(slotStartLocal, null, timeZone)
+        const endInput = resolveFormInput(slotEndLocal, null, timeZone)
+        if (!('iso' in startInput) || !('iso' in endInput)) {
+          setIsSubmitting(false)
+          return
+        }
+        await onCreateWithSchedule({
+          task: {
+            title: title.trim(),
+            description: description.trim(),
+            deadline,
+            priority,
+            category,
+            estimatedDurationMinutes,
+          },
+          startAt: startInput.iso,
+          endAt: endInput.iso,
         })
       } else {
         await onCreate({
@@ -333,6 +399,64 @@ export function TaskFormDialog({
               <p className="text-sm text-destructive">{fieldErrors.deadline}</p>
             )}
           </div>
+
+          {!isEdit && onCreateWithSchedule && (
+            <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={scheduleNow}
+                  onChange={(e) => setScheduleNow(e.target.checked)}
+                  className="h-4 w-4 rounded border-muted-foreground/70 accent-primary"
+                />
+                <CalendarPlus aria-hidden="true" className="h-4 w-4 text-primary" />
+                <span>Xếp lịch ngay</span>
+              </label>
+
+              {scheduleNow && (
+                <div className="space-y-2 pt-1">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label htmlFor="task-form-slot-start" className="text-xs font-medium">
+                        Bắt đầu ({timeZone})
+                      </Label>
+                      <Input
+                        id="task-form-slot-start"
+                        type="datetime-local"
+                        value={slotStartLocal}
+                        onChange={(e) => setSlotStartLocal(e.target.value)}
+                        aria-invalid={fieldErrors.startAt ? true : undefined}
+                        className="mt-1"
+                      />
+                      {fieldErrors.startAt && (
+                        <p className="mt-1 text-xs text-destructive">{fieldErrors.startAt}</p>
+                      )}
+                    </div>
+                    <div>
+                      <Label htmlFor="task-form-slot-end" className="text-xs font-medium">
+                        Kết thúc ({timeZone})
+                      </Label>
+                      <Input
+                        id="task-form-slot-end"
+                        type="datetime-local"
+                        value={slotEndLocal}
+                        onChange={(e) => setSlotEndLocal(e.target.value)}
+                        aria-invalid={fieldErrors.endAt ? true : undefined}
+                        className="mt-1"
+                      />
+                      {fieldErrors.endAt && (
+                        <p className="mt-1 text-xs text-destructive">{fieldErrors.endAt}</p>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Công việc và phiên đầu tiên được tạo trong cùng một giao dịch. Nếu khung giờ
+                    trùng lịch hoặc ngoài giờ rảnh, hệ thống vẫn lưu và báo cảnh báo nhẹ.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button

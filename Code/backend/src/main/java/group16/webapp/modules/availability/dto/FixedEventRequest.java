@@ -1,9 +1,8 @@
 package group16.webapp.modules.availability.dto;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import group16.webapp.modules.availability.api.EditScope;
 import group16.webapp.modules.availability.api.RecurrenceType;
-import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -15,9 +14,18 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * Fixed event (design doc FixedEventDTO; E2). ONCE requires startAt and endAt (may cross midnight). WEEKLY
- * requires dayOfWeek (ISO 1-7), startTime and endTime (one day). effectiveFrom/effectiveUntil are optional dates.
- * Ordering (start &lt; end) and fields of the other recurrence type are checked by the service (AV-03).
+ * Personal event (design doc FixedEventDTO; E2; E1 metadata and custom recurrence).
+ * <ul>
+ *   <li>ONCE requires startAt and endAt (may cross midnight).</li>
+ *   <li>WEEKLY requires dayOfWeek (ISO 1-7), startTime and endTime (one day); effectiveFrom/effectiveUntil are optional.</li>
+ *   <li>CUSTOM requires startAt and endAt of the first occurrence (at most 24 hours) and {@code rule}; {@code timeZone}
+ *       (IANA, default: the caller's timezone) is the zone whose wall-clock time the series keeps.</li>
+ * </ul>
+ * {@code location} and {@code url} (http/https) are optional metadata; the description is {@code note}.
+ * {@code scope} and {@code occurrenceKey} apply to PUT only: absent scope is ALL; THIS_ONLY and THIS_AND_FOLLOWING
+ * need the {@code occurrenceKey} of an occurrence of a recurring event (404 when it is not one).
+ * Required fields, fields of the other recurrence type (400 INVALID_INPUT, data = { field: message }) and ordering
+ * (start &lt; end, 400 INVALID_TIME_RANGE) are checked by the service (AV-03, BUG-06).
  */
 public record FixedEventRequest(
         @NotBlank @Size(max = 255) String title,
@@ -29,19 +37,19 @@ public record FixedEventRequest(
         Instant startAt,
         Instant endAt,
         LocalDate effectiveFrom,
-        LocalDate effectiveUntil
+        LocalDate effectiveUntil,
+        @Size(max = 64) String timeZone,
+        @Size(max = 255) String location,
+        @Size(max = 2048) String url,
+        @Valid RecurrenceRule rule,
+        EditScope scope,
+        @Size(max = 64) String occurrenceKey
 ) {
-
-    @JsonIgnore
-    @Schema(hidden = true)
-    @AssertTrue(message = "ONCE needs startAt and endAt; WEEKLY needs dayOfWeek, startTime and endTime")
-    public boolean isRequiredRecurrenceFieldsPresent() {
-        if (recurrenceType == null) {
-            return true; // reported by @NotNull
-        }
-        return switch (recurrenceType) {
-            case ONCE -> startAt != null && endAt != null;
-            case WEEKLY -> dayOfWeek != null && startTime != null && endTime != null;
-        };
+    /** The pre-E1 shape: no metadata, no custom rule, whole-event scope. */
+    public FixedEventRequest(String title, String note, RecurrenceType recurrenceType, Integer dayOfWeek,
+                             LocalTime startTime, LocalTime endTime, Instant startAt, Instant endAt,
+                             LocalDate effectiveFrom, LocalDate effectiveUntil) {
+        this(title, note, recurrenceType, dayOfWeek, startTime, endTime, startAt, endAt, effectiveFrom,
+                effectiveUntil, null, null, null, null, null, null);
     }
 }

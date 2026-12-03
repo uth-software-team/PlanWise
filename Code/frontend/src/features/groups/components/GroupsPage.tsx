@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  Calendar,
   ChevronRight,
   Inbox,
   Lock,
@@ -13,6 +15,7 @@ import {
 
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
 import { listGroups, type GroupSummary } from '../api/groupsApi'
@@ -29,6 +32,7 @@ type ListState =
 
 /** "Nhóm của tôi" (team design 03.09.16): the caller's groups with their role, and "Tạo nhóm". */
 export function GroupsPage() {
+  const { t } = useTranslation()
   const token = useSyncExternalStore(subscribeToken, getToken)
   const [state, setState] = useState<ListState>({ token: null, status: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -63,46 +67,63 @@ export function GroupsPage() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
       <PageHeader
-        eyebrow="Không gian cộng tác"
-        title="Nhóm của tôi"
-        description="Quản lý và truy cập các nhóm bạn tham gia."
+        eyebrow={t('groups.eyebrow')}
+        title={t('groups.title')}
+        description={t('groups.description')}
         actions={
           <>
-            <Button asChild variant="outline" className="h-11">
+            <Button asChild variant="outline" className="h-11 rounded-full">
               <Link to="/groups/inbox">
                 <Inbox aria-hidden="true" />
-                Việc được giao
+                {t('groups.assignedWork')}
               </Link>
             </Button>
-            <Button asChild variant="outline" className="h-11">
+            <Button asChild variant="outline" className="h-11 rounded-full">
               <Link to="/groups/invitations">
                 <MailOpen aria-hidden="true" />
-                Lời mời vào nhóm
+                {t('groups.invitations')}
               </Link>
             </Button>
-            <Button className="h-11" onClick={() => setCreateOpen(true)}>
+            <Button asChild variant="outline" className="h-11 rounded-full">
+              <Link to="/groups/events">
+                <Calendar aria-hidden="true" />
+                {t('groups.sharedEvents')}
+              </Link>
+            </Button>
+            <Button
+              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-5 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              onClick={() => setCreateOpen(true)}
+            >
               <Plus aria-hidden="true" />
-              Tạo nhóm
+              {t('groups.createGroup')}
             </Button>
           </>
         }
       />
 
-      <h2 id="groups-heading" className="mt-10 text-xl font-medium text-foreground">
-        Nhóm đang tham gia
+      <h2 id="groups-heading" className="mt-10 text-xl font-semibold text-foreground">
+        {t('groups.joinedHeading')}
         {view.status === 'ready' && (
-          <span className="ml-1 font-normal text-muted-foreground">({view.groups.length})</span>
+          <span className="ml-1.5 font-normal text-muted-foreground">({view.groups.length})</span>
         )}
       </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Chọn một nhóm để xem thành viên và vai trò.
-      </p>
+      <p className="mt-1 text-sm text-muted-foreground">{t('groups.joinedSub')}</p>
 
       <div className="mt-6" aria-live="polite" aria-busy={view.status === 'loading'}>
         {view.status === 'loading' && (
-          <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-            Đang tải danh sách nhóm…
-          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            {Array.from({ length: 2 }).map((_, idx) => (
+              <div key={idx} className="rounded-2xl border border-border bg-card p-5 shadow-2xs">
+                <div className="flex items-center gap-4">
+                  <Skeleton className="size-14 rounded-2xl" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-4 w-24" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
 
         {view.status === 'error' && (
@@ -119,12 +140,10 @@ export function GroupsPage() {
         )}
 
         {view.status === 'ready' && view.groups.length === 0 && (
-          <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+          <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center">
             <Users aria-hidden="true" className="mx-auto size-8 text-muted-foreground" />
-            <p className="mt-3 font-medium text-foreground">Bạn chưa tham gia nhóm nào</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Tạo nhóm mới, hoặc nhờ trưởng nhóm mời bạn bằng email.
-            </p>
+            <p className="mt-3 font-medium text-foreground">{t('groups.emptyTitle')}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t('groups.emptyDesc')}</p>
           </div>
         )}
 
@@ -134,7 +153,7 @@ export function GroupsPage() {
               <li key={group.id}>
                 <Link
                   to={`/groups/${group.id}`}
-                  className="group flex h-full flex-col gap-5 rounded-xl border border-border bg-card p-5 shadow-xs transition-[border-color,background-color,box-shadow] duration-150 hover:border-primary/40 hover:shadow-sm hover:bg-accent/40 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
+                  className="group flex h-full flex-col gap-5 rounded-2xl border border-border bg-card p-5 shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-accent/35 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
                 >
                   {/* Team design 03.09.16: tile, name and role, chevron top-right; "Xem chi tiết" bottom-right. */}
                   <span className="flex items-start gap-4">
@@ -153,7 +172,7 @@ export function GroupsPage() {
                     />
                   </span>
                   <span className="mt-auto inline-flex items-center gap-1 self-end text-sm font-semibold text-primary">
-                    Xem chi tiết
+                    {t('common.viewDetails')}
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </span>
                 </Link>
@@ -163,10 +182,9 @@ export function GroupsPage() {
         )}
       </div>
 
-      <p className="mt-8 flex items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
+      <p className="mt-8 flex items-center gap-2 rounded-2xl bg-muted px-4 py-3 text-sm text-muted-foreground">
         <Lock aria-hidden="true" className="size-4 shrink-0" />
-        Trạng thái bận/rảnh của thành viên chỉ hiển thị tổng quan, không chia sẻ chi tiết lịch cá
-        nhân.
+        {t('groups.privacyNote')}
       </p>
 
       <CreateGroupDialog open={createOpen} onOpenChange={setCreateOpen} />

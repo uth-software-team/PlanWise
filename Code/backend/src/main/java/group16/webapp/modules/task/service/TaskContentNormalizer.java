@@ -123,7 +123,7 @@ public final class TaskContentNormalizer {
     }
 
     /** null when the URL is an absolute http(s) URL with a host, no userinfo, within the length limit. */
-    static String urlProblem(String url) {
+    public static String urlProblem(String url) {
         if (url.isEmpty()) {
             return "must not be blank";
         }

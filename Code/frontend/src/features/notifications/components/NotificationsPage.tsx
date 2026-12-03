@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -12,6 +13,7 @@ import {
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/session'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { formatConflictReason } from '@/features/schedule/api/scheduleApi'
@@ -75,6 +77,7 @@ export function NotificationsPage() {
 }
 
 function NotificationList() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const { unread, list, busyIds, markingAll } = useNotifications()
   const currentUser = useCurrentUser()
@@ -179,29 +182,29 @@ function NotificationList() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-4xl">
       <PageHeader
-        eyebrow="Không gian cá nhân"
-        title="Thông báo"
-        description="Thông báo về việc được giao, lịch đề xuất và lời mời vào nhóm của bạn."
+        eyebrow={t('notifications.eyebrow')}
+        title={t('notifications.title')}
+        description={t('notifications.description')}
         actions={
           <>
             <Button
               type="button"
               variant="outline"
-              className="h-11"
+              className="h-11 rounded-full"
               disabled={loading}
               onClick={() => void refreshNotifications()}
             >
               <RefreshCw aria-hidden="true" />
-              Tải lại
+              {t('common.reload')}
             </Button>
             <Button
               type="button"
-              className="h-11"
+              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-5 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
               disabled={markingAll || !unread}
               onClick={() => void markAll()}
             >
               <CheckCheck aria-hidden="true" />
-              Đánh dấu tất cả đã đọc
+              {t('notifications.markAllRead')}
             </Button>
           </>
         }
@@ -216,9 +219,15 @@ function NotificationList() {
       </p>
 
       {loading && (
-        <p role="status" className="mt-4 text-muted-foreground">
-          Đang tải thông báo…
-        </p>
+        <div role="status" aria-live="polite" className="mt-4 space-y-3">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="mt-3 h-5 w-2/3" />
+              <Skeleton className="mt-2 h-4 w-1/2" />
+            </div>
+          ))}
+        </div>
       )}
 
       {list.status === 'error' && (
@@ -239,8 +248,8 @@ function NotificationList() {
       )}
 
       {list.status === 'ready' && list.items.length === 0 && (
-        <p className="mt-4 rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Bạn chưa có thông báo nào.
+        <p className="mt-4 rounded-2xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          {t('notifications.empty')}
         </p>
       )}
 
@@ -254,7 +263,7 @@ function NotificationList() {
             return (
               <li
                 key={id}
-                className="rounded-xl border border-border bg-card p-4"
+                className="rounded-2xl border border-border bg-card p-5 shadow-2xs transition-colors data-[read=false]:border-primary/35 data-[read=false]:bg-accent/35"
                 data-read={item.isRead ? 'true' : 'false'}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">

@@ -1,53 +1,72 @@
-import { Sparkles } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Outlet } from 'react-router-dom'
 
 import { AuthShowcase } from '@/app/layouts/AuthShowcase'
 import { BrandMark } from '@/app/layouts/BrandMark'
+import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 
-/** Split layout for /login, /register, /forgot-password and /reset-password, following the team design (02.59.59, 03.03.25). */
+/**
+ * Auth shell modeled directly after the login reference:
+ * soft lavender/white ambient glow, decorative scheduling illustration + headline on the left,
+ * frosted glass card on the right, and bilingual vi/en footer.
+ */
 export function AuthLayout() {
+  const { t } = useTranslation()
+
   return (
-    <div className="grid min-h-svh bg-card lg:grid-cols-2">
-      <aside className="relative hidden flex-col justify-between gap-10 overflow-hidden bg-gradient-to-br from-brand-surface-from via-brand-surface-via to-brand-surface-to p-12 text-white lg:flex xl:px-20">
-        {/* Soft glow and rings echoing the logo's sparkle; decorative only. */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 -right-24 size-80 rounded-full bg-white/10 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute top-24 -right-40 size-112 rounded-full border border-white/10"
-        />
-        <BrandMark inverted tagline size="lg" />
-        <div className="relative">
-          <p className="flex items-center gap-2 text-sm font-semibold tracking-widest text-white/85 uppercase">
-            <Sparkles aria-hidden="true" className="size-4" />
-            Lập kế hoạch có chủ đích
-          </p>
-          <p className="mt-5 max-w-xl text-5xl leading-tight font-medium tracking-tight">
-            Lên kế hoạch thông minh. Làm chủ thời gian.
-          </p>
-          <p className="mt-5 max-w-lg text-lg leading-relaxed text-white/85">
-            Một không gian giúp bạn sắp xếp công việc, xây dựng lịch trình và dành sự tập trung cho
-            điều quan trọng.
-          </p>
+    <div className="relative flex min-h-svh flex-col overflow-hidden bg-background text-foreground">
+      {/* Ambient radial glows echoing the reference visual language; decorative only. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 -left-24 size-[34rem] rounded-full bg-brand-blue/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/4 left-1/3 size-[30rem] rounded-full bg-brand-violet/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 -bottom-32 size-[32rem] rounded-full bg-brand-indigo/15 blur-3xl"
+      />
+
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between px-6 pt-6 sm:px-10">
+        <BrandMark tagline size="lg" />
+      </header>
+
+      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-6 py-8 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14">
+        <section aria-hidden="true" className="hidden flex-col justify-center lg:flex">
           <AuthShowcase />
-        </div>
-        <p className="relative text-sm text-white/85">Kế hoạch rõ ràng, mỗi ngày chủ động hơn.</p>
-      </aside>
-      <div className="flex min-h-svh flex-col">
-        <main className="flex flex-1 items-center justify-center px-4 py-12">
-          <div className="w-full max-w-md">
-            <div className="mb-10 lg:hidden">
-              <BrandMark tagline size="lg" />
-            </div>
+          <h2 className="mt-8 max-w-lg text-4xl leading-[1.2] font-bold tracking-tight text-foreground xl:text-[2.65rem]">
+            {t('auth.heroTitlePrefix')}{' '}
+            <span className="bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet bg-clip-text text-transparent">
+              {t('auth.heroTitleAccent1')}
+            </span>
+            .
+            <br />
+            {t('auth.heroTitleMid')}{' '}
+            <span className="bg-gradient-to-r from-brand-indigo to-brand-violet bg-clip-text text-transparent">
+              {t('auth.heroTitleAccent2')}
+            </span>
+            .
+          </h2>
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-muted-foreground">
+            {t('auth.heroSubtitle')}
+          </p>
+        </section>
+
+        <div className="mx-auto w-full max-w-md">
+          <div className="rounded-3xl border border-border/70 bg-card/85 p-7 shadow-xl shadow-primary/10 backdrop-blur-xl sm:p-9">
             <Outlet />
           </div>
-        </main>
-        <footer className="px-6 pb-6 text-sm text-muted-foreground">
-          © {new Date().getFullYear()} PlanWise
-        </footer>
-      </div>
+        </div>
+      </main>
+
+      <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-4 px-6 pb-6 text-xs text-muted-foreground sm:px-10">
+        <LanguageSwitcher variant="footer" />
+        <p>
+          © {new Date().getFullYear()} {t('common.appName')}
+        </p>
+      </footer>
     </div>
   )
 }

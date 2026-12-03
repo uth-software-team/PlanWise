@@ -14,11 +14,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/session'
 import {
   DASHBOARD_METRIC_LABELS,
@@ -67,6 +69,7 @@ function tasksErrorMessage(errorCode: DashboardTasksErrorCode | undefined, error
 }
 
 export function DashboardPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedMetric = parseMetricParam(searchParams.get('metric'))
   const requestedPage = parsePageParam(searchParams.get('page'))
@@ -176,11 +179,6 @@ export function DashboardPage() {
     )
   }
 
-  const greetingName =
-    currentUser.status === 'ready' && currentUser.user.fullName
-      ? `, ${currentUser.user.fullName}`
-      : ''
-
   const completionRate =
     state.status === 'ready' && state.summary.total > 0
       ? Math.round((state.summary.completed / state.summary.total) * 100)
@@ -195,14 +193,19 @@ export function DashboardPage() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl space-y-8">
       <PageHeader
-        eyebrow="Không gian cá nhân"
-        title={`Tổng quan${greetingName}`}
-        description="Theo dõi nhanh tiến độ công việc cá nhân, nhiệm vụ được giao và các mốc hạn sắp tới."
+        eyebrow={t('dashboard.eyebrow')}
+        title={
+          currentUser.status === 'ready' && currentUser.user.fullName
+            ? t('dashboard.greeting', { name: currentUser.user.fullName })
+            : t('dashboard.title')
+        }
+        description={t('dashboard.description')}
         actions={
           <>
             <Button
               type="button"
               variant="outline"
+              className="rounded-full"
               onClick={triggerReload}
               disabled={state.status === 'loading' || listLoading}
             >
@@ -212,12 +215,15 @@ export function DashboardPage() {
                   state.status === 'loading' || listLoading ? 'size-4 animate-spin' : 'size-4'
                 }
               />
-              Làm mới
+              {t('common.reload')}
             </Button>
-            <Button asChild>
+            <Button
+              asChild
+              className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
+            >
               <Link to="/tasks">
                 <ListTodo aria-hidden="true" className="size-4" />
-                Quản lý công việc
+                {t('dashboard.quickActions.tasks')}
               </Link>
             </Button>
           </>
@@ -229,11 +235,11 @@ export function DashboardPage() {
           {Array.from({ length: 5 }).map((_, index) => (
             <div
               key={index}
-              className="h-32 animate-pulse rounded-xl border border-border bg-card p-5"
+              className="h-32 rounded-2xl border border-border bg-card p-5 shadow-2xs"
             >
-              <div className="h-4 w-24 rounded bg-muted" />
-              <div className="mt-4 h-8 w-14 rounded bg-muted" />
-              <div className="mt-3 h-3 w-32 rounded bg-muted" />
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="mt-4 h-8 w-14" />
+              <Skeleton className="mt-3 h-3 w-32" />
             </div>
           ))}
         </div>
@@ -253,7 +259,7 @@ export function DashboardPage() {
               </div>
             </div>
             <Button type="button" variant="outline" onClick={triggerReload}>
-              Thử lại
+              {t('common.retry')}
             </Button>
           </div>
         </div>
@@ -267,15 +273,17 @@ export function DashboardPage() {
               aria-pressed={requestedMetric === 'TOTAL'}
               onClick={() => handleSelectMetric('TOTAL')}
               className={cn(
-                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
                 requestedMetric === 'TOTAL'
                   ? 'border-primary ring-2 ring-primary/20'
                   : 'border-border',
               )}
             >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>Tổng công việc</span>
-                <Layers aria-hidden="true" className="size-4 text-primary" />
+                <span>{t('dashboard.metrics.total')}</span>
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Layers aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.total}
@@ -288,15 +296,17 @@ export function DashboardPage() {
               aria-pressed={requestedMetric === 'COMPLETED'}
               onClick={() => handleSelectMetric('COMPLETED')}
               className={cn(
-                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-success focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-success hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
                 requestedMetric === 'COMPLETED'
                   ? 'border-success ring-2 ring-success/25'
                   : 'border-success-border',
               )}
             >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>Đã hoàn thành</span>
-                <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
+                <span>{t('dashboard.metrics.completed')}</span>
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-success-soft text-success">
+                  <CheckCircle2 aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.completed}
@@ -311,15 +321,17 @@ export function DashboardPage() {
               aria-pressed={requestedMetric === 'IN_PROGRESS'}
               onClick={() => handleSelectMetric('IN_PROGRESS')}
               className={cn(
-                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
                 requestedMetric === 'IN_PROGRESS'
                   ? 'border-primary ring-2 ring-primary/20'
                   : 'border-border',
               )}
             >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>Đang thực hiện</span>
-                <ListTodo aria-hidden="true" className="size-4 text-primary" />
+                <span>{t('dashboard.metrics.inProgress')}</span>
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <ListTodo aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.inProgress}
@@ -332,15 +344,17 @@ export function DashboardPage() {
               aria-pressed={requestedMetric === 'DUE_SOON'}
               onClick={() => handleSelectMetric('DUE_SOON')}
               className={cn(
-                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-warning focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-warning hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
                 requestedMetric === 'DUE_SOON'
                   ? 'border-warning ring-2 ring-warning/25'
                   : 'border-warning-border',
               )}
             >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>Sắp đến hạn (24h)</span>
-                <Clock aria-hidden="true" className="size-4 text-warning" />
+                <span>{t('dashboard.metrics.dueSoon')}</span>
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-warning-soft text-warning">
+                  <Clock aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.dueSoon}
@@ -353,15 +367,17 @@ export function DashboardPage() {
               aria-pressed={requestedMetric === 'OVERDUE'}
               onClick={() => handleSelectMetric('OVERDUE')}
               className={cn(
-                'cursor-pointer rounded-xl border bg-card p-5 text-left shadow-xs transition-colors hover:border-destructive focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-destructive hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
                 requestedMetric === 'OVERDUE'
                   ? 'border-destructive ring-2 ring-destructive/25'
                   : 'border-destructive-border',
               )}
             >
               <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>Quá hạn</span>
-                <AlertTriangle aria-hidden="true" className="size-4 text-destructive" />
+                <span>{t('dashboard.metrics.overdue')}</span>
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-destructive-soft text-destructive">
+                  <AlertTriangle aria-hidden="true" className="size-4" />
+                </span>
               </div>
               <p className="mt-3 text-3xl font-bold tracking-tight text-destructive">
                 {state.summary.overdue}
@@ -376,7 +392,7 @@ export function DashboardPage() {
             <section
               aria-labelledby="dashboard-metric-panel-title"
               aria-busy={listLoading}
-              className="rounded-xl border border-border bg-card p-6 shadow-xs"
+              className="rounded-2xl border border-border bg-card p-6 shadow-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -396,11 +412,11 @@ export function DashboardPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-11"
+                  className="h-11 rounded-full"
                   onClick={clearMetricParams}
                 >
                   <X aria-hidden="true" className="size-4" />
-                  Đóng
+                  {t('common.close')}
                 </Button>
               </div>
 

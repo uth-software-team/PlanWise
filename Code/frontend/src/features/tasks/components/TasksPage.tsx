@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +24,8 @@ import { useCurrentUser } from '@/features/auth/session'
 import { refreshAccepted } from '@/features/assignments/acceptedTasksStore'
 import { AcceptedTasksSection } from '@/features/assignments/components/AcceptedTasksSection'
 import { AssignmentHistorySection } from '@/features/assignments/components/AssignmentHistorySection'
+import { formatSessionWarning, scheduleApi } from '@/features/schedule/api/scheduleApi'
+import type { SessionWarning } from '@/features/schedule/types'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 import {
@@ -60,6 +64,7 @@ function parseTaskIdParam(raw: string | null): number | null {
 }
 
 export function TasksPage() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTaskId = parseTaskIdParam(searchParams.get('taskId'))
   const current = useCurrentUser()
@@ -77,6 +82,10 @@ export function TasksPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [scheduleFeedback, setScheduleFeedback] = useState<{
+    title: string
+    warnings: SessionWarning[]
+  } | null>(null)
   const [busyTaskIds, setBusyTaskIds] = useState<ReadonlySet<number>>(() => new Set())
 
   const [formModal, setFormModal] = useState<
@@ -241,6 +250,7 @@ export function TasksPage() {
       // A DELETE of the old context never clears these itself (its `finally` sees a stale context): item 4.
       setIsDeleting(false)
       setDeleteError(null)
+      setScheduleFeedback(null)
       void fetchTasks()
     })
   }, [fetchTasks])
@@ -272,6 +282,24 @@ export function TasksPage() {
     const startEpoch = contextEpochRef.current
     await createTask(payload)
     if (!isCurrentContext(startToken, startEpoch)) return
+    setScheduleFeedback(null)
+    setPage(0)
+    await fetchTasks()
+  }
+
+  async function handleCreateTaskWithSchedule(payload: {
+    task: TaskCreateRequest
+    startAt: string
+    endAt: string
+  }) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
+    const result = await scheduleApi.createManualTaskWithSession(payload)
+    if (!isCurrentContext(startToken, startEpoch)) return
+    setScheduleFeedback({
+      title: result.session.taskTitle,
+      warnings: result.warnings ?? [],
+    })
     setPage(0)
     await fetchTasks()
   }
@@ -377,18 +405,19 @@ export function TasksPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+            {t('tasks.eyebrow')}
+          </p>
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="text-2xl font-bold tracking-tight text-foreground focus:outline-none"
+            className="mt-2 text-3xl font-bold tracking-tight text-foreground focus:outline-none"
           >
-            Công việc cá nhân
+            {t('tasks.title')}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            Quản lý danh sách công việc, mức độ ưu tiên và hạn chót để lên lịch thông minh.
-          </p>
+          <p className="mt-2 text-muted-foreground">{t('tasks.description')}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -396,6 +425,7 @@ export function TasksPage() {
             type="button"
             variant="outline"
             size="sm"
+            className="rounded-full"
             disabled={isLoading}
             onClick={() => {
               void fetchTasks()
@@ -403,11 +433,16 @@ export function TasksPage() {
             }}
           >
             <RefreshCw className={cn('h-4 w-4', isLoading && 'animate-spin')} />
-            Làm mới
+            {t('common.reload')}
           </Button>
-          <Button type="button" size="sm" onClick={openCreateModal}>
+          <Button
+            type="button"
+            size="sm"
+            className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
+            onClick={openCreateModal}
+          >
             <Plus className="h-4 w-4" />
-            Tạo công việc
+            {t('tasks.createTask')}
           </Button>
         </div>
       </div>
@@ -417,6 +452,39 @@ export function TasksPage() {
         <p role="status" className="text-sm text-muted-foreground">
           Đang mở chi tiết công việc từ thông báo…
         </p>
+      )}
+
+      {scheduleFeedback && (
+        <div
+          role="status"
+          className="space-y-2 rounded-xl border border-warning-border bg-warning-soft px-4 py-3 text-sm text-warning-soft-foreground"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">
+              Đã tạo &quot;{scheduleFeedback.title}&quot; và xếp lịch thủ công.{' '}
+              <Link to="/schedule" className="underline hover:text-foreground">
+                Xem trên Lịch biểu
+              </Link>
+            </span>
+            <button
+              type="button"
+              onClick={() => setScheduleFeedback(null)}
+              className="text-xs font-medium underline hover:text-foreground"
+            >
+              Đóng
+            </button>
+          </div>
+          {scheduleFeedback.warnings.length > 0 && (
+            <ul className="space-y-1 text-xs">
+              {scheduleFeedback.warnings.map((w, idx) => (
+                <li key={`${w.code}-${idx}`} className="flex items-start gap-1.5">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{formatSessionWarning(w)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {deepLinkNotice && (
@@ -440,11 +508,11 @@ export function TasksPage() {
 
       <section
         aria-label="Bộ lọc công việc"
-        className="rounded-xl border border-border bg-card p-4 shadow-xs"
+        className="rounded-2xl border border-border bg-card p-5 shadow-xs"
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
-            <Label htmlFor="filter-task-status">Trạng thái</Label>
+            <Label htmlFor="filter-task-status">{t('tasks.filterStatus')}</Label>
             <select
               id="filter-task-status"
               value={statusFilter}
@@ -452,9 +520,9 @@ export function TasksPage() {
                 setStatusFilter(e.target.value as TaskStatus | '')
                 setPage(0)
               }}
-              className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-xl border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <option value="">Tất cả trạng thái</option>
+              <option value="">{t('tasks.allStatuses')}</option>
               {TASK_STATUSES.map((status) => (
                 <option key={status} value={status}>
                   {STATUS_LABELS[status]}
@@ -464,7 +532,7 @@ export function TasksPage() {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="filter-task-priority">Mức độ ưu tiên</Label>
+            <Label htmlFor="filter-task-priority">{t('tasks.filterPriority')}</Label>
             <select
               id="filter-task-priority"
               value={priorityFilter}
@@ -472,9 +540,9 @@ export function TasksPage() {
                 setPriorityFilter(e.target.value as TaskPriority | '')
                 setPage(0)
               }}
-              className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-10 w-full rounded-xl border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <option value="">Tất cả mức ưu tiên</option>
+              <option value="">{t('tasks.allPriorities')}</option>
               {TASK_PRIORITIES.map((priority) => (
                 <option key={priority} value={priority}>
                   {PRIORITY_LABELS[priority]}
@@ -620,7 +688,7 @@ export function TasksPage() {
                       <button
                         type="button"
                         onClick={() => setDetailTask(task)}
-                        className="text-left text-base font-semibold text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="min-w-0 max-w-full text-left text-base font-semibold wrap-anywhere text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {task.title}
                       </button>
@@ -631,7 +699,7 @@ export function TasksPage() {
                     </div>
 
                     {task.description.trim() && (
-                      <p className="line-clamp-2 text-sm text-muted-foreground">
+                      <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
                         {task.description}
                       </p>
                     )}
@@ -762,6 +830,7 @@ export function TasksPage() {
           focusFallback={() => headingRef.current}
           onClose={() => setFormModal({ open: false })}
           onCreate={handleCreateTask}
+          onCreateWithSchedule={handleCreateTaskWithSchedule}
           onUpdate={handleUpdateTask}
           onReloadLatest={handleReloadLatestForForm}
         />

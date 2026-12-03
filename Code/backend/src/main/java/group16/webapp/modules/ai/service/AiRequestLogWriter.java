@@ -26,4 +26,12 @@ public class AiRequestLogWriter {
         repository.save(new AiRequestLog(userId, AiRequestLog.TASK_PARSE, promptHash, tokensUsed, latencyMs,
                 errorCode));
     }
+
+    /** Same as {@link #record} for one assistant chat turn ({@code ASSISTANT_CHAT}, V23). */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordAssistantChat(Long userId, String promptHash, Integer tokensUsed, int latencyMs,
+                                    String errorCode) {
+        repository.save(new AiRequestLog(userId, AiRequestLog.ASSISTANT_CHAT, promptHash, tokensUsed, latencyMs,
+                errorCode));
+    }
 }

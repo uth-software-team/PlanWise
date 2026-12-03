@@ -8,11 +8,13 @@ import group16.webapp.modules.availability.api.TimeRange;
 import group16.webapp.modules.availability.dto.CalendarResponse;
 import group16.webapp.modules.availability.dto.CalendarResponse.CalendarFixedEvent;
 import group16.webapp.modules.availability.dto.CalendarResponse.CalendarSession;
+import group16.webapp.modules.groupevent.api.GroupEventApi;
 import group16.webapp.modules.schedule.api.ScheduleApi;
 import group16.webapp.modules.schedule.api.ScheduledSession;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskSummary;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,15 +29,31 @@ public class CalendarService implements CalendarApi {
     private final FixedEventService fixedEventService;
     private final ObjectProvider<ScheduleApi> scheduleApiProvider;
     private final ObjectProvider<TaskApi> taskApiProvider;
+    private final ObjectProvider<GroupEventApi> groupEventApiProvider;
 
     public CalendarService(
             FixedEventService fixedEventService,
             ObjectProvider<ScheduleApi> scheduleApiProvider,
             ObjectProvider<TaskApi> taskApiProvider
     ) {
+        this(fixedEventService, scheduleApiProvider, taskApiProvider, null);
+    }
+
+    @Autowired
+    public CalendarService(
+            FixedEventService fixedEventService,
+            ObjectProvider<ScheduleApi> scheduleApiProvider,
+            ObjectProvider<TaskApi> taskApiProvider,
+            ObjectProvider<GroupEventApi> groupEventApiProvider
+    ) {
         this.fixedEventService = fixedEventService;
         this.scheduleApiProvider = scheduleApiProvider;
         this.taskApiProvider = taskApiProvider;
+        this.groupEventApiProvider = groupEventApiProvider;
+    }
+
+    private GroupEventApi groupEvents() {
+        return groupEventApiProvider == null ? null : groupEventApiProvider.getIfAvailable();
     }
 
     @Transactional(readOnly = true)
@@ -75,14 +93,47 @@ public class CalendarService implements CalendarApi {
                         c.reasonCode(), c.cause(), c.detectedAt()))
                 .toList();
 
+        GroupEventApi groupEventApi = groupEvents();
+        List<CalendarResponse.CalendarGroupEvent> groupEvents = groupEventApi == null ? List.of()
+                : groupEventApi.reservedEvents(userId, start, end).stream()
+                .map(e -> new CalendarResponse.CalendarGroupEvent(e.eventId(), e.groupId(), e.title(), e.startAt(),
+                        e.endAt()))
+                .toList();
+
         return new CalendarResponse(
                 start,
                 end,
                 userZone.getId(),
                 fixedEvents,
                 sessions,
-                conflicts
+                conflicts,
+                groupEvents
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AgendaItem> agenda(Long userId, Instant start, Instant end) {
+        if (userId == null || start == null || end == null || !start.isBefore(end)
+                || DateUtils.exceedsMaxQueryRange(start, end)) {
+            return List.of();
+        }
+        CalendarResponse calendar = getCalendar(userId, start, end);
+        List<AgendaItem> items = new ArrayList<>();
+        for (CalendarResponse.CalendarFixedEvent event : calendar.fixedEvents()) {
+            items.add(new AgendaItem(AgendaKind.FIXED_EVENT, event.title(), event.startAt(), event.endAt(), false));
+        }
+        for (CalendarResponse.CalendarGroupEvent event : calendar.groupEvents()) {
+            items.add(new AgendaItem(AgendaKind.GROUP_EVENT, event.title(), event.startAt(), event.endAt(), false));
+        }
+        for (CalendarSession session : calendar.sessions()) {
+            items.add(new AgendaItem(AgendaKind.SESSION, session.taskTitle(), session.startAt(), session.endAt(),
+                    "COMPLETED".equals(session.status())));
+        }
+        items.sort(Comparator.comparing(AgendaItem::startAt)
+                .thenComparing(AgendaItem::endAt)
+                .thenComparing(AgendaItem::kind));
+        return items;
     }
 
     @Override
@@ -102,6 +153,18 @@ public class CalendarService implements CalendarApi {
             Instant clippedEnd = session.busyEnd().isBefore(end) ? session.busyEnd() : end;
             if (clippedStart.isBefore(clippedEnd)) {
                 combined.add(new TimeRange(clippedStart, clippedEnd));
+            }
+        }
+
+        // Accepted shared group events occupy time for the invitee (ranges only, no title).
+        GroupEventApi groupEventApi = groupEvents();
+        if (groupEventApi != null) {
+            for (TimeRange reserved : groupEventApi.reservedIntervals(userId, start, end)) {
+                Instant clippedStart = reserved.start().isAfter(start) ? reserved.start() : start;
+                Instant clippedEnd = reserved.end().isBefore(end) ? reserved.end() : end;
+                if (clippedStart.isBefore(clippedEnd)) {
+                    combined.add(new TimeRange(clippedStart, clippedEnd));
+                }
             }
         }
 

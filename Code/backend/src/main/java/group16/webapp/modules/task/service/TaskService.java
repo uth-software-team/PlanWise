@@ -12,6 +12,7 @@ import group16.webapp.modules.task.entity.TaskReferenceLink;
 import group16.webapp.modules.task.repository.TaskReferenceLinkRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import group16.webapp.modules.task.api.NewGroupTaskCommand;
+import group16.webapp.modules.task.api.NewPersonalTaskCommand;
 import group16.webapp.modules.task.api.SchedulableTask;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskCategory;
@@ -148,6 +149,24 @@ public class TaskService implements TaskApi {
         return toResponse(saved, Instant.now(clock));
     }
 
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public SchedulableTask createPersonalTask(Long userId, NewPersonalTaskCommand command) {
+        TaskEntity entity = new TaskEntity();
+        entity.setOwnerUserId(userId);
+        entity.setGroupId(null);
+        entity.setTitle(command.title().trim());
+        entity.setDescription(command.description() == null ? "" : command.description());
+        entity.setDeadline(command.deadline());
+        entity.setPriority(command.priority());
+        entity.setCategory(command.category());
+        entity.setEstimatedDurationMinutes(command.estimatedDurationMinutes());
+        entity.setStatus(TaskStatus.TODO);
+        TaskEntity saved = taskRepository.saveAndFlush(entity);
+        return new SchedulableTask(saved.getId(), saved.getDeadline(), saved.getPriority(),
+                saved.getEstimatedDurationMinutes(), saved.getCreatedAt());
+    }
+
     @Transactional(readOnly = true)
     public TaskResponse getTask(Long userId, Long taskId) {
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
@@ -186,9 +205,18 @@ public class TaskService implements TaskApi {
 
     @Transactional
     public void deleteTask(Long userId, Long taskId) {
+        // QA BUG-09: same lock order as updateTask (owner schedule lock, then the task row), so a Delete and a
+        // Confirm of this owner are serialized; the task's sessions that still occupy time are then cancelled.
+        TaskScheduleImpactListener listener = impactListener();
+        if (listener != null) {
+            listener.lockOwner(userId);
+        }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
         entity.setDeletedAt(Instant.now(clock));
         taskRepository.saveAndFlush(entity);
+        if (listener != null) {
+            listener.taskDeleted(userId, taskId);
+        }
     }
 
     @Transactional

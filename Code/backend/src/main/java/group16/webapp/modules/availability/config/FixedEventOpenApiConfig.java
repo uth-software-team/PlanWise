@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Makes the generated schema of {@code FixedEventRequest} express which fields each recurrence type requires
- * (enforced at runtime by {@code FixedEventRequest#isRequiredRecurrenceFieldsPresent}, which stays hidden).
+ * (enforced at runtime by {@code FixedEventService#validateRequest}).
  */
 @Configuration
 public class FixedEventOpenApiConfig {
@@ -33,7 +33,10 @@ public class FixedEventOpenApiConfig {
             schema.setOneOf(new ArrayList<>(List.of(
                     branch("ONCE", "startAt", "endAt"),
                     branch("WEEKLY", "dayOfWeek", "startTime", "endTime"))));
-            schema.setDescription("ONCE requires startAt and endAt; WEEKLY requires dayOfWeek, startTime and endTime.");
+            schema.setDescription("ONCE requires startAt and endAt and must not send dayOfWeek, startTime or endTime. "
+                    + "WEEKLY requires dayOfWeek, startTime and endTime and must not send startAt or endAt. "
+                    + "A missing or not allowed field is 400 INVALID_INPUT with data = { field: message } naming "
+                    + "each such field; start not before end is 400 INVALID_TIME_RANGE.");
         };
     }
 
