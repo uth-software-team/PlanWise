@@ -95,6 +95,7 @@ Modular Monolith + Layered: Controller -> Service -> Repository -> PostgreSQL.
 - Uses: parse natural language into a structured task; suggest fixes for overload.
 - AI never writes official tasks, changes confirmed schedules, or touches the DB.
 - Validate JSON, types, deadline, priority, duration. On 5 s timeout / invalid JSON / quota: return 503 `AI_UNAVAILABLE`, user continues with manual input.
+- Assistant phase 1 (TV1 2026-12-03): `POST /v1/ai/assistant/chat` is read-only (`AssistantService`). Personal-data answers (today, priority, free time) are Vietnamese templates written by the backend from module APIs (`CalendarApi.agenda`, `ScheduleApi.freeIntervals/rankedTasks/proposedSessionCount`, `TaskApi.summaries`), never by Gemini, and DB data is never put into the prompt. Gemini gets only the redacted conversation (`UserTextRedactor`) and classifies the intent / writes advice. ADVICE replies are HMAC-signed (`AdviceSigner`, key derived from `app.jwt.secret`, bound to user, kind, issue time, text; 24 h) and verified before redaction or prompt building; DATA replies come back only as a topic reference. Shape/signature errors are 400 before the rate limit (shared 20/h per user with parse). Each AI call is logged as `ai_request_logs.request_type = 'ASSISTANT_CHAT'`: needs migration **V22** (draft by the owner per CG-03; TV1 assigns the number and reviews before it is applied).
 
 ## Coding Conventions
 - PascalCase types, camelCase methods/vars, UPPER_SNAKE_CASE constants, lowercase packages.

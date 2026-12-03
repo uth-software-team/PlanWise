@@ -96,6 +96,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseAssistantChatResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AssistantChatResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseAuthResponse" : {
         "properties" : {
           "code" : {
@@ -1065,6 +1086,138 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "AssistantChatRequest" : {
+        "properties" : {
+          "context" : {
+            "$ref" : "#/components/schemas/AssistantContext"
+          },
+          "messages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AssistantMessage"
+            },
+            "maxItems" : 20,
+            "minItems" : 1,
+            "type" : "array"
+          }
+        },
+        "required" : [ "messages" ],
+        "type" : "object"
+      },
+      "AssistantChatResponse" : {
+        "properties" : {
+          "context" : {
+            "$ref" : "#/components/schemas/AssistantContext"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AssistantDataRef"
+          },
+          "issuedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "ADVICE", "DATA" ],
+            "type" : "string"
+          },
+          "reply" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "taskDraft" : {
+            "$ref" : "#/components/schemas/TaskDraftResponse"
+          }
+        },
+        "type" : "object"
+      },
+      "AssistantContext" : {
+        "properties" : {
+          "date" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "durationMinutes" : {
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "partOfDay" : {
+            "enum" : [ "MORNING", "AFTERNOON", "EVENING" ],
+            "type" : "string"
+          },
+          "taskIds" : {
+            "items" : {
+              "exclusiveMinimum" : 0,
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "maxItems" : 50,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "topic" : {
+            "enum" : [ "TODAY", "PRIORITY", "FREE_TIME", "ADVICE", "TASK_DRAFT" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AssistantDataRef" : {
+        "properties" : {
+          "date" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "durationMinutes" : {
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "partOfDay" : {
+            "enum" : [ "MORNING", "AFTERNOON", "EVENING" ],
+            "type" : "string"
+          },
+          "topic" : {
+            "enum" : [ "TODAY", "PRIORITY", "FREE_TIME", "ADVICE", "TASK_DRAFT" ],
+            "type" : "string"
+          }
+        },
+        "required" : [ "topic" ],
+        "type" : "object"
+      },
+      "AssistantMessage" : {
+        "properties" : {
+          "data" : {
+            "$ref" : "#/components/schemas/AssistantDataRef"
+          },
+          "issuedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "ADVICE", "DATA" ],
+            "type" : "string"
+          },
+          "role" : {
+            "enum" : [ "USER", "ASSISTANT" ],
+            "type" : "string"
+          },
+          "signature" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "text" : {
+            "maxLength" : 1500,
+            "type" : "string"
+          }
+        },
+        "required" : [ "role" ],
         "type" : "object"
       },
       "AuthResponse" : {
@@ -3264,6 +3417,74 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/v1/ai/assistant/chat" : {
+      "post" : {
+        "operationId" : "assistantChat",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AssistantChatRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssistantChatResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssistantChatResponse"
+                }
+              }
+            },
+            "description" : "INVALID_INPUT: shape, size, or a changed or expired ADVICE answer"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssistantChatResponse"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssistantChatResponse"
+                }
+              }
+            },
+            "description" : "TOO_MANY_REQUESTS: AI rate limits"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAssistantChatResponse"
+                }
+              }
+            },
+            "description" : "AI_UNAVAILABLE: Gemini failed, timed out or answered invalid data"
+          }
+        },
+        "tags" : [ "ai-controller" ]
+      }
+    },
     "/v1/ai/tasks/parse" : {
       "post" : {
         "operationId" : "parseTask",
