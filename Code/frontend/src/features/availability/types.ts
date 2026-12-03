@@ -33,6 +33,43 @@ export function getDayOfWeekShortLabel(dayOfWeek: number): string {
 export const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
   WEEKLY: 'Hàng tuần',
   ONCE: 'Một lần',
+  CUSTOM: 'Tùy chỉnh',
+}
+
+export type RecurrenceUnit = NonNullable<Schemas['RecurrenceRule']['unit']>
+export type MonthMode = NonNullable<Schemas['RecurrenceRule']['monthMode']>
+export type EndMode = NonNullable<Schemas['RecurrenceRule']['endMode']>
+export type EditScope = NonNullable<Schemas['FixedEventRequest']['scope']>
+
+export interface RecurrenceRule {
+  unit: RecurrenceUnit
+  interval: number
+  weekdays?: number[] | null
+  monthMode?: MonthMode | null
+  monthDay?: number | null
+  nth?: number | null
+  nthWeekday?: number | null
+  endMode: EndMode
+  until?: string | null
+  count?: number | null
+}
+
+export interface OverlapCheck {
+  checkedFrom: string
+  checkedUntil: string
+  overlappingOccurrences: number
+}
+
+export interface PreviewOccurrence {
+  occurrenceKey: string
+  startAt: string
+  endAt: string
+}
+
+export interface FixedEventPreviewResponse {
+  occurrences: PreviewOccurrence[]
+  truncated: boolean
+  droppedExceptions: number
 }
 
 export type AvailabilityRuleResponse = Required<SchemaRuleResponse>
@@ -50,6 +87,13 @@ export type FixedEventResponse = Required<
     | 'endAt'
     | 'effectiveFrom'
     | 'effectiveUntil'
+    | 'timeZone'
+    | 'location'
+    | 'url'
+    | 'rule'
+    | 'overlapCheck'
+    | 'droppedExceptions'
+    | 'pastSeriesId'
   >
 > & {
   note: string | null
@@ -60,6 +104,13 @@ export type FixedEventResponse = Required<
   endAt: string | null
   effectiveFrom: string | null
   effectiveUntil: string | null
+  timeZone?: string | null
+  location?: string | null
+  url?: string | null
+  rule?: RecurrenceRule | null
+  overlapCheck?: OverlapCheck | null
+  droppedExceptions?: number | null
+  pastSeriesId?: number | null
 }
 
 export interface FixedEventRequest {
@@ -73,4 +124,10 @@ export interface FixedEventRequest {
   endAt: string | null
   effectiveFrom: string | null
   effectiveUntil: string | null
+  timeZone?: string | null
+  location?: string | null
+  url?: string | null
+  rule?: RecurrenceRule | null
+  scope?: EditScope | null
+  occurrenceKey?: string | null
 }

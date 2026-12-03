@@ -27,7 +27,7 @@ public class AiRequestLogWriter {
                 errorCode));
     }
 
-    /** Same as {@link #record} for one assistant chat turn ({@code ASSISTANT_CHAT}, V22). */
+    /** Same as {@link #record} for one assistant chat turn ({@code ASSISTANT_CHAT}, V23). */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordAssistantChat(Long userId, String promptHash, Integer tokensUsed, int latencyMs,
                                     String errorCode) {

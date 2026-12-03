@@ -10,7 +10,7 @@ Chỉ đánh PASS khi đã chạy và có bằng chứng (ảnh chụp hoặc k�
 | # | Điều kiện | Ai |
 |---|---|---|
 | P1 | Backend chạy trên PostgreSQL (`./gradlew bootRun`; log có `HikariPool-1 - Added connection org.postgresql`, không phải `jdbc:h2`) | TV1 |
-| P2 | Migration **V22** (bản nháp `V22__ai_request_logs_assistant_chat.sql`) đã được TV1 cấp số, review và cho áp dụng trên DB local. Thiếu V22 thì chat vẫn chạy nhưng **không** ghi được dòng log `ASSISTANT_CHAT` (backend chỉ ghi WARN), nên bước 6.1 FAIL | TV1 |
+| P2 | Migration **V23** (`V23__ai_request_logs_assistant_chat.sql`) đã được áp dụng trên DB local. Thiếu V23 thì chat vẫn chạy nhưng **không** ghi được dòng log `ASSISTANT_CHAT` (backend chỉ ghi WARN), nên bước 6.1 FAIL | TV1 |
 | P3 | Có key Gemini trong `Code/backend/.env` (không in, không chép key). Không có key thì mọi câu hỏi trả 503 → checklist NOT VERIFIED | TV1 |
 | P4 | Frontend: `cd Code/frontend && npm run dev`, mở `http://localhost:5173/ai` | Tester |
 | P5 | Không chạy trong khoảng **22:30–00:30** giờ tài khoản (các câu "tối nay"/"hôm nay từ giờ" sẽ không còn khung giờ, và D/D+1 có thể đổi giữa chừng) | Tester |

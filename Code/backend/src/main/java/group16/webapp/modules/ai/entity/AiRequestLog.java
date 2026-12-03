@@ -22,7 +22,7 @@ public class AiRequestLog extends BaseEntity {
     /** Task parsing (V9 {@code ck_ai_request_logs_request_type}). */
     public static final String TASK_PARSE = "TASK_PARSE";
 
-    /** One assistant chat turn (allowed by V22). */
+    /** One assistant chat turn (allowed by V23). */
     public static final String ASSISTANT_CHAT = "ASSISTANT_CHAT";
 
     @Column(name = "user_id", nullable = false, updatable = false)

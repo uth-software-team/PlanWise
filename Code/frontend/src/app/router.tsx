@@ -14,6 +14,7 @@ import { RegisterPage } from '@/features/auth/components/RegisterPage'
 import { ResetPasswordPage } from '@/features/auth/components/ResetPasswordPage'
 import { SettingsPage } from '@/features/auth/components/SettingsPage'
 import { VerifyEmailPage } from '@/features/auth/components/VerifyEmailPage'
+import { EventsPage } from '@/features/availability/components/EventsPage'
 import { GroupDetailPage } from '@/features/groups/components/GroupDetailPage'
 import { GroupEventDetailPage } from '@/features/groups/components/GroupEventDetailPage'
 import { GroupEventsInboxPage } from '@/features/groups/components/GroupEventsInboxPage'
@@ -32,6 +33,7 @@ import { PublicOnlyRoute } from '@/routes/PublicOnlyRoute'
 const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
   '/overview': <DashboardPage />,
   '/ai': <AiAssistantPage />,
+  '/events': <EventsPage />,
   '/groups': <GroupsPage />,
   '/notifications': <NotificationsPage />,
   '/schedule': <SchedulePage />,

@@ -32,7 +32,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * PostgreSQL (Flyway, validate): V22 widens the ai_request_logs request type check, and the PROPOSED session count
+ * PostgreSQL (Flyway, validate): V23 widens the ai_request_logs request type check, and the PROPOSED session count
  * query of the assistant runs against the real schema (join on schedule_proposals, half-open bounds, owner scope).
  */
 class AssistantPgTests extends PostgresContainerTest {
