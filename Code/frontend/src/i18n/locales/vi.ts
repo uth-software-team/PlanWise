@@ -209,7 +209,8 @@ export const vi = {
   ai: {
     eyebrow: 'Planwise AI',
     title: 'Trợ lý AI',
-    description: 'Mô tả công việc bằng lời, AI gợi ý bản nháp để bạn xem lại trước khi lưu.',
+    description:
+      'Hỏi về lịch hôm nay, việc nên làm trước, giờ rảnh, hoặc nhờ gợi ý và tạo bản nháp công việc. Trợ lý chỉ đọc dữ liệu của bạn; không có gì được lưu nếu bạn không bấm “Lưu”.',
     inputHeading: 'Mô tả công việc',
     inputLabel: 'Câu mô tả',
     analyze: 'Phân tích',

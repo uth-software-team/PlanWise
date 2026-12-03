@@ -51,6 +51,18 @@ public interface ScheduleSessionRepository extends JpaRepository<ScheduleSession
     List<ScheduleSession> findByUserIdAndStatusAndEndAtGreaterThanOrderByStartAtAscIdAsc(
             Long userId, SessionStatus status, Instant instant);
 
+    /**
+     * The owner's PROPOSED sessions of a PROPOSED batch overlapping the half-open {@code [start, end)} (AI assistant
+     * "today" summary). Both the session and its batch must belong to {@code userId}.
+     */
+    @Query("select count(s) from ScheduleSession s, ScheduleProposal p "
+            + "where p.id = s.proposalId and s.userId = :userId and p.userId = :userId "
+            + "and s.status = group16.webapp.modules.schedule.api.SessionStatus.PROPOSED "
+            + "and p.status = group16.webapp.modules.schedule.api.ProposalStatus.PROPOSED "
+            + "and s.startAt < :end and s.endAt > :start")
+    long countActiveProposedOverlapping(@Param("userId") Long userId, @Param("start") Instant start,
+                                        @Param("end") Instant end);
+
     /** Sessions generated for one assignment (exact provenance only) in the given statuses. */
     List<ScheduleSession> findByAssignmentIdAndStatusIn(Long assignmentId, Collection<SessionStatus> statuses);
 

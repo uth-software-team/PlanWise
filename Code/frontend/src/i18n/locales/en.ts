@@ -209,7 +209,7 @@ export const en = {
     eyebrow: 'Planwise AI',
     title: 'AI Assistant',
     description:
-      'Describe your task in plain language and review the AI-suggested draft before saving.',
+      'Ask about today’s schedule, what to do first or when you are free, or get a task draft. The assistant only reads your data; nothing is saved unless you press “Save”.',
     inputHeading: 'Task description',
     inputLabel: 'Prompt',
     analyze: 'Analyze',

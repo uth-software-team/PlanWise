@@ -41,14 +41,8 @@ public class SchedulingEngine {
             ZoneId userZone,
             Instant now
     ) {
-        Comparator<SchedulableTask> order = Comparator
-                .comparingInt((SchedulableTask t) -> -priorityWeight(t.priority()))
-                .thenComparing(t -> t.deadline() == null ? Instant.MAX : t.deadline())
-                .thenComparingInt(t -> remaining(t, remainingMinutesByTask))
-                .thenComparing(t -> t.createdAt() == null ? Instant.MAX : t.createdAt())
-                .thenComparing(SchedulableTask::taskId, Comparator.nullsLast(Comparator.naturalOrder()));
         List<SchedulableTask> sorted = new ArrayList<>(tasks);
-        sorted.sort(order);
+        sorted.sort(priorityOrder(remainingMinutesByTask));
 
         // Free time pool: start -> end, never in the past. Split at local midnights AFTER the final merge (HC-04),
         // so every piece, and therefore every session placed in it, stays within one local day.
@@ -104,7 +98,21 @@ public class SchedulingEngine {
         return new EngineResult(planned, unscheduled);
     }
 
-    private static int remaining(SchedulableTask task, Map<Long, Integer> remainingMinutesByTask) {
+    /**
+     * The engine's task order: priority desc, deadline asc (none last), remaining duration asc, createdAt asc,
+     * taskId asc. Shared with read-only callers (AI assistant ranking) so both always agree.
+     */
+    public static Comparator<SchedulableTask> priorityOrder(Map<Long, Integer> remainingMinutesByTask) {
+        return Comparator
+                .comparingInt((SchedulableTask t) -> -priorityWeight(t.priority()))
+                .thenComparing(t -> t.deadline() == null ? Instant.MAX : t.deadline())
+                .thenComparingInt(t -> remaining(t, remainingMinutesByTask))
+                .thenComparing(t -> t.createdAt() == null ? Instant.MAX : t.createdAt())
+                .thenComparing(SchedulableTask::taskId, Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    /** Remaining minutes used by {@link #priorityOrder}: the map value, else the task estimate. */
+    public static int remaining(SchedulableTask task, Map<Long, Integer> remainingMinutesByTask) {
         Integer value = remainingMinutesByTask == null ? null : remainingMinutesByTask.get(task.taskId());
         return value != null ? value : task.estimatedDurationMinutes();
     }

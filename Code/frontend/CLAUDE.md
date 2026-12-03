@@ -3,7 +3,7 @@
 General rules (approval workflow, git, security, source of truth) are in the root `CLAUDE.md`. This file adds frontend rules.
 
 ## Status
-**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI parse page (FE-AI) + availability rules & fixed events (FE-AV-01/02) + forgot/reset password (FE-AU-04) + email verification (FE-AU-05) + group BUSY/FREE grid (FE-GA).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
+**Scaffolded (FE-00) + router/layout/auth guard (FE-01) + API client, 401 handling and OpenAPI types (FE-02) + login/register/profile (FE-AU) + groups list/create/detail/members, transfer, leave, remove (FE-GR-01a/01b) + brand logo, Light/Dark/System theme and semantic status tokens (UI-01 P0) + AI assistant chat (FE-AI, phase 1) + availability rules & fixed events (FE-AV-01/02) + forgot/reset password (FE-AU-04) + email verification (FE-AU-05) + group BUSY/FREE grid (FE-GA).** Vite + React + strict TypeScript + Tailwind CSS v4 + shadcn/ui + ESLint + Prettier + React Router.
 Base UI on the approved API contract, not guesses.
 
 ## Runtime
@@ -34,7 +34,7 @@ Don't add other UI/state libraries without approval.
 - Add shadcn component: `npx shadcn@4.23.0 add <name>`
 - API types: `npm run gen:api` regenerates `src/api/schema.d.ts` from `docs/api/openapi-v1.json` (generated, committed, ignored by ESLint/Prettier; never edit by hand). Response schemas in the snapshot have no `required`, so response fields are optional in these types.
 - Theme/brand checks: `npm run check:theme` (TH1–TH8 theme store + `index.html` pre-paint script, TC token contrast light/dark, TL logo consistency). Local only, not in CI (TV1 decision).
-- API client checks: `npm run check:api-client` (T1–T24, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status, T22 group BUSY/FREE grid, T23 tasks zone + token subscription, T24 password/email rules, T33 schedule reload/conflicts after QA v1.0.0); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
+- API client checks: `npm run check:api-client` (T1–T24, fake fetch, no backend; T10 field errors, T11 safe redirect, T12 logout, T13 current-user store, T14–T15 group detail store, T16 AI page logic, T17 LEADER assignments, T18 forgot/reset password, T19 pending inbox store, T20 email verification, T21 accepted assignments / task status, T22 group BUSY/FREE grid, T23 tasks zone + token subscription, T24 password/email rules, T33 schedule reload/conflicts after QA v1.0.0, T36 AI assistant chat); `npm run check:api-client -- --base http://localhost:5173/api/v1` with `PLANWISE_CHECK_TOKEN` + `PLANWISE_CHECK_EMAIL` runs I2–I3 against a running backend.
 
 ## API client (FE-02)
 - `src/lib/apiClient.ts`: `apiRequest<T>(path, init)` with base `VITE_API_BASE_URL` (default `/api/v1`); unwraps `ApiResponse.data`, throws `ApiError{status, code, conflicts, fieldErrors}`. `fieldErrors` is read only for 400 when `data` is a flat `{field: message}` map (INVALID_INPUT, INVALID_TIME_RANGE); otherwise `{}`.
@@ -104,14 +104,14 @@ Don't add other UI/state libraries without approval.
 - Refused writes (QA BUG-02): Edit, Delete and Discard answered 404 or 409 `STALE_VERSION`/`DATA_CONFLICT` re-read only `GET /schedules/proposals/{id}` of the proposal on screen (never resend the write); a PROPOSED answer replaces it, any other status or 404 drops it with a message and reloads Calendar. The edit form always shows the session as it is in the proposal on screen and closes when the session is gone.
 - Conflicts: `state.conflicts` = last rejected Confirm (cleared by the next successful Calendar load); `sessionConflicts` = last rejected edit, listed in the edit form (QA BUG-03); Calendar `conflicts` = ACTIVE server conflicts. A failed Calendar load keeps the last ACTIVE list of the same range and zone, marked outdated, never shown as resolved (QA BUG-08).
 
-## AI assistant (FE-AI)
-- `/ai` → `features/ai/components/AiAssistantPage.tsx`. MVP layout (TV1, 2026-11-29): one-shot parse, not the chat of the team design (no chat backend).
-- Text ≤ 1000 Unicode code points (`MAX_PARSE_CODE_POINTS`, same as backend); blank text is blocked in the form (no request).
-- `POST /ai/tasks/parse` → editable draft (`features/ai/draft.ts`). Absent draft fields stay empty; priority and category have no default and must be picked (TV1). `estimatedDurationGuessed` shows a hint until the user edits the duration.
-- Save = `POST /tasks` (`createTask` in `features/ai/api/aiApi.ts`; temporary copy, move to `features/tasks` after #60). Nothing is saved by parse.
-- 503 `AI_UNAVAILABLE`: message, text kept, "Nhập thủ công" opens an empty form. 400 field errors map onto the form (`draftErrorsFrom`).
-- Deadline is shown and read in the account `timezone` (`src/lib/zoned-time.ts`, `Intl` only; fallback `Asia/Ho_Chi_Minh` like the backend). A wall-clock time skipped by DST is rejected; a repeated one takes the first occurrence. Never use the browser zone.
-- `createRequestGuard()`: newest request wins and the token must be unchanged; a token change also clears the page.
+## AI assistant (FE-AI, assistant phase 1)
+- `/ai` → `features/ai/components/AiAssistantPage.tsx`: read-only multi-turn chat (TV1 2026-12-03, phase 1; replaces the 2026-11-29 one-shot parse layout). `POST /ai/assistant/chat` (`sendAssistantMessage` in `features/ai/api/aiApi.ts`); pure logic in `features/ai/assistant.ts`, checked by T36. `POST /ai/tasks/parse` (`parseTask`) is kept unchanged for API clients but no longer used by the page.
+- The conversation lives only in page state (never stored); a token change clears it, "Cuộc trò chuyện mới" too. History grows only on success. Sent back: USER text; ADVICE text verbatim with `issuedAt` + `signature` (backend checks origin, account and 24 h expiry); DATA answers (personal data written by the backend) only as their `data` reference, never their text. `context` from the last answer is sent back as is.
+- Limits mirror backend `AssistantLimits`: question ≤ 1000 code points (blank blocked), ≤ 20 messages and ≤ 12000 code points of text per request. `trimHistory` keeps the new question and drops the oldest whole question–answer pairs.
+- 400 naming `messages*`/`context*` → offer a new conversation (an old answer expired or was changed). 429/503/network → message, history and typed text kept; "Nhập thủ công" opens an empty form. Hint under the input: no passwords/ID numbers/sensitive data.
+- A `taskDraft` answer opens `TaskDraftForm` (`features/ai/draft.ts`); priority and category have no default and must be picked; `estimatedDurationGuessed` shows a hint until the duration is edited. Save = `POST /tasks` (`createTask`); nothing is saved without "Lưu". No new draft while a save is in flight.
+- Deadline is shown and read in the account `timezone` (`src/lib/zoned-time.ts`, fallback `Asia/Ho_Chi_Minh`); never the browser zone. `createRequestGuard()`: newest request wins and the token must be unchanged.
+- Manual real-Gemini acceptance: `docs/qa/ai-assistant-phase1-acceptance.md`.
 
 ## Brand & theme (UI-01)
 - One logo: `src/components/brand/Logo.tsx` (`Logo`, `LogoMark`), approved by TV1 2026-11-29, redrawn in the FE redesign (`FRONTEND_REDESIGN_PLAN.md`, Key Decision 2). Wordmark "Planwise"; tagline "AI Smart Scheduling" only on login/register and in `<title>`. `public/favicon.svg` draws the same mark (TL1 checks it). Never draw a page-specific logo; `app/layouts/BrandMark.tsx` only wraps `Logo`.
