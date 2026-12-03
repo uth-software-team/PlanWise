@@ -1,6 +1,7 @@
 package group16.webapp.modules.schedule.domain;
 
 import group16.webapp.common.entity.AuditableEntity;
+import group16.webapp.modules.schedule.api.SessionSource;
 import group16.webapp.modules.schedule.api.SessionStatus;
 import jakarta.persistence.*;
 
@@ -10,7 +11,8 @@ import java.time.Instant;
 @Table(name = "schedule_sessions")
 public class ScheduleSession extends AuditableEntity {
 
-    @Column(name = "proposal_id", nullable = false)
+    /** NULL for a MANUAL session (V22): it never belonged to a draft. */
+    @Column(name = "proposal_id")
     private Long proposalId;
 
     @Column(name = "task_id", nullable = false)
@@ -39,6 +41,14 @@ public class ScheduleSession extends AuditableEntity {
     @Column(name = "assignment_id", updatable = false)
     private Long assignmentId;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = false, length = 8)
+    private SessionSource source = SessionSource.ENGINE;
+
+    /** Durable "the user chose this time" (V22): every MANUAL session, and an ENGINE one the user moved or resized. */
+    @Column(name = "manual_intent", nullable = false)
+    private boolean manualIntent = false;
+
     @Column(name = "cancel_reason", length = 32)
     private String cancelReason;
 
@@ -64,6 +74,10 @@ public class ScheduleSession extends AuditableEntity {
     public void setVersion(Integer version) { this.version = version; }
     public Long getAssignmentId() { return assignmentId; }
     public void setAssignmentId(Long assignmentId) { this.assignmentId = assignmentId; }
+    public SessionSource getSource() { return source; }
+    public void setSource(SessionSource source) { this.source = source; }
+    public boolean isManualIntent() { return manualIntent; }
+    public void setManualIntent(boolean manualIntent) { this.manualIntent = manualIntent; }
     public String getCancelReason() { return cancelReason; }
     public Instant getCancelledAt() { return cancelledAt; }
     public Instant getCompletedAt() { return completedAt; }

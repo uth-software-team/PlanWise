@@ -9450,6 +9450,1364 @@ async function unitChecks() {
         closeG13()
       },
     )
+
+    // ---------- T35: E1 + E2 manual scheduling, events & custom recurrence, alternatives & selective Confirm ----------
+    await check(
+      'T35a',
+      'manual scheduling: exact payloads, advisory warnings, calendar refresh, and range validation',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, calendarTime } = await load(server)
+        const now = Date.parse('2026-12-03T08:00:00Z')
+        expectEqual(
+          calendarTime.validateManualRange('2026-12-03T10:00:00Z', '2026-12-03T09:00:00Z', HCM, now)
+            .issue,
+          'reversed',
+          'reversed range',
+        )
+        expectEqual(
+          calendarTime.validateManualRange('2026-12-03T07:00:00Z', '2026-12-03T09:00:00Z', HCM, now)
+            .issue,
+          'past',
+          'past range',
+        )
+        expectEqual(
+          calendarTime.validateManualRange(
+            '2026-12-03T16:00:00Z', // 23:00 HCM
+            '2026-12-03T18:00:00Z', // 01:00 next day HCM
+            HCM,
+            now,
+          ).issue,
+          'cross-day',
+          'cross-day range in account zone',
+        )
+        expectEqual(
+          calendarTime.validateManualRange('2026-12-03T09:00:00Z', '2026-12-03T10:00:00Z', HCM, now)
+            .ok,
+          true,
+          'valid future same-day range',
+        )
+
+        useFakeFetch((req) => {
+          if (
+            req.url.endsWith(
+              '/calendar?start=2026-12-03T00%3A00%3A00Z&end=2026-12-04T00%3A00%3A00Z',
+            )
+          ) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-03T00:00:00Z',
+                end: '2026-12-04T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/sessions') && req.method === 'POST') {
+            return json(201, {
+              success: true,
+              data: {
+                session: {
+                  sessionId: 501,
+                  taskId: 11,
+                  taskTitle: 'Task 11',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T03:00:00Z',
+                  status: 'CONFIRMED',
+                  version: 0,
+                  source: 'MANUAL',
+                  manualIntent: true,
+                  assignmentId: null,
+                },
+                warnings: [
+                  { code: 'SESSION_OVERLAP', message: 'Overlaps session #10' },
+                  { code: 'OUTSIDE_AVAILABILITY', message: 'Outside availability' },
+                  { code: 'DEADLINE_EXCEEDED', message: 'Past deadline' },
+                  { code: 'DURATION_EXCEEDED', message: 'Exceeds remaining estimate' },
+                ],
+                remainingAutoMinutes: 0,
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/manual-tasks') && req.method === 'POST') {
+            return json(201, {
+              success: true,
+              data: {
+                session: {
+                  sessionId: 502,
+                  taskId: 99,
+                  taskTitle: 'Atomic Task',
+                  startAt: '2026-12-04T04:00:00Z',
+                  endAt: '2026-12-04T05:00:00Z',
+                  status: 'CONFIRMED',
+                  version: 0,
+                  source: 'MANUAL',
+                  manualIntent: true,
+                  assignmentId: null,
+                },
+                warnings: [],
+                remainingAutoMinutes: 0,
+              },
+            })
+          }
+          return json(404, { success: false, message: 'Not found' })
+        })
+
+        let latestState = null
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          latestState = s
+        })
+        await ctrl.setRange('2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z', HCM)
+        calls.length = 0
+
+        const placeRes = await ctrl.placeManualSession({
+          taskId: 11,
+          startAt: '2026-12-04T02:00:00Z',
+          endAt: '2026-12-04T03:00:00Z',
+        })
+        await settle()
+        expectEqual(placeRes.ok, true, 'placeManualSession succeeded')
+        expectEqual(placeRes.data.warnings.length, 4, 'all 4 advisory warnings preserved')
+        expectEqual(latestState.manualWarnings.length, 4, 'warnings stored on state')
+        expectEqual(
+          calls.some((c) => c.url.includes('/calendar?')),
+          true,
+          'calendar refreshed after manual place',
+        )
+
+        const atomicRes = await ctrl.createManualTaskWithSession({
+          task: {
+            title: 'Atomic Task',
+            description: '',
+            deadline: null,
+            priority: 'HIGH',
+            category: 'WORK',
+            estimatedDurationMinutes: 60,
+          },
+          startAt: '2026-12-04T04:00:00Z',
+          endAt: '2026-12-04T05:00:00Z',
+        })
+        await settle()
+        expectEqual(atomicRes.ok, true, 'createManualTaskWithSession succeeded')
+        expectEqual(
+          calls.find((c) => c.url.endsWith('/schedules/manual-tasks'))?.body,
+          JSON.stringify({
+            task: {
+              title: 'Atomic Task',
+              description: '',
+              deadline: null,
+              priority: 'HIGH',
+              category: 'WORK',
+              estimatedDurationMinutes: 60,
+            },
+            startAt: '2026-12-04T04:00:00Z',
+            endAt: '2026-12-04T05:00:00Z',
+          }),
+          'exact manual-tasks payload',
+        )
+      },
+    )
+
+    await check(
+      'T35b',
+      'moveConfirmedSession: sends PATCH with version, refreshes and requires explicit retry on STALE_VERSION',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi } = await load(server)
+        useFakeFetch((req) => {
+          if (req.url.includes('/calendar?')) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-03T00:00:00Z',
+                end: '2026-12-04T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/sessions/77') && req.method === 'PATCH') {
+            return json(409, {
+              success: false,
+              code: 'STALE_VERSION',
+              message: 'Version mismatch',
+            })
+          }
+          return json(404, { success: false })
+        })
+
+        const ctrl = scheduleApi.createScheduleController(() => {})
+        await ctrl.setRange('2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z', HCM)
+        calls.length = 0
+
+        const res = await ctrl.moveConfirmedSession(77, {
+          startAt: '2026-12-04T03:00:00Z',
+          endAt: '2026-12-04T04:00:00Z',
+          version: 3,
+        })
+        await settle()
+        expectEqual(res.ok, false, 'stale move failed')
+        expectEqual(res.staleVersion, true, 'flagged as staleVersion')
+        expectEqual(calls.filter((c) => c.method === 'PATCH').length, 1, 'never auto-retried PATCH')
+        expectEqual(
+          calls.find((c) => c.method === 'PATCH')?.body,
+          JSON.stringify({
+            startAt: '2026-12-04T03:00:00Z',
+            endAt: '2026-12-04T04:00:00Z',
+            version: 3,
+          }),
+          'exact PATCH payload with version',
+        )
+        expectEqual(
+          calls.some((c) => c.url.includes('/calendar?')),
+          true,
+          'calendar refreshed after STALE_VERSION',
+        )
+      },
+    )
+
+    await check(
+      'T35c',
+      'calendar layout: side-by-side lanes for overlapping items & CUSTOM fixedEvent parsing',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, calendarTime } = await load(server)
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: {
+              start: '2026-12-04T00:00:00Z',
+              end: '2026-12-05T00:00:00Z',
+              timezone: HCM,
+              sessions: [
+                {
+                  sessionId: 1,
+                  taskId: 10,
+                  taskTitle: 'A',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T03:00:00Z',
+                  status: 'CONFIRMED',
+                  version: 1,
+                },
+                {
+                  sessionId: 2,
+                  taskId: 11,
+                  taskTitle: 'B',
+                  startAt: '2026-12-04T02:30:00Z',
+                  endAt: '2026-12-04T03:30:00Z',
+                  status: 'CONFIRMED',
+                  version: 1,
+                },
+              ],
+              fixedEvents: [
+                {
+                  fixedEventId: 8,
+                  title: 'Standup',
+                  recurrenceType: 'CUSTOM',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T02:45:00Z',
+                  occurrenceKey: '2026-12-04T09:00:00+07:00',
+                  location: 'Room A',
+                  url: 'https://meet.example.com/1',
+                },
+              ],
+              groupEvents: [],
+              conflicts: [],
+            },
+          }),
+        )
+
+        const cal = await scheduleApi.scheduleApi.getCalendar(
+          '2026-12-04T00:00:00Z',
+          '2026-12-05T00:00:00Z',
+        )
+        expectEqual(cal.fixedEvents.length, 1, 'CUSTOM fixed event parsed')
+        expectEqual(
+          cal.fixedEvents[0].occurrenceKey,
+          '2026-12-04T09:00:00+07:00',
+          'occurrenceKey preserved',
+        )
+        const items = calendarTime.buildItems(cal.fixedEvents, cal.sessions, cal.groupEvents)
+        const layouts = calendarTime.buildDayLayouts(items, ['2026-12-04'], HCM)
+        expectEqual(layouts[0].slices.length, 3, '3 overlapping slices')
+        expectEqual(layouts[0].slices[0].laneCount, 3, '3 side-by-side lanes')
+        const lanes = new Set(layouts[0].slices.map((s) => s.lane))
+        expectEqual(lanes.size, 3, 'each overlapping item gets its own lane')
+      },
+    )
+
+    await check(
+      'T35d',
+      'events & custom recurrence: preview, scoped edit/delete with occurrenceKey, droppedExceptions & pastSeriesId',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const availabilityApi = await server.ssrLoadModule(
+          '/src/features/availability/api/availabilityApi.ts',
+        )
+        useFakeFetch((req) => {
+          if (req.url.includes('/fixed-events/preview') && req.method === 'POST') {
+            return json(200, {
+              success: true,
+              data: {
+                occurrences: [
+                  {
+                    occurrenceKey: '2026-12-07T09:00:00+07:00',
+                    startAt: '2026-12-07T02:00:00Z',
+                    endAt: '2026-12-07T03:00:00Z',
+                  },
+                ],
+                truncated: false,
+                droppedExceptions: 2,
+              },
+            })
+          }
+          if (req.url.endsWith('/fixed-events/42') && req.method === 'PUT') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 42,
+                title: 'Updated Series',
+                note: null,
+                recurrenceType: 'CUSTOM',
+                dayOfWeek: null,
+                startTime: null,
+                endTime: null,
+                startAt: '2026-12-07T02:00:00Z',
+                endAt: '2026-12-07T03:00:00Z',
+                effectiveFrom: null,
+                effectiveUntil: null,
+                warnings: ['EVENT_OVERLAP'],
+                createdAt: '2026-12-01T00:00:00Z',
+                updatedAt: '2026-12-03T00:00:00Z',
+                timeZone: HCM,
+                location: 'Zoom',
+                url: 'https://zoom.us/j/123',
+                droppedExceptions: 2,
+                pastSeriesId: 41,
+                overlapCheck: {
+                  checkedFrom: '2026-12-03T00:00:00Z',
+                  checkedUntil: '2027-03-03T00:00:00Z',
+                  overlappingOccurrences: 1,
+                },
+              },
+            })
+          }
+          if (req.url.includes('/fixed-events/42?scope=THIS_ONLY') && req.method === 'DELETE') {
+            return new Response(null, { status: 204 })
+          }
+          return json(404, { success: false })
+        })
+
+        const payload = {
+          title: 'Updated Series',
+          note: null,
+          recurrenceType: 'CUSTOM',
+          dayOfWeek: null,
+          startTime: null,
+          endTime: null,
+          startAt: '2026-12-07T02:00:00Z',
+          endAt: '2026-12-07T03:00:00Z',
+          effectiveFrom: null,
+          effectiveUntil: null,
+          timeZone: HCM,
+          location: 'Zoom',
+          url: 'https://zoom.us/j/123',
+          rule: { unit: 'WEEK', interval: 1, weekdays: [1, 3], endMode: 'COUNT', count: 5 },
+          scope: 'THIS_AND_FOLLOWING',
+          occurrenceKey: '2026-12-07T09:00:00+07:00',
+        }
+
+        const preview = await availabilityApi.previewFixedEvent(payload, {
+          fixedEventId: 42,
+          limit: 10,
+        })
+        expectEqual(preview.droppedExceptions, 2, 'preview reports droppedExceptions')
+        expectEqual(
+          preview.occurrences[0].occurrenceKey,
+          '2026-12-07T09:00:00+07:00',
+          'preview returns occurrenceKey',
+        )
+
+        const saved = await availabilityApi.updateFixedEvent(42, payload)
+        expectEqual(saved.pastSeriesId, 41, 'pastSeriesId returned')
+        expectEqual(saved.overlapCheck?.overlappingOccurrences, 1, 'overlapCheck returned')
+
+        await availabilityApi.deleteFixedEvent(42, {
+          scope: 'THIS_ONLY',
+          occurrenceKey: '2026-12-07T09:00:00+07:00',
+        })
+        expectEqual(
+          calls[2].url.endsWith(
+            '/fixed-events/42?scope=THIS_ONLY&occurrenceKey=2026-12-07T09%3A00%3A00%2B07%3A00',
+          ),
+          true,
+          'scoped delete query params',
+        )
+      },
+    )
+
+    await check(
+      'T35e',
+      'alternatives & selective Confirm: confirm-preview, exact sessionIds, replacements, and empty guard',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi } = await load(server)
+        const batch = {
+          proposalId: 300,
+          version: 4,
+          status: 'PROPOSED',
+          horizonStart: '2026-12-04T00:00:00Z',
+          horizonEnd: '2026-12-11T00:00:00Z',
+          sessions: [
+            {
+              sessionId: 101,
+              taskId: 5,
+              taskTitle: 'Task 5',
+              startAt: '2026-12-04T02:00:00Z',
+              endAt: '2026-12-04T03:00:00Z',
+              status: 'PROPOSED',
+              version: 0,
+            },
+            {
+              sessionId: 102,
+              taskId: 6,
+              taskTitle: 'Task 6',
+              startAt: '2026-12-04T04:00:00Z',
+              endAt: '2026-12-04T05:00:00Z',
+              status: 'PROPOSED',
+              version: 0,
+            },
+          ],
+          unscheduledTasks: [],
+          createdAt: '2026-12-03T00:00:00Z',
+          confirmedAt: null,
+        }
+
+        useFakeFetch((req) => {
+          if (req.url.includes('/calendar?')) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-04T00:00:00Z',
+                end: '2026-12-11T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/generate'))
+            return json(200, { success: true, data: batch })
+          if (req.url.endsWith('/schedules/alternatives')) {
+            return json(200, {
+              success: true,
+              data: {
+                alternatives: [],
+                searchedFrom: '2026-12-04T00:00:00Z',
+                searchedUntil: '2026-12-11T00:00:00Z',
+                noSlotReason: 'NO_FREE_SLOT',
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/300/confirm-preview')) {
+            return json(200, {
+              success: true,
+              data: {
+                proposalId: 300,
+                version: 4,
+                valid: true,
+                selected: [batch.sessions[0]],
+                replacements: [
+                  {
+                    sessionId: 88,
+                    taskId: 5,
+                    oldStartAt: '2026-12-05T02:00:00Z',
+                    oldEndAt: '2026-12-05T03:00:00Z',
+                    replacedBySessionId: 101,
+                    newStartAt: '2026-12-04T02:00:00Z',
+                    newEndAt: '2026-12-04T03:00:00Z',
+                  },
+                ],
+                unselected: [batch.sessions[1]],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/300/confirm')) {
+            return json(200, {
+              success: true,
+              data: { ...batch, status: 'CONFIRMED', version: 5 },
+            })
+          }
+          return json(404, { success: false })
+        })
+
+        const alt = await scheduleApi.scheduleApi.findAlternatives({
+          taskId: 5,
+          durationMinutes: 60,
+          excludeSessionId: 101,
+        })
+        expectEqual(alt.noSlotReason, 'NO_FREE_SLOT', 'noSlotReason returned')
+
+        let state = null
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          state = s
+        })
+        await ctrl.setRange('2026-12-04T00:00:00Z', '2026-12-11T00:00:00Z', HCM)
+        await ctrl.generate({
+          windowStart: '2026-12-04T00:00:00Z',
+          windowEnd: '2026-12-11T00:00:00Z',
+        })
+        expectEqual(
+          state.selectedSessionIds.join(','),
+          '101,102',
+          'all draft sessions selected initially',
+        )
+
+        ctrl.toggleDraftSessionSelection(102)
+        expectEqual(state.selectedSessionIds.join(','), '101', 'unselected 102')
+        ctrl.setReplacement(101, { sessionId: 88, version: 2 })
+
+        const preview = await ctrl.refreshConfirmPreview()
+        expectEqual(preview.replacements.length, 1, 'confirm-preview shows old-to-new replacement')
+        expectEqual(preview.unselected.length, 1, 'confirm-preview shows unselected session')
+
+        calls.length = 0
+        await ctrl.confirm()
+        await settle()
+        const confirmCall = calls.find((c) => c.url.endsWith('/schedules/300/confirm'))
+        expectEqual(
+          confirmCall?.body,
+          JSON.stringify({
+            version: 4,
+            sessionIds: [101],
+            replacements: [
+              { proposedSessionId: 101, replacesSessionId: 88, replacesSessionVersion: 2 },
+            ],
+          }),
+          'exact selective Confirm payload',
+        )
+
+        // Empty selection must never send POST /confirm
+        await ctrl.generate({
+          windowStart: '2026-12-04T00:00:00Z',
+          windowEnd: '2026-12-11T00:00:00Z',
+        })
+        ctrl.setSelectedSessionIds([])
+        calls.length = 0
+        const emptyOk = await ctrl.confirm()
+        expectEqual(emptyOk, false, 'empty selection rejected locally')
+        expectEqual(
+          calls.some((c) => c.url.endsWith('/confirm')),
+          false,
+          'no confirm request sent when selection is empty',
+        )
+      },
+    )
+
+    await check(
+      'T35f',
+      'account isolation: token switch drops in-flight confirm-preview and manual place responses',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, auth } = await load(server)
+        const pendingPreview = deferred()
+        const pendingPlace = deferred()
+        useFakeFetch((req) => {
+          if (req.url.includes('/calendar?')) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-04T00:00:00Z',
+                end: '2026-12-11T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/generate')) {
+            return json(200, {
+              success: true,
+              data: {
+                proposalId: 400,
+                version: 1,
+                status: 'PROPOSED',
+                horizonStart: '2026-12-04T00:00:00Z',
+                horizonEnd: '2026-12-11T00:00:00Z',
+                sessions: [
+                  {
+                    sessionId: 201,
+                    taskId: 9,
+                    taskTitle: 'T9',
+                    startAt: '2026-12-04T02:00:00Z',
+                    endAt: '2026-12-04T03:00:00Z',
+                    status: 'PROPOSED',
+                    version: 0,
+                  },
+                ],
+                unscheduledTasks: [],
+                createdAt: '2026-12-03T00:00:00Z',
+                confirmedAt: null,
+              },
+            })
+          }
+          if (req.url.endsWith('/confirm-preview')) return pendingPreview.promise
+          if (req.url.endsWith('/schedules/sessions')) return pendingPlace.promise
+          return json(404, { success: false })
+        })
+
+        let state = null
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          state = s
+        })
+        await ctrl.setRange('2026-12-04T00:00:00Z', '2026-12-11T00:00:00Z', HCM)
+        await ctrl.generate({
+          windowStart: '2026-12-04T00:00:00Z',
+          windowEnd: '2026-12-11T00:00:00Z',
+        })
+
+        const p1 = ctrl.refreshConfirmPreview()
+        const p2 = ctrl.placeManualSession({
+          taskId: 9,
+          startAt: '2026-12-04T05:00:00Z',
+          endAt: '2026-12-04T06:00:00Z',
+        })
+        auth.setToken('fake-b')
+        ctrl.syncWithStorage()
+
+        pendingPreview.release(
+          json(200, {
+            success: true,
+            data: {
+              proposalId: 400,
+              version: 1,
+              valid: true,
+              selected: [],
+              replacements: [],
+              unselected: [],
+              conflicts: [],
+            },
+          }),
+        )
+        pendingPlace.release(
+          json(201, {
+            success: true,
+            data: {
+              session: {
+                sessionId: 999,
+                taskId: 9,
+                taskTitle: 'T9',
+                startAt: '2026-12-04T05:00:00Z',
+                endAt: '2026-12-04T06:00:00Z',
+                status: 'CONFIRMED',
+                version: 0,
+                source: 'MANUAL',
+                manualIntent: true,
+                assignmentId: null,
+              },
+              warnings: [{ code: 'SESSION_OVERLAP', message: 'Overlap' }],
+              remainingAutoMinutes: 0,
+            },
+          }),
+        )
+        const [res1, res2] = await Promise.all([p1, p2])
+        expectEqual(res1, null, 'late confirm-preview dropped after account switch')
+        expectEqual(res2.ok, false, 'late manual place rejected after account switch')
+        expectEqual(state.confirmPreview, null, 'account B confirmPreview stays null')
+        expectEqual(state.manualWarnings.length, 0, 'account B manualWarnings stays empty')
+      },
+    )
+
+    // ---------- T35: E1 + E2 manual scheduling, events & custom recurrence, alternatives & selective Confirm ----------
+    await check(
+      'T35a',
+      'manual scheduling: exact payloads, advisory warnings, calendar refresh, and range validation',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, calendarTime } = await load(server)
+        const now = Date.parse('2026-12-03T08:00:00Z')
+        expectEqual(
+          calendarTime.validateManualRange('2026-12-03T10:00:00Z', '2026-12-03T09:00:00Z', HCM, now)
+            .issue,
+          'reversed',
+          'reversed range',
+        )
+        expectEqual(
+          calendarTime.validateManualRange('2026-12-03T07:00:00Z', '2026-12-03T09:00:00Z', HCM, now)
+            .issue,
+          'past',
+          'past range',
+        )
+        expectEqual(
+          calendarTime.validateManualRange(
+            '2026-12-03T16:00:00Z', // 23:00 HCM
+            '2026-12-03T18:00:00Z', // 01:00 next day HCM
+            HCM,
+            now,
+          ).issue,
+          'cross-day',
+          'cross-day range in account zone',
+        )
+        expectEqual(
+          calendarTime.validateManualRange('2026-12-03T09:00:00Z', '2026-12-03T10:00:00Z', HCM, now)
+            .ok,
+          true,
+          'valid future same-day range',
+        )
+
+        useFakeFetch((req) => {
+          if (
+            req.url.endsWith(
+              '/calendar?start=2026-12-03T00%3A00%3A00Z&end=2026-12-04T00%3A00%3A00Z',
+            )
+          ) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-03T00:00:00Z',
+                end: '2026-12-04T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/sessions') && req.method === 'POST') {
+            return json(201, {
+              success: true,
+              data: {
+                session: {
+                  sessionId: 501,
+                  taskId: 11,
+                  taskTitle: 'Task 11',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T03:00:00Z',
+                  status: 'CONFIRMED',
+                  version: 0,
+                  source: 'MANUAL',
+                  manualIntent: true,
+                  assignmentId: null,
+                },
+                warnings: [
+                  { code: 'SESSION_OVERLAP', message: 'Overlaps session #10' },
+                  { code: 'OUTSIDE_AVAILABILITY', message: 'Outside availability' },
+                  { code: 'DEADLINE_EXCEEDED', message: 'Past deadline' },
+                  { code: 'DURATION_EXCEEDED', message: 'Exceeds remaining estimate' },
+                ],
+                remainingAutoMinutes: 0,
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/manual-tasks') && req.method === 'POST') {
+            return json(201, {
+              success: true,
+              data: {
+                session: {
+                  sessionId: 502,
+                  taskId: 99,
+                  taskTitle: 'Atomic Task',
+                  startAt: '2026-12-04T04:00:00Z',
+                  endAt: '2026-12-04T05:00:00Z',
+                  status: 'CONFIRMED',
+                  version: 0,
+                  source: 'MANUAL',
+                  manualIntent: true,
+                  assignmentId: null,
+                },
+                warnings: [],
+                remainingAutoMinutes: 0,
+              },
+            })
+          }
+          return json(404, { success: false, message: 'Not found' })
+        })
+
+        let latestState = null
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          latestState = s
+        })
+        await ctrl.setRange('2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z', HCM)
+        calls.length = 0
+
+        const placeRes = await ctrl.placeManualSession({
+          taskId: 11,
+          startAt: '2026-12-04T02:00:00Z',
+          endAt: '2026-12-04T03:00:00Z',
+        })
+        await settle()
+        expectEqual(placeRes.ok, true, 'placeManualSession succeeded')
+        expectEqual(placeRes.data.warnings.length, 4, 'all 4 advisory warnings preserved')
+        expectEqual(latestState.manualWarnings.length, 4, 'warnings stored on state')
+        expectEqual(
+          calls.some((c) => c.url.includes('/calendar?')),
+          true,
+          'calendar refreshed after manual place',
+        )
+
+        const atomicRes = await ctrl.createManualTaskWithSession({
+          task: {
+            title: 'Atomic Task',
+            description: '',
+            deadline: null,
+            priority: 'HIGH',
+            category: 'WORK',
+            estimatedDurationMinutes: 60,
+          },
+          startAt: '2026-12-04T04:00:00Z',
+          endAt: '2026-12-04T05:00:00Z',
+        })
+        await settle()
+        expectEqual(atomicRes.ok, true, 'createManualTaskWithSession succeeded')
+        expectEqual(
+          calls.find((c) => c.url.endsWith('/schedules/manual-tasks'))?.body,
+          JSON.stringify({
+            task: {
+              title: 'Atomic Task',
+              description: '',
+              deadline: null,
+              priority: 'HIGH',
+              category: 'WORK',
+              estimatedDurationMinutes: 60,
+            },
+            startAt: '2026-12-04T04:00:00Z',
+            endAt: '2026-12-04T05:00:00Z',
+          }),
+          'exact manual-tasks payload',
+        )
+      },
+    )
+
+    await check(
+      'T35b',
+      'moveConfirmedSession: sends PATCH with version, refreshes and requires explicit retry on STALE_VERSION',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi } = await load(server)
+        useFakeFetch((req) => {
+          if (req.url.includes('/calendar?')) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-03T00:00:00Z',
+                end: '2026-12-04T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/sessions/77') && req.method === 'PATCH') {
+            return json(409, {
+              success: false,
+              code: 'STALE_VERSION',
+              message: 'Version mismatch',
+            })
+          }
+          return json(404, { success: false })
+        })
+
+        const ctrl = scheduleApi.createScheduleController(() => {})
+        await ctrl.setRange('2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z', HCM)
+        calls.length = 0
+
+        const res = await ctrl.moveConfirmedSession(77, {
+          startAt: '2026-12-04T03:00:00Z',
+          endAt: '2026-12-04T04:00:00Z',
+          version: 3,
+        })
+        await settle()
+        expectEqual(res.ok, false, 'stale move failed')
+        expectEqual(res.staleVersion, true, 'flagged as staleVersion')
+        expectEqual(calls.filter((c) => c.method === 'PATCH').length, 1, 'never auto-retried PATCH')
+        expectEqual(
+          calls.find((c) => c.method === 'PATCH')?.body,
+          JSON.stringify({
+            startAt: '2026-12-04T03:00:00Z',
+            endAt: '2026-12-04T04:00:00Z',
+            version: 3,
+          }),
+          'exact PATCH payload with version',
+        )
+        expectEqual(
+          calls.some((c) => c.url.includes('/calendar?')),
+          true,
+          'calendar refreshed after STALE_VERSION',
+        )
+      },
+    )
+
+    await check(
+      'T35c',
+      'calendar layout: side-by-side lanes for overlapping items & CUSTOM fixedEvent parsing',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, calendarTime } = await load(server)
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: {
+              start: '2026-12-04T00:00:00Z',
+              end: '2026-12-05T00:00:00Z',
+              timezone: HCM,
+              sessions: [
+                {
+                  sessionId: 1,
+                  taskId: 10,
+                  taskTitle: 'A',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T03:00:00Z',
+                  status: 'CONFIRMED',
+                  version: 1,
+                },
+                {
+                  sessionId: 2,
+                  taskId: 11,
+                  taskTitle: 'B',
+                  startAt: '2026-12-04T02:30:00Z',
+                  endAt: '2026-12-04T03:30:00Z',
+                  status: 'CONFIRMED',
+                  version: 1,
+                },
+              ],
+              fixedEvents: [
+                {
+                  fixedEventId: 8,
+                  title: 'Standup',
+                  recurrenceType: 'CUSTOM',
+                  startAt: '2026-12-04T02:00:00Z',
+                  endAt: '2026-12-04T02:45:00Z',
+                  occurrenceKey: '2026-12-04T09:00:00+07:00',
+                  location: 'Room A',
+                  url: 'https://meet.example.com/1',
+                },
+              ],
+              groupEvents: [],
+              conflicts: [],
+            },
+          }),
+        )
+
+        const cal = await scheduleApi.scheduleApi.getCalendar(
+          '2026-12-04T00:00:00Z',
+          '2026-12-05T00:00:00Z',
+        )
+        expectEqual(cal.fixedEvents.length, 1, 'CUSTOM fixed event parsed')
+        expectEqual(
+          cal.fixedEvents[0].occurrenceKey,
+          '2026-12-04T09:00:00+07:00',
+          'occurrenceKey preserved',
+        )
+        const items = calendarTime.buildItems(cal.fixedEvents, cal.sessions, cal.groupEvents)
+        const layouts = calendarTime.buildDayLayouts(items, ['2026-12-04'], HCM)
+        expectEqual(layouts[0].slices.length, 3, '3 overlapping slices')
+        expectEqual(layouts[0].slices[0].laneCount, 3, '3 side-by-side lanes')
+        const lanes = new Set(layouts[0].slices.map((s) => s.lane))
+        expectEqual(lanes.size, 3, 'each overlapping item gets its own lane')
+      },
+    )
+
+    await check(
+      'T35d',
+      'events & custom recurrence: preview, scoped edit/delete with occurrenceKey, droppedExceptions & pastSeriesId',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const availabilityApi = await server.ssrLoadModule(
+          '/src/features/availability/api/availabilityApi.ts',
+        )
+        useFakeFetch((req) => {
+          if (req.url.includes('/fixed-events/preview') && req.method === 'POST') {
+            return json(200, {
+              success: true,
+              data: {
+                occurrences: [
+                  {
+                    occurrenceKey: '2026-12-07T09:00:00+07:00',
+                    startAt: '2026-12-07T02:00:00Z',
+                    endAt: '2026-12-07T03:00:00Z',
+                  },
+                ],
+                truncated: false,
+                droppedExceptions: 2,
+              },
+            })
+          }
+          if (req.url.endsWith('/fixed-events/42') && req.method === 'PUT') {
+            return json(200, {
+              success: true,
+              data: {
+                id: 42,
+                title: 'Updated Series',
+                note: null,
+                recurrenceType: 'CUSTOM',
+                dayOfWeek: null,
+                startTime: null,
+                endTime: null,
+                startAt: '2026-12-07T02:00:00Z',
+                endAt: '2026-12-07T03:00:00Z',
+                effectiveFrom: null,
+                effectiveUntil: null,
+                warnings: ['EVENT_OVERLAP'],
+                createdAt: '2026-12-01T00:00:00Z',
+                updatedAt: '2026-12-03T00:00:00Z',
+                timeZone: HCM,
+                location: 'Zoom',
+                url: 'https://zoom.us/j/123',
+                droppedExceptions: 2,
+                pastSeriesId: 41,
+                overlapCheck: {
+                  checkedFrom: '2026-12-03T00:00:00Z',
+                  checkedUntil: '2027-03-03T00:00:00Z',
+                  overlappingOccurrences: 1,
+                },
+              },
+            })
+          }
+          if (req.url.includes('/fixed-events/42?scope=THIS_ONLY') && req.method === 'DELETE') {
+            return new Response(null, { status: 204 })
+          }
+          return json(404, { success: false })
+        })
+
+        const payload = {
+          title: 'Updated Series',
+          note: null,
+          recurrenceType: 'CUSTOM',
+          dayOfWeek: null,
+          startTime: null,
+          endTime: null,
+          startAt: '2026-12-07T02:00:00Z',
+          endAt: '2026-12-07T03:00:00Z',
+          effectiveFrom: null,
+          effectiveUntil: null,
+          timeZone: HCM,
+          location: 'Zoom',
+          url: 'https://zoom.us/j/123',
+          rule: { unit: 'WEEK', interval: 1, weekdays: [1, 3], endMode: 'COUNT', count: 5 },
+          scope: 'THIS_AND_FOLLOWING',
+          occurrenceKey: '2026-12-07T09:00:00+07:00',
+        }
+
+        const preview = await availabilityApi.previewFixedEvent(payload, {
+          fixedEventId: 42,
+          limit: 10,
+        })
+        expectEqual(preview.droppedExceptions, 2, 'preview reports droppedExceptions')
+        expectEqual(
+          preview.occurrences[0].occurrenceKey,
+          '2026-12-07T09:00:00+07:00',
+          'preview returns occurrenceKey',
+        )
+
+        const saved = await availabilityApi.updateFixedEvent(42, payload)
+        expectEqual(saved.pastSeriesId, 41, 'pastSeriesId returned')
+        expectEqual(saved.overlapCheck?.overlappingOccurrences, 1, 'overlapCheck returned')
+
+        await availabilityApi.deleteFixedEvent(42, {
+          scope: 'THIS_ONLY',
+          occurrenceKey: '2026-12-07T09:00:00+07:00',
+        })
+        expectEqual(
+          calls[2].url.endsWith(
+            '/fixed-events/42?scope=THIS_ONLY&occurrenceKey=2026-12-07T09%3A00%3A00%2B07%3A00',
+          ),
+          true,
+          'scoped delete query params',
+        )
+      },
+    )
+
+    await check(
+      'T35e',
+      'alternatives & selective Confirm: confirm-preview, exact sessionIds, replacements, and empty guard',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi } = await load(server)
+        const batch = {
+          proposalId: 300,
+          version: 4,
+          status: 'PROPOSED',
+          horizonStart: '2026-12-04T00:00:00Z',
+          horizonEnd: '2026-12-11T00:00:00Z',
+          sessions: [
+            {
+              sessionId: 101,
+              taskId: 5,
+              taskTitle: 'Task 5',
+              startAt: '2026-12-04T02:00:00Z',
+              endAt: '2026-12-04T03:00:00Z',
+              status: 'PROPOSED',
+              version: 0,
+            },
+            {
+              sessionId: 102,
+              taskId: 6,
+              taskTitle: 'Task 6',
+              startAt: '2026-12-04T04:00:00Z',
+              endAt: '2026-12-04T05:00:00Z',
+              status: 'PROPOSED',
+              version: 0,
+            },
+          ],
+          unscheduledTasks: [],
+          createdAt: '2026-12-03T00:00:00Z',
+          confirmedAt: null,
+        }
+
+        useFakeFetch((req) => {
+          if (req.url.includes('/calendar?')) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-04T00:00:00Z',
+                end: '2026-12-11T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/generate'))
+            return json(200, { success: true, data: batch })
+          if (req.url.endsWith('/schedules/alternatives')) {
+            return json(200, {
+              success: true,
+              data: {
+                alternatives: [],
+                searchedFrom: '2026-12-04T00:00:00Z',
+                searchedUntil: '2026-12-11T00:00:00Z',
+                noSlotReason: 'NO_FREE_SLOT',
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/300/confirm-preview')) {
+            return json(200, {
+              success: true,
+              data: {
+                proposalId: 300,
+                version: 4,
+                valid: true,
+                selected: [batch.sessions[0]],
+                replacements: [
+                  {
+                    sessionId: 88,
+                    taskId: 5,
+                    oldStartAt: '2026-12-05T02:00:00Z',
+                    oldEndAt: '2026-12-05T03:00:00Z',
+                    replacedBySessionId: 101,
+                    newStartAt: '2026-12-04T02:00:00Z',
+                    newEndAt: '2026-12-04T03:00:00Z',
+                  },
+                ],
+                unselected: [batch.sessions[1]],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/300/confirm')) {
+            return json(200, {
+              success: true,
+              data: { ...batch, status: 'CONFIRMED', version: 5 },
+            })
+          }
+          return json(404, { success: false })
+        })
+
+        const alt = await scheduleApi.scheduleApi.findAlternatives({
+          taskId: 5,
+          durationMinutes: 60,
+          excludeSessionId: 101,
+        })
+        expectEqual(alt.noSlotReason, 'NO_FREE_SLOT', 'noSlotReason returned')
+
+        let state = null
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          state = s
+        })
+        await ctrl.setRange('2026-12-04T00:00:00Z', '2026-12-11T00:00:00Z', HCM)
+        await ctrl.generate({
+          windowStart: '2026-12-04T00:00:00Z',
+          windowEnd: '2026-12-11T00:00:00Z',
+        })
+        expectEqual(
+          state.selectedSessionIds.join(','),
+          '101,102',
+          'all draft sessions selected initially',
+        )
+
+        ctrl.toggleDraftSessionSelection(102)
+        expectEqual(state.selectedSessionIds.join(','), '101', 'unselected 102')
+        ctrl.setReplacement(101, { sessionId: 88, version: 2 })
+
+        const preview = await ctrl.refreshConfirmPreview()
+        expectEqual(preview.replacements.length, 1, 'confirm-preview shows old-to-new replacement')
+        expectEqual(preview.unselected.length, 1, 'confirm-preview shows unselected session')
+
+        calls.length = 0
+        await ctrl.confirm()
+        await settle()
+        const confirmCall = calls.find((c) => c.url.endsWith('/schedules/300/confirm'))
+        expectEqual(
+          confirmCall?.body,
+          JSON.stringify({
+            version: 4,
+            sessionIds: [101],
+            replacements: [
+              { proposedSessionId: 101, replacesSessionId: 88, replacesSessionVersion: 2 },
+            ],
+          }),
+          'exact selective Confirm payload',
+        )
+
+        // Empty selection must never send POST /confirm
+        await ctrl.generate({
+          windowStart: '2026-12-04T00:00:00Z',
+          windowEnd: '2026-12-11T00:00:00Z',
+        })
+        ctrl.setSelectedSessionIds([])
+        calls.length = 0
+        const emptyOk = await ctrl.confirm()
+        expectEqual(emptyOk, false, 'empty selection rejected locally')
+        expectEqual(
+          calls.some((c) => c.url.endsWith('/confirm')),
+          false,
+          'no confirm request sent when selection is empty',
+        )
+      },
+    )
+
+    await check(
+      'T35f',
+      'account isolation: token switch drops in-flight confirm-preview and manual place responses',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { scheduleApi, auth } = await load(server)
+        const pendingPreview = deferred()
+        const pendingPlace = deferred()
+        useFakeFetch((req) => {
+          if (req.url.includes('/calendar?')) {
+            return json(200, {
+              success: true,
+              data: {
+                start: '2026-12-04T00:00:00Z',
+                end: '2026-12-11T00:00:00Z',
+                timezone: HCM,
+                sessions: [],
+                fixedEvents: [],
+                groupEvents: [],
+                conflicts: [],
+              },
+            })
+          }
+          if (req.url.endsWith('/schedules/generate')) {
+            return json(200, {
+              success: true,
+              data: {
+                proposalId: 400,
+                version: 1,
+                status: 'PROPOSED',
+                horizonStart: '2026-12-04T00:00:00Z',
+                horizonEnd: '2026-12-11T00:00:00Z',
+                sessions: [
+                  {
+                    sessionId: 201,
+                    taskId: 9,
+                    taskTitle: 'T9',
+                    startAt: '2026-12-04T02:00:00Z',
+                    endAt: '2026-12-04T03:00:00Z',
+                    status: 'PROPOSED',
+                    version: 0,
+                  },
+                ],
+                unscheduledTasks: [],
+                createdAt: '2026-12-03T00:00:00Z',
+                confirmedAt: null,
+              },
+            })
+          }
+          if (req.url.endsWith('/confirm-preview')) return pendingPreview.promise
+          if (req.url.endsWith('/schedules/sessions')) return pendingPlace.promise
+          return json(404, { success: false })
+        })
+
+        let state = null
+        const ctrl = scheduleApi.createScheduleController((s) => {
+          state = s
+        })
+        await ctrl.setRange('2026-12-04T00:00:00Z', '2026-12-11T00:00:00Z', HCM)
+        await ctrl.generate({
+          windowStart: '2026-12-04T00:00:00Z',
+          windowEnd: '2026-12-11T00:00:00Z',
+        })
+
+        const p1 = ctrl.refreshConfirmPreview()
+        const p2 = ctrl.placeManualSession({
+          taskId: 9,
+          startAt: '2026-12-04T05:00:00Z',
+          endAt: '2026-12-04T06:00:00Z',
+        })
+        auth.setToken('fake-b')
+        ctrl.syncWithStorage()
+
+        pendingPreview.release(
+          json(200, {
+            success: true,
+            data: {
+              proposalId: 400,
+              version: 1,
+              valid: true,
+              selected: [],
+              replacements: [],
+              unselected: [],
+              conflicts: [],
+            },
+          }),
+        )
+        pendingPlace.release(
+          json(201, {
+            success: true,
+            data: {
+              session: {
+                sessionId: 999,
+                taskId: 9,
+                taskTitle: 'T9',
+                startAt: '2026-12-04T05:00:00Z',
+                endAt: '2026-12-04T06:00:00Z',
+                status: 'CONFIRMED',
+                version: 0,
+                source: 'MANUAL',
+                manualIntent: true,
+                assignmentId: null,
+              },
+              warnings: [{ code: 'SESSION_OVERLAP', message: 'Overlap' }],
+              remainingAutoMinutes: 0,
+            },
+          }),
+        )
+        const [res1, res2] = await Promise.all([p1, p2])
+        expectEqual(res1, null, 'late confirm-preview dropped after account switch')
+        expectEqual(res2.ok, false, 'late manual place rejected after account switch')
+        expectEqual(state.confirmPreview, null, 'account B confirmPreview stays null')
+        expectEqual(state.manualWarnings.length, 0, 'account B manualWarnings stays empty')
+      },
+    )
   } finally {
     await server.close()
   }

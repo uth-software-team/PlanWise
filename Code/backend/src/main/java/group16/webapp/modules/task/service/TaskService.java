@@ -12,6 +12,7 @@ import group16.webapp.modules.task.entity.TaskReferenceLink;
 import group16.webapp.modules.task.repository.TaskReferenceLinkRepository;
 import org.springframework.beans.factory.ObjectProvider;
 import group16.webapp.modules.task.api.NewGroupTaskCommand;
+import group16.webapp.modules.task.api.NewPersonalTaskCommand;
 import group16.webapp.modules.task.api.SchedulableTask;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskCategory;
@@ -146,6 +147,24 @@ public class TaskService implements TaskApi {
 
         TaskEntity saved = taskRepository.saveAndFlush(entity);
         return toResponse(saved, Instant.now(clock));
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public SchedulableTask createPersonalTask(Long userId, NewPersonalTaskCommand command) {
+        TaskEntity entity = new TaskEntity();
+        entity.setOwnerUserId(userId);
+        entity.setGroupId(null);
+        entity.setTitle(command.title().trim());
+        entity.setDescription(command.description() == null ? "" : command.description());
+        entity.setDeadline(command.deadline());
+        entity.setPriority(command.priority());
+        entity.setCategory(command.category());
+        entity.setEstimatedDurationMinutes(command.estimatedDurationMinutes());
+        entity.setStatus(TaskStatus.TODO);
+        TaskEntity saved = taskRepository.saveAndFlush(entity);
+        return new SchedulableTask(saved.getId(), saved.getDeadline(), saved.getPriority(),
+                saved.getEstimatedDurationMinutes(), saved.getCreatedAt());
     }
 
     @Transactional(readOnly = true)

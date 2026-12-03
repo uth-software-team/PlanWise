@@ -1,5 +1,6 @@
 import {
   Bell,
+  CalendarCheck2,
   CalendarDays,
   LayoutGrid,
   ListTodo,
@@ -42,6 +43,13 @@ const MAIN_PAGES: NavItem[] = [
     label: 'Lịch biểu',
     icon: CalendarDays,
     description: 'Lịch làm việc và các phiên đã lên kế hoạch.',
+    inNav: true,
+  },
+  {
+    path: '/events',
+    label: 'Sự kiện',
+    icon: CalendarCheck2,
+    description: 'Sự kiện cá nhân, lịch lặp tùy chỉnh và lịch chung của tôi.',
     inNav: true,
   },
   {

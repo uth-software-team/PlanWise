@@ -1,6 +1,23 @@
 {
   "components" : {
     "schemas" : {
+      "Alternative" : {
+        "properties" : {
+          "distanceMinutes" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AlternativeCluster" : {
         "properties" : {
           "availableCount" : {
@@ -29,6 +46,85 @@
               "$ref" : "#/components/schemas/ClusterTime"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AlternativesRequest" : {
+        "properties" : {
+          "around" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "durationMinutes" : {
+            "format" : "int32",
+            "maximum" : 1440,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "excludeSessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "limit" : {
+            "format" : "int32",
+            "maximum" : 10,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "searchDays" : {
+            "format" : "int32",
+            "maximum" : 30,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "durationMinutes", "taskId" ],
+        "type" : "object"
+      },
+      "AlternativesResponse" : {
+        "properties" : {
+          "alternatives" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Alternative"
+            },
+            "type" : "array"
+          },
+          "noSlotReason" : {
+            "type" : "string"
+          },
+          "searchedFrom" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "searchedUntil" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseAlternativesResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/AlternativesResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -180,6 +276,27 @@
         },
         "type" : "object"
       },
+      "ApiResponseConfirmPreviewResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ConfirmPreviewResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiResponseDashboardSummaryResponse" : {
         "properties" : {
           "code" : {
@@ -187,6 +304,27 @@
           },
           "data" : {
             "$ref" : "#/components/schemas/DashboardSummaryResponse"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseFixedEventPreviewResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/FixedEventPreviewResponse"
           },
           "message" : {
             "type" : "string"
@@ -430,6 +568,27 @@
               "$ref" : "#/components/schemas/GroupSummaryResponse"
             },
             "type" : "array"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "success" : {
+            "type" : "boolean"
+          },
+          "timestamp" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApiResponseManualSessionResponse" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ManualSessionResponse"
           },
           "message" : {
             "type" : "string"
@@ -1186,8 +1345,14 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "location" : {
+            "type" : "string"
+          },
+          "occurrenceKey" : {
+            "type" : "string"
+          },
           "recurrenceType" : {
-            "enum" : [ "ONCE", "WEEKLY" ],
+            "enum" : [ "ONCE", "WEEKLY", "CUSTOM" ],
             "type" : "string"
           },
           "startAt" : {
@@ -1195,6 +1360,9 @@
             "type" : "string"
           },
           "title" : {
+            "type" : "string"
+          },
+          "url" : {
             "type" : "string"
           }
         },
@@ -1429,8 +1597,61 @@
         },
         "type" : "object"
       },
+      "ConfirmPreviewResponse" : {
+        "properties" : {
+          "conflicts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ConflictErrorDto"
+            },
+            "type" : "array"
+          },
+          "proposalId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "replacements" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReplacedSession"
+            },
+            "type" : "array"
+          },
+          "selected" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProposedSession"
+            },
+            "type" : "array"
+          },
+          "unselected" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ProposedSession"
+            },
+            "type" : "array"
+          },
+          "valid" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ConfirmRequest" : {
         "properties" : {
+          "replacements" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Replacement"
+            },
+            "type" : "array"
+          },
+          "sessionIds" : {
+            "items" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
           "version" : {
             "format" : "int32",
             "minimum" : 0,
@@ -1438,6 +1659,22 @@
           }
         },
         "required" : [ "version" ],
+        "type" : "object"
+      },
+      "ConflictErrorDto" : {
+        "properties" : {
+          "code" : {
+            "enum" : [ "SESSION_OVERLAP", "FIXED_EVENT_OVERLAP", "OUTSIDE_AVAILABILITY", "DEADLINE_EXCEEDED", "PAST_TIME", "DURATION_EXCEEDED", "TASK_NOT_SCHEDULABLE", "INVALID_TIME_RANGE" ],
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "sessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "DailyWindow" : {
@@ -1556,6 +1793,24 @@
         "required" : [ "status", "userId" ],
         "type" : "object"
       },
+      "FixedEventPreviewResponse" : {
+        "properties" : {
+          "droppedExceptions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "occurrences" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PreviewOccurrence"
+            },
+            "type" : "array"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "FixedEventRequest" : {
         "description" : "ONCE requires startAt and endAt and must not send dayOfWeek, startTime or endTime. WEEKLY requires dayOfWeek, startTime and endTime and must not send startAt or endAt. A missing or not allowed field is 400 INVALID_INPUT with data = { field: message } naming each such field; start not before end is 400 INVALID_TIME_RANGE.",
         "oneOf" : [ {
@@ -1596,11 +1851,28 @@
             "format" : "time-local",
             "type" : "string"
           },
+          "location" : {
+            "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "note" : {
             "type" : "string"
           },
+          "occurrenceKey" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "recurrenceType" : {
-            "enum" : [ "ONCE", "WEEKLY" ],
+            "enum" : [ "ONCE", "WEEKLY", "CUSTOM" ],
+            "type" : "string"
+          },
+          "rule" : {
+            "$ref" : "#/components/schemas/RecurrenceRule"
+          },
+          "scope" : {
+            "enum" : [ "ALL", "THIS_ONLY", "THIS_AND_FOLLOWING" ],
             "type" : "string"
           },
           "startAt" : {
@@ -1611,8 +1883,18 @@
             "format" : "time-local",
             "type" : "string"
           },
+          "timeZone" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          },
           "title" : {
             "maxLength" : 255,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "url" : {
+            "maxLength" : 2048,
             "minLength" : 0,
             "type" : "string"
           }
@@ -1627,6 +1909,10 @@
             "type" : "string"
           },
           "dayOfWeek" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "droppedExceptions" : {
             "format" : "int32",
             "type" : "integer"
           },
@@ -1650,12 +1936,25 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "location" : {
+            "type" : "string"
+          },
           "note" : {
             "type" : "string"
           },
+          "overlapCheck" : {
+            "$ref" : "#/components/schemas/OverlapCheck"
+          },
+          "pastSeriesId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "recurrenceType" : {
-            "enum" : [ "ONCE", "WEEKLY" ],
+            "enum" : [ "ONCE", "WEEKLY", "CUSTOM" ],
             "type" : "string"
+          },
+          "rule" : {
+            "$ref" : "#/components/schemas/RecurrenceRule"
           },
           "startAt" : {
             "format" : "date-time",
@@ -1665,6 +1964,9 @@
             "format" : "time-local",
             "type" : "string"
           },
+          "timeZone" : {
+            "type" : "string"
+          },
           "title" : {
             "type" : "string"
           },
@@ -1672,9 +1974,12 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "url" : {
+            "type" : "string"
+          },
           "warnings" : {
             "items" : {
-              "enum" : [ "SESSION_AFFECTED" ],
+              "enum" : [ "SESSION_AFFECTED", "EVENT_OVERLAP" ],
               "type" : "string"
             },
             "type" : "array"
@@ -2289,6 +2594,59 @@
         "required" : [ "email", "password" ],
         "type" : "object"
       },
+      "ManualSessionRequest" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "endAt", "startAt", "taskId" ],
+        "type" : "object"
+      },
+      "ManualSessionResponse" : {
+        "properties" : {
+          "remainingAutoMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "session" : {
+            "$ref" : "#/components/schemas/SessionView"
+          },
+          "warnings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SessionWarning"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ManualTaskSessionRequest" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "task" : {
+            "$ref" : "#/components/schemas/TaskCreateRequest"
+          }
+        },
+        "required" : [ "endAt", "startAt", "task" ],
+        "type" : "object"
+      },
       "MemberBusy" : {
         "properties" : {
           "busy" : {
@@ -2445,6 +2803,23 @@
           },
           "utcOffset" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OverlapCheck" : {
+        "properties" : {
+          "checkedFrom" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "checkedUntil" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "overlappingOccurrences" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2702,6 +3077,22 @@
         },
         "type" : "object"
       },
+      "PreviewOccurrence" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "occurrenceKey" : {
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ProfileUpdateRequest" : {
         "properties" : {
           "fullName" : {
@@ -2747,6 +3138,12 @@
           "proposalId" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "replacedSessions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReplacedSession"
+            },
+            "type" : "array"
           },
           "sessions" : {
             "items" : {
@@ -2819,6 +3216,66 @@
         },
         "type" : "object"
       },
+      "RecurrenceRule" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "maximum" : 730,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "endMode" : {
+            "enum" : [ "NEVER", "UNTIL", "COUNT" ],
+            "type" : "string"
+          },
+          "interval" : {
+            "format" : "int32",
+            "maximum" : 366,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "monthDay" : {
+            "format" : "int32",
+            "maximum" : 31,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "monthMode" : {
+            "enum" : [ "DAY_OF_MONTH", "NTH_WEEKDAY" ],
+            "type" : "string"
+          },
+          "nth" : {
+            "format" : "int32",
+            "maximum" : 5,
+            "minimum" : -1,
+            "type" : "integer"
+          },
+          "nthWeekday" : {
+            "format" : "int32",
+            "maximum" : 7,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "unit" : {
+            "enum" : [ "DAY", "WEEK", "MONTH" ],
+            "type" : "string"
+          },
+          "until" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "weekdays" : {
+            "items" : {
+              "format" : "int32",
+              "maximum" : 7,
+              "minimum" : 1,
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ReferenceLink" : {
         "properties" : {
           "label" : {
@@ -2856,6 +3313,58 @@
           }
         },
         "required" : [ "email", "fullName", "password" ],
+        "type" : "object"
+      },
+      "ReplacedSession" : {
+        "properties" : {
+          "newEndAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "newStartAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "oldEndAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "oldStartAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "replacedBySessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Replacement" : {
+        "properties" : {
+          "proposedSessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "replacesSessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "replacesSessionVersion" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "proposedSessionId", "replacesSessionId", "replacesSessionVersion" ],
         "type" : "object"
       },
       "ResendVerificationRequest" : {
@@ -2976,6 +3485,80 @@
           }
         },
         "required" : [ "endAt", "startAt", "version" ],
+        "type" : "object"
+      },
+      "SessionMoveRequest" : {
+        "properties" : {
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "endAt", "startAt", "version" ],
+        "type" : "object"
+      },
+      "SessionView" : {
+        "properties" : {
+          "assignmentId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "endAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "manualIntent" : {
+            "type" : "boolean"
+          },
+          "sessionId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "source" : {
+            "enum" : [ "ENGINE", "MANUAL" ],
+            "type" : "string"
+          },
+          "startAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "PROPOSED", "CONFIRMED", "COMPLETED", "CANCELLED" ],
+            "type" : "string"
+          },
+          "taskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "taskTitle" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SessionWarning" : {
+        "properties" : {
+          "code" : {
+            "enum" : [ "SESSION_OVERLAP", "FIXED_EVENT_OVERLAP", "OUTSIDE_AVAILABILITY", "DEADLINE_EXCEEDED", "PAST_TIME", "DURATION_EXCEEDED", "TASK_NOT_SCHEDULABLE", "INVALID_TIME_RANGE" ],
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "TaskCreateRequest" : {
@@ -3177,7 +3760,7 @@
             "type" : "integer"
           },
           "reason" : {
-            "enum" : [ "DEADLINE_PASSED", "INSUFFICIENT_TIME" ],
+            "enum" : [ "DEADLINE_PASSED", "INSUFFICIENT_TIME", "NOT_SELECTED" ],
             "type" : "string"
           },
           "taskId" : {
@@ -4057,6 +4640,51 @@
         "tags" : [ "fixed-event-controller" ]
       }
     },
+    "/v1/fixed-events/preview" : {
+      "post" : {
+        "operationId" : "preview",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "fixedEventId",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FixedEventRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseFixedEventPreviewResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "fixed-event-controller" ]
+      }
+    },
     "/v1/fixed-events/{id}" : {
       "delete" : {
         "operationId" : "deleteFixedEvent",
@@ -4068,10 +4696,50 @@
             "format" : "int64",
             "type" : "integer"
           }
+        }, {
+          "in" : "query",
+          "name" : "scope",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "ALL", "THIS_ONLY", "THIS_AND_FOLLOWING" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "occurrenceKey",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "204" : {
             "description" : "No Content"
+          }
+        },
+        "tags" : [ "fixed-event-controller" ]
+      },
+      "get" : {
+        "operationId" : "getFixedEvent",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseFixedEventResponse"
+                }
+              }
+            },
+            "description" : "OK"
           }
         },
         "tags" : [ "fixed-event-controller" ]
@@ -5209,6 +5877,34 @@
         "tags" : [ "notification-controller" ]
       }
     },
+    "/v1/schedules/alternatives" : {
+      "post" : {
+        "operationId" : "alternatives",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AlternativesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseAlternativesResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
     "/v1/schedules/conflicts/{id}" : {
       "get" : {
         "operationId" : "getConflict",
@@ -5260,6 +5956,34 @@
               }
             },
             "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/v1/schedules/manual-tasks" : {
+      "post" : {
+        "operationId" : "createTaskWithSession",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ManualTaskSessionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseManualSessionResponse"
+                }
+              }
+            },
+            "description" : "Created"
           }
         },
         "tags" : [ "schedule-controller" ]
@@ -5319,6 +6043,34 @@
         "tags" : [ "schedule-controller" ]
       }
     },
+    "/v1/schedules/sessions" : {
+      "post" : {
+        "operationId" : "placeSession",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ManualSessionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseManualSessionResponse"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
     "/v1/schedules/sessions/{id}" : {
       "delete" : {
         "operationId" : "deleteSession",
@@ -5346,6 +6098,41 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseProposalBatchResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      },
+      "patch" : {
+        "operationId" : "moveSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SessionMoveRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseManualSessionResponse"
                 }
               }
             },
@@ -5455,6 +6242,43 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseProposalBatchResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/v1/schedules/{proposalId}/confirm-preview" : {
+      "post" : {
+        "operationId" : "confirmPreview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "proposalId",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseConfirmPreviewResponse"
                 }
               }
             },

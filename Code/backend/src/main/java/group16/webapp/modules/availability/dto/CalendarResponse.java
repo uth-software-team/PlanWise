@@ -56,14 +56,26 @@ public record CalendarResponse(
     ) {
     }
 
-    /** One occurrence of a fixed event. */
+    /**
+     * One occurrence of a personal event. {@code occurrenceKey} (offset date-time of the original start) identifies the
+     * occurrence for scoped edit/delete and stays the same when only that occurrence is moved; an occurrence changed
+     * on its own carries its own title/location/url.
+     */
     public record CalendarFixedEvent(
             Long fixedEventId,
             String title,
             RecurrenceType recurrenceType,
             Instant startAt,
-            Instant endAt
+            Instant endAt,
+            String occurrenceKey,
+            String location,
+            String url
     ) {
+        /** Without key and metadata (callers that only know the pre-E1 shape). */
+        public CalendarFixedEvent(Long fixedEventId, String title, RecurrenceType recurrenceType, Instant startAt,
+                                  Instant endAt) {
+            this(fixedEventId, title, recurrenceType, startAt, endAt, null, null, null);
+        }
     }
 
     /** One scheduled session. status is a string until the schedule module (SC-01) publishes SessionStatus. */

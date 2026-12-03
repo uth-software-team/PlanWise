@@ -22,6 +22,15 @@ public interface TaskApi {
      */
     List<SchedulableTask> schedulableTasks(Long userId, Collection<Long> acceptedGroupTaskIds);
 
+    /**
+     * Creates a personal task (status TODO) in the caller's transaction and returns its scheduling view. The schedule
+     * module uses it to create a task and its first manual session atomically (E1). Default body only so existing
+     * test stand-ins of this interface compile.
+     */
+    default SchedulableTask createPersonalTask(Long userId, NewPersonalTaskCommand command) {
+        throw new UnsupportedOperationException("createPersonalTask");
+    }
+
     /** Creates the single tasks row of a group task (status TODO) and returns its id (AS-01). */
     Long createGroupTask(Long groupId, Long creatorUserId, NewGroupTaskCommand command);
 
