@@ -237,6 +237,7 @@ export const en = {
     description: 'Manage and access the teams you belong to.',
     assignedWork: 'Assigned Tasks',
     invitations: 'Invitations',
+    sharedEvents: 'My group events',
     createGroup: 'Create group',
     joinedHeading: 'Your groups',
     joinedSub: 'Select a group to view members, roles, and shared availability.',

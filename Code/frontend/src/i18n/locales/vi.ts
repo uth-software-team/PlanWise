@@ -87,8 +87,7 @@ export const vi = {
     registerSubtitle: 'Tạo không gian để bắt đầu sắp xếp tuần của bạn.',
     fullNameLabel: 'Họ và tên',
     fullNamePlaceholder: 'Nguyễn Minh Anh',
-    passwordHint:
-      'Ít nhất 8 ký tự, có chữ in hoa, chữ số và ký tự đặc biệt (ví dụ @ # ! $ %);',
+    passwordHint: 'Ít nhất 8 ký tự, có chữ in hoa, chữ số và ký tự đặc biệt (ví dụ @ # ! $ %);',
     confirmPasswordLabel: 'Nhập lại mật khẩu',
     confirmPasswordPlaceholder: 'Nhập lại mật khẩu',
     registerButton: 'Tạo tài khoản',
@@ -238,6 +237,7 @@ export const vi = {
     description: 'Quản lý và truy cập các nhóm bạn tham gia.',
     assignedWork: 'Việc được giao',
     invitations: 'Lời mời vào nhóm',
+    sharedEvents: 'Lịch chung của tôi',
     createGroup: 'Tạo nhóm',
     joinedHeading: 'Nhóm đang tham gia',
     joinedSub: 'Chọn một nhóm để xem thành viên và vai trò.',

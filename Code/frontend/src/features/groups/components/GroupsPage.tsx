@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  Calendar,
   ChevronRight,
   Inbox,
   Lock,
@@ -81,6 +82,12 @@ export function GroupsPage() {
               <Link to="/groups/invitations">
                 <MailOpen aria-hidden="true" />
                 {t('groups.invitations')}
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="h-11 rounded-full">
+              <Link to="/groups/events">
+                <Calendar aria-hidden="true" />
+                {t('groups.sharedEvents')}
               </Link>
             </Button>
             <Button

@@ -9,6 +9,14 @@ export const LANG_STORAGE_KEY = 'planwise.lang'
 export const SUPPORTED_LANGS = ['vi', 'en'] as const
 export type SupportedLang = (typeof SUPPORTED_LANGS)[number]
 
+// Registered before init: with inline resources, init() detects the language and emits
+// `languageChanged` synchronously, so a listener added afterwards would miss the first one.
+i18n.on('languageChanged', (lng) => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = lng.startsWith('en') ? 'en' : 'vi'
+  }
+})
+
 void i18n
   .use(LanguageDetector)
   .use(initReactI18next)
@@ -28,11 +36,5 @@ void i18n
       caches: ['localStorage'],
     },
   })
-
-i18n.on('languageChanged', (lng) => {
-  if (typeof document !== 'undefined') {
-    document.documentElement.lang = lng.startsWith('en') ? 'en' : 'vi'
-  }
-})
 
 export default i18n

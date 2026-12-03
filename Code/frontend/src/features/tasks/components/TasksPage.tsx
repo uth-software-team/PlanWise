@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
+  AlertTriangle,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -23,6 +24,8 @@ import { useCurrentUser } from '@/features/auth/session'
 import { refreshAccepted } from '@/features/assignments/acceptedTasksStore'
 import { AcceptedTasksSection } from '@/features/assignments/components/AcceptedTasksSection'
 import { AssignmentHistorySection } from '@/features/assignments/components/AssignmentHistorySection'
+import { formatSessionWarning, scheduleApi } from '@/features/schedule/api/scheduleApi'
+import type { SessionWarning } from '@/features/schedule/types'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 import {
@@ -79,6 +82,10 @@ export function TasksPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [scheduleFeedback, setScheduleFeedback] = useState<{
+    title: string
+    warnings: SessionWarning[]
+  } | null>(null)
   const [busyTaskIds, setBusyTaskIds] = useState<ReadonlySet<number>>(() => new Set())
 
   const [formModal, setFormModal] = useState<
@@ -243,6 +250,7 @@ export function TasksPage() {
       // A DELETE of the old context never clears these itself (its `finally` sees a stale context): item 4.
       setIsDeleting(false)
       setDeleteError(null)
+      setScheduleFeedback(null)
       void fetchTasks()
     })
   }, [fetchTasks])
@@ -274,6 +282,24 @@ export function TasksPage() {
     const startEpoch = contextEpochRef.current
     await createTask(payload)
     if (!isCurrentContext(startToken, startEpoch)) return
+    setScheduleFeedback(null)
+    setPage(0)
+    await fetchTasks()
+  }
+
+  async function handleCreateTaskWithSchedule(payload: {
+    task: TaskCreateRequest
+    startAt: string
+    endAt: string
+  }) {
+    const startToken = getToken()
+    const startEpoch = contextEpochRef.current
+    const result = await scheduleApi.createManualTaskWithSession(payload)
+    if (!isCurrentContext(startToken, startEpoch)) return
+    setScheduleFeedback({
+      title: result.session.taskTitle,
+      warnings: result.warnings ?? [],
+    })
     setPage(0)
     await fetchTasks()
   }
@@ -426,6 +452,39 @@ export function TasksPage() {
         <p role="status" className="text-sm text-muted-foreground">
           Đang mở chi tiết công việc từ thông báo…
         </p>
+      )}
+
+      {scheduleFeedback && (
+        <div
+          role="status"
+          className="space-y-2 rounded-xl border border-warning-border bg-warning-soft px-4 py-3 text-sm text-warning-soft-foreground"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">
+              Đã tạo &quot;{scheduleFeedback.title}&quot; và xếp lịch thủ công.{' '}
+              <Link to="/schedule" className="underline hover:text-foreground">
+                Xem trên Lịch biểu
+              </Link>
+            </span>
+            <button
+              type="button"
+              onClick={() => setScheduleFeedback(null)}
+              className="text-xs font-medium underline hover:text-foreground"
+            >
+              Đóng
+            </button>
+          </div>
+          {scheduleFeedback.warnings.length > 0 && (
+            <ul className="space-y-1 text-xs">
+              {scheduleFeedback.warnings.map((w, idx) => (
+                <li key={`${w.code}-${idx}`} className="flex items-start gap-1.5">
+                  <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{formatSessionWarning(w)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {deepLinkNotice && (
@@ -771,6 +830,7 @@ export function TasksPage() {
           focusFallback={() => headingRef.current}
           onClose={() => setFormModal({ open: false })}
           onCreate={handleCreateTask}
+          onCreateWithSchedule={handleCreateTaskWithSchedule}
           onUpdate={handleUpdateTask}
           onReloadLatest={handleReloadLatestForForm}
         />

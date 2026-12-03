@@ -1,6 +1,6 @@
 # FRONTEND_REDESIGN_PLAN.md — Planwise Frontend Redesign Tracker
 
-- **Branch:** `feature/fe-redesign` (branched from `develop` @ `63fff17`)
+- **Branch:** `feature/frontend-ui-refactor` (branched from `develop` @ `63fff17`)
 - **Baseline Checks (before redesign):**
   - `npm run build` (`tsc -b && vite build`): PASSED (bundle `846.13 kB`)
   - `npm run lint`: PASSED

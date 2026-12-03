@@ -88,3 +88,16 @@ export function RouteFallback() {
     </div>
   )
 }
+export const EventsPage = lazy(() =>
+  import('@/features/availability/components/EventsPage').then((m) => ({ default: m.EventsPage })),
+)
+export const GroupEventsInboxPage = lazy(() =>
+  import('@/features/groups/components/GroupEventsInboxPage').then((m) => ({
+    default: m.GroupEventsInboxPage,
+  })),
+)
+export const GroupEventDetailPage = lazy(() =>
+  import('@/features/groups/components/GroupEventDetailPage').then((m) => ({
+    default: m.GroupEventDetailPage,
+  })),
+)

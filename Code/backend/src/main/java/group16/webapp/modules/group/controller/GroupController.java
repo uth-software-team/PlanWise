@@ -2,6 +2,8 @@ package group16.webapp.modules.group.controller;
 
 import group16.webapp.common.dto.ApiResponse;
 import group16.webapp.common.util.SecurityUtils;
+import group16.webapp.modules.group.dto.CommonTimesRequest;
+import group16.webapp.modules.group.dto.CommonTimesResponse;
 import group16.webapp.modules.group.dto.GroupAvailabilityResponse;
 import group16.webapp.modules.group.dto.GroupRequest;
 import group16.webapp.modules.group.dto.GroupResponse;
@@ -119,5 +121,21 @@ public class GroupController {
                                                                   @RequestParam Instant end) {
         return ApiResponse.ok(
                 availabilityService.getAvailability(SecurityUtils.requireCurrentUserId(), id, start, end));
+    }
+
+    /** Read-only lookup (POST only to carry the participant list): no data is created or changed. */
+    @Operation(description = "Read-only common-time lookup for the selected ACTIVE members. startDate and endDate "
+            + "(inclusive) are read in the caller's account timezone; at most 30 days, else 400 INVALID_TIME_RANGE. "
+            + "durationMinutes 15..480. preferredTime is checked exactly on every date (exactResults, 7 per page, "
+            + "ordered by distance from preferredDate or startDate, then availableCount, then date); a nonexistent "
+            + "local time is reported as NONEXISTENT and a repeated one has two occurrences. Alternatives step by 15 "
+            + "minutes and are grouped into clusters (5 per page; clusters satisfying every required participant "
+            + "first). Participant status is only AVAILABLE or UNCONFIRMED. participantIds must be ACTIVE members, "
+            + "otherwise 400 INVALID_INPUT for the whole request. 403 when the caller is not an ACTIVE member.")
+    @PostMapping("/{id}/availability/common-times")
+    public ApiResponse<CommonTimesResponse> findCommonTimes(@PathVariable Long id,
+                                                            @Valid @RequestBody CommonTimesRequest request) {
+        return ApiResponse.ok(
+                availabilityService.findCommonTimes(SecurityUtils.requireCurrentUserId(), id, request));
     }
 }

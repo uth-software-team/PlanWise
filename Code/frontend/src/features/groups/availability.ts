@@ -1,6 +1,12 @@
 import { fromZonedLocalInput, isValidTimeZone, toZonedLocalInput } from '@/lib/zoned-time'
 
-import type { BusyInterval } from './api/availabilityApi'
+import type {
+  BusyInterval,
+  CommonTimesRequest,
+  DailyWindow,
+  MemberAvailabilityStatus,
+} from './api/availabilityApi'
+import type { GroupMember } from './api/groupsApi'
 
 /**
  * Week and day math for the group BUSY/FREE grid (flow 6) in the account's IANA time zone (`zoned-time.ts`,
@@ -156,4 +162,257 @@ export function weekLabel(weekStart: CivilDate): string {
   const [, m, d] = partsOf(weekStart)
   const [ly, lm, ld] = partsOf(addDays(weekStart, 6))
   return `${pad(d)}/${pad(m)} – ${pad(ld)}/${pad(lm)}/${ly}`
+}
+
+/** Exact busy HH:mm–HH:mm ranges inside [dayStart, dayEnd) in `timeZone`. */
+export function dayBusyRanges(
+  busy: readonly BusyInterval[] | undefined,
+  dayStart: number,
+  dayEnd: number,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): string[] {
+  return daySegments(busy, dayStart, dayEnd).map(
+    (segment) => `${timeOf(segment.startMs, timeZone)}–${timeOf(segment.endMs, timeZone, dayEnd)}`,
+  )
+}
+
+const CIVIL_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function isValidCivilDate(value: string): boolean {
+  if (!CIVIL_DATE_RE.test(value)) return false
+  const [y, m, d] = partsOf(value)
+  const utc = new Date(Date.UTC(y, m - 1, d))
+  return utc.getUTCFullYear() === y && utc.getUTCMonth() === m - 1 && utc.getUTCDate() === d
+}
+
+/** Calendar day difference (end - start); returns NaN if either date is invalid. */
+export function diffCalendarDays(startDate: CivilDate, endDate: CivilDate): number {
+  if (!isValidCivilDate(startDate) || !isValidCivilDate(endDate)) return Number.NaN
+  return Math.round((utcOf(endDate).getTime() - utcOf(startDate).getTime()) / 86_400_000)
+}
+
+/** ACTIVE members with a numeric userId, preserving roster order. */
+export function activeMembersOf(members: readonly GroupMember[]): GroupMember[] {
+  return members.filter(
+    (member) =>
+      typeof member.userId === 'number' &&
+      (member.status === undefined || member.status === 'ACTIVE'),
+  )
+}
+
+/**
+ * Reconciles selected participant IDs when the group, account, or roster changes.
+ * On group/account switch (`resetToAll = true`), selects every active member; on roster updates,
+ * keeps previously selected IDs that remain active in the group.
+ */
+export function reconcileSelectedParticipantIds(
+  prevSelected: readonly number[],
+  members: readonly GroupMember[],
+  resetToAll: boolean,
+): number[] {
+  const activeIds = activeMembersOf(members).map((member) => member.userId as number)
+  if (resetToAll) return activeIds
+  const activeSet = new Set(activeIds)
+  return prevSelected.filter((id, index, all) => activeSet.has(id) && all.indexOf(id) === index)
+}
+
+/** Filters active members by name or partial email (case-insensitive). */
+export function filterParticipants(members: readonly GroupMember[], query: string): GroupMember[] {
+  const needle = query.trim().toLowerCase()
+  const active = activeMembersOf(members)
+  if (!needle) return active
+  return active.filter((member) => {
+    const name = (member.fullName ?? '').toLowerCase()
+    const email = (member.email ?? '').toLowerCase()
+    return name.includes(needle) || email.includes(needle)
+  })
+}
+
+export const MIN_COMMON_DURATION_MINUTES = 15
+export const MAX_COMMON_DURATION_MINUTES = 480
+export const MAX_COMMON_DAYS = 30
+export const DEFAULT_COMMON_DAYS = 7
+export const EXACT_PAGE_SIZE = 7
+export const ALTERNATIVE_PAGE_SIZE = 5
+
+const TIME_LOCAL_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+
+export function isValidLocalTime(value: string): boolean {
+  return TIME_LOCAL_RE.test(value)
+}
+
+/** Keeps required participant IDs that are still in `selectedIds`. */
+export function reconcileRequiredParticipantIds(
+  prevRequired: readonly number[],
+  selectedIds: readonly number[],
+): number[] {
+  const selectedSet = new Set(selectedIds)
+  return prevRequired.filter((id, index, all) => selectedSet.has(id) && all.indexOf(id) === index)
+}
+
+export type CommonTimesValidationResult =
+  | { ok: true; value: CommonTimesRequest }
+  | { ok: false; fieldErrors: Record<string, string>; message: string }
+
+/** Validates client-side inputs for POST /v1/groups/{id}/availability/common-times. */
+export function validateCommonTimesInput(input: {
+  startDate: string
+  endDate: string
+  durationMinutes: number
+  participantIds: readonly number[]
+  requiredParticipantIds?: readonly number[]
+  preferredDate?: string
+  preferredTime?: string
+  dailyWindows?: readonly DailyWindow[]
+  includeOutsideWindows?: boolean
+}): CommonTimesValidationResult {
+  const fieldErrors: Record<string, string> = {}
+  const uniqueIds = input.participantIds.filter(
+    (id, index, all) => Number.isSafeInteger(id) && id > 0 && all.indexOf(id) === index,
+  )
+  if (uniqueIds.length === 0) {
+    fieldErrors.participantIds = 'Vui lòng chọn ít nhất 1 thành viên trước khi tìm giờ chung.'
+  }
+
+  const selectedSet = new Set(uniqueIds)
+  const requiredIds = (input.requiredParticipantIds ?? []).filter(
+    (id, index, all) => selectedSet.has(id) && all.indexOf(id) === index,
+  )
+
+  if (!isValidCivilDate(input.startDate)) {
+    fieldErrors.startDate = 'Ngày bắt đầu không hợp lệ.'
+  }
+  if (!isValidCivilDate(input.endDate)) {
+    fieldErrors.endDate = 'Ngày kết thúc không hợp lệ.'
+  }
+
+  if (!fieldErrors.startDate && !fieldErrors.endDate) {
+    const span = diffCalendarDays(input.startDate, input.endDate)
+    if (span < 0) {
+      fieldErrors.endDate = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.'
+    } else if (span + 1 > MAX_COMMON_DAYS) {
+      fieldErrors.endDate = `Khoảng tìm kiếm tối đa ${MAX_COMMON_DAYS} ngày liên tiếp.`
+    }
+  }
+
+  const preferredDate = input.preferredDate?.trim() ?? ''
+  if (preferredDate) {
+    if (!isValidCivilDate(preferredDate)) {
+      fieldErrors.preferredDate = 'Ngày ưu tiên không hợp lệ.'
+    } else if (
+      !fieldErrors.startDate &&
+      !fieldErrors.endDate &&
+      (preferredDate < input.startDate || preferredDate > input.endDate)
+    ) {
+      fieldErrors.preferredDate = 'Ngày ưu tiên phải nằm trong khoảng tìm kiếm.'
+    }
+  }
+
+  const preferredTime = input.preferredTime?.trim() ?? ''
+  if (preferredTime && !isValidLocalTime(preferredTime)) {
+    fieldErrors.preferredTime = 'Giờ ưu tiên không hợp lệ (HH:mm).'
+  }
+
+  const dailyWindows: DailyWindow[] = []
+  for (let i = 0; i < (input.dailyWindows ?? []).length; i += 1) {
+    const w = input.dailyWindows![i]
+    const start = w.start?.trim() ?? ''
+    const end = w.end?.trim() ?? ''
+    if (!start && !end) continue
+    if (!isValidLocalTime(start) || !isValidLocalTime(end) || start >= end) {
+      fieldErrors.dailyWindows = `Khung giờ hằng ngày #${i + 1} không hợp lệ (giờ bắt đầu phải trước giờ kết thúc).`
+      break
+    }
+    dailyWindows.push({ start, end })
+  }
+
+  const duration = Number(input.durationMinutes)
+  if (
+    !Number.isInteger(duration) ||
+    duration < MIN_COMMON_DURATION_MINUTES ||
+    duration > MAX_COMMON_DURATION_MINUTES
+  ) {
+    fieldErrors.durationMinutes = `Thời lượng phải là số nguyên từ ${MIN_COMMON_DURATION_MINUTES} đến ${MAX_COMMON_DURATION_MINUTES} phút.`
+  }
+
+  const firstError = Object.values(fieldErrors)[0]
+  if (firstError) {
+    return { ok: false, fieldErrors, message: firstError }
+  }
+
+  const value: CommonTimesRequest = {
+    startDate: input.startDate,
+    endDate: input.endDate,
+    durationMinutes: duration,
+    participantIds: uniqueIds,
+  }
+  if (requiredIds.length > 0) value.requiredParticipantIds = requiredIds
+  if (preferredDate) value.preferredDate = preferredDate
+  if (preferredTime) value.preferredTime = preferredTime
+  if (dailyWindows.length > 0) value.dailyWindows = dailyWindows
+  if (input.includeOutsideWindows) value.includeOutsideWindows = true
+
+  return { ok: true, value }
+}
+
+export const PARTICIPANT_STATUS_LABEL: Record<MemberAvailabilityStatus, string> = {
+  AVAILABLE: 'Có thể tham gia',
+  UNCONFIRMED: 'Chưa xác nhận được',
+}
+
+export function participantStatusLabel(status: string | undefined): string {
+  if (!status) return PARTICIPANT_STATUS_LABEL.UNCONFIRMED
+  return (
+    PARTICIPANT_STATUS_LABEL[status as MemberAvailabilityStatus] ??
+    PARTICIPANT_STATUS_LABEL.UNCONFIRMED
+  )
+}
+
+export function participantStatusVariant(status: string | undefined): 'confirmed' | 'neutral' {
+  return status === 'AVAILABLE' ? 'confirmed' : 'neutral'
+}
+
+/**
+ * Formats an exact or alternative instant range in the response's IANA time zone.
+ * Falls back to `DEFAULT_TIME_ZONE` only when `timeZone` is missing/invalid.
+ */
+export function formatSlotRange(
+  startAt: string | undefined,
+  endAt: string | undefined,
+  timeZone: string | undefined,
+): { dateLabel: string; timeRange: string; fullLabel: string } {
+  const zone = resolveTimeZone(timeZone)
+  const startLocal = startAt ? toZonedLocalInput(startAt, zone) : ''
+  const endLocal = endAt ? toZonedLocalInput(endAt, zone) : ''
+  if (!startLocal || !endLocal) {
+    return { dateLabel: '—', timeRange: '—', fullLabel: 'Không rõ thời gian' }
+  }
+  const startDay = startLocal.slice(0, 10)
+  const endDay = endLocal.slice(0, 10)
+  const startTime = startLocal.slice(11, 16)
+  const endTime = endLocal.slice(11, 16)
+  if (startDay === endDay) {
+    const dateLabel = dayName(startDay)
+    const timeRange = `${startTime} – ${endTime}`
+    return { dateLabel, timeRange, fullLabel: `${dateLabel}, ${timeRange}` }
+  }
+  const dateLabel = `${dayLabel(startDay)} → ${dayLabel(endDay)}`
+  const timeRange = `${startTime} → ${endTime}`
+  return {
+    dateLabel,
+    timeRange,
+    fullLabel: `${dayLabel(startDay)} ${startTime} – ${dayLabel(endDay)} ${endTime}`,
+  }
+}
+
+/** Formats an ambiguous occurrence label such as "01:30 (UTC-04:00, lần 1)". */
+export function formatOccurrenceBadge(
+  localTime: string | undefined,
+  utcOffset: string | undefined,
+  occurrence: 'FIRST' | 'SECOND' | undefined,
+): string {
+  const time = localTime ?? '—'
+  const offset = utcOffset ? `UTC${utcOffset}` : ''
+  const order = occurrence === 'SECOND' ? 'lần 2' : 'lần 1'
+  return offset ? `${time} (${offset}, ${order})` : `${time} (${order})`
 }

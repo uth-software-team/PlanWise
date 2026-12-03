@@ -7,8 +7,11 @@ import {
   AiAssistantPage,
   CheckEmailPage,
   DashboardPage,
+  EventsPage,
   ForgotPasswordPage,
   GroupDetailPage,
+  GroupEventDetailPage,
+  GroupEventsInboxPage,
   GroupsPage,
   InvitationDetailPage,
   InvitationsInboxPage,
@@ -37,6 +40,7 @@ function withSuspense(node: ReactNode): ReactNode {
 const FEATURE_PAGES: Partial<Record<string, ReactNode>> = {
   '/overview': withSuspense(<DashboardPage />),
   '/ai': withSuspense(<AiAssistantPage />),
+  '/events': withSuspense(<EventsPage />),
   '/groups': withSuspense(<GroupsPage />),
   '/notifications': withSuspense(<NotificationsPage />),
   '/schedule': withSuspense(<SchedulePage />),
@@ -87,6 +91,11 @@ export const router = createBrowserRouter([
           {
             path: '/groups/invitations/:invitationId',
             element: withSuspense(<InvitationDetailPage />),
+          },
+          { path: '/groups/events', element: withSuspense(<GroupEventsInboxPage />) },
+          {
+            path: '/groups/events/:eventId',
+            element: withSuspense(<GroupEventDetailPage />),
           },
           { path: '/groups/:groupId', element: withSuspense(<GroupDetailPage />) },
         ],

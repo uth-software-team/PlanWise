@@ -4,7 +4,17 @@ import group16.webapp.common.dto.ApiResponse;
 import group16.webapp.common.exception.AppException;
 import group16.webapp.common.exception.ErrorCode;
 import group16.webapp.common.util.SecurityUtils;
+import group16.webapp.modules.schedule.dto.AlternativesRequest;
+import group16.webapp.modules.schedule.dto.AlternativesResponse;
+import group16.webapp.modules.schedule.dto.ConfirmPreviewResponse;
 import group16.webapp.modules.schedule.dto.ConfirmRequest;
+import group16.webapp.modules.schedule.service.AlternativeSlotService;
+import group16.webapp.modules.schedule.dto.ManualSessionRequest;
+import group16.webapp.modules.schedule.dto.ManualSessionResponse;
+import group16.webapp.modules.schedule.dto.ManualTaskSessionRequest;
+import group16.webapp.modules.schedule.dto.SessionMoveRequest;
+import group16.webapp.modules.schedule.service.ManualScheduleService;
+import org.springframework.web.bind.annotation.PatchMapping;
 import group16.webapp.modules.schedule.dto.GenerateScheduleRequest;
 import group16.webapp.modules.schedule.dto.ProposalBatchResponse;
 import group16.webapp.modules.schedule.dto.SessionCompleteRequest;
@@ -40,10 +50,48 @@ public class ScheduleController {
 
     private final ScheduleService scheduleService;
     private final ScheduleConflictService conflictService;
+    private final ManualScheduleService manualService;
+    private final AlternativeSlotService alternativeService;
 
-    public ScheduleController(ScheduleService scheduleService, ScheduleConflictService conflictService) {
+    public ScheduleController(ScheduleService scheduleService, ScheduleConflictService conflictService,
+                              ManualScheduleService manualService, AlternativeSlotService alternativeService) {
+        this.alternativeService = alternativeService;
         this.scheduleService = scheduleService;
         this.conflictService = conflictService;
+        this.manualService = manualService;
+    }
+
+    /**
+     * E1: places an existing, eligible task at the exact time the caller chose and returns the saved session with
+     * advisory {@code warnings} (SESSION_OVERLAP, FIXED_EVENT_OVERLAP, OUTSIDE_AVAILABILITY, DEADLINE_EXCEEDED,
+     * DURATION_EXCEEDED). 400 INVALID_TIME_RANGE for an unordered, past or multi-day range; 404 for a task that is not
+     * the caller's; 409 DATA_CONFLICT for a task that cannot be scheduled.
+     */
+    @PostMapping("/sessions")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<ManualSessionResponse> placeSession(@Valid @RequestBody ManualSessionRequest request) {
+        requireOrderedRange(request.startAt(), request.endAt());
+        return ApiResponse.ok(manualService.place(SecurityUtils.requireCurrentUserId(), request));
+    }
+
+    /** E1: creates a personal task and its first manual session in one transaction (both or neither). */
+    @PostMapping("/manual-tasks")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<ManualSessionResponse> createTaskWithSession(
+            @Valid @RequestBody ManualTaskSessionRequest request) {
+        requireOrderedRange(request.startAt(), request.endAt());
+        return ApiResponse.ok(manualService.createTaskWithSession(SecurityUtils.requireCurrentUserId(), request));
+    }
+
+    /**
+     * E1: moves or resizes one CONFIRMED session that has not started ({@code version} = session version). Saved as
+     * sent with advisory warnings; the session keeps its task, assignment provenance and becomes manual intent.
+     */
+    @PatchMapping("/sessions/{id}")
+    public ApiResponse<ManualSessionResponse> moveSession(
+            @PathVariable Long id, @Valid @RequestBody SessionMoveRequest request) {
+        requireOrderedRange(request.startAt(), request.endAt());
+        return ApiResponse.ok(manualService.move(SecurityUtils.requireCurrentUserId(), id, request));
     }
 
     /**
@@ -106,8 +154,30 @@ public class ScheduleController {
     }
 
     /**
-     * Confirms the caller's whole PROPOSED batch in one transaction: any violated constraint is 409
-     * CONSTRAINT_VIOLATION with {@code conflicts[]} and the whole batch is rolled back.
+     * E2: the nearest valid times for a task and a duration (read-only). Empty {@code alternatives} comes with a
+     * {@code noSlotReason}.
+     */
+    @PostMapping("/alternatives")
+    public ApiResponse<AlternativesResponse> alternatives(@Valid @RequestBody AlternativesRequest request) {
+        return ApiResponse.ok(alternativeService.find(SecurityUtils.requireCurrentUserId(), request));
+    }
+
+    /**
+     * E2: what a Confirm of the same body would do (chosen sessions, old time to new time for replacements, left-out
+     * sessions, violated constraints) without locking or writing anything.
+     */
+    @PostMapping("/{proposalId}/confirm-preview")
+    public ApiResponse<ConfirmPreviewResponse> confirmPreview(
+            @PathVariable Long proposalId, @Valid @RequestBody ConfirmRequest request) {
+        return ApiResponse.ok(scheduleService.previewConfirm(SecurityUtils.requireCurrentUserId(), proposalId, request));
+    }
+
+    /**
+     * Confirms the caller's PROPOSED batch in one transaction: any violated constraint is 409
+     * CONSTRAINT_VIOLATION with {@code conflicts[]} and the whole batch is rolled back. Without {@code sessionIds}
+     * the whole batch is confirmed (legacy); with it only the chosen sessions are (an empty list is 400) and the rest
+     * of the draft is cancelled with their task time left unscheduled. {@code replacements} replace named committed
+     * sessions atomically with the confirm.
      */
     @PostMapping("/{proposalId}/confirm")
     public ApiResponse<ProposalBatchResponse> confirm(
