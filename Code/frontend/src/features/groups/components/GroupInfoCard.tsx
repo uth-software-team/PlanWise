@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import type { GroupDetail } from '../api/groupsApi'
 import { memberName, roleLabel } from '../labels'
 import { Initials } from './Initials'
@@ -7,6 +8,7 @@ const AVATAR_LIMIT = 5
 
 /** Group summary card under the page title (team design 03.09.34): tile, name, my role, description, members. */
 export function GroupInfoCard({ group, myRole }: { group: GroupDetail; myRole?: string }) {
+  const { t } = useTranslation()
   const members = group.members ?? []
   const shown = members.slice(0, AVATAR_LIMIT)
   const hidden = members.length - shown.length
@@ -44,7 +46,9 @@ export function GroupInfoCard({ group, myRole }: { group: GroupDetail; myRole?: 
               </span>
             )}
           </span>
-          <span className="text-sm text-muted-foreground">{members.length} thành viên</span>
+          <span className="text-sm text-muted-foreground">
+            {t('groupInfoCard.membersThanhVien', { members: members.length })}
+          </span>
         </div>
       </div>
     </div>

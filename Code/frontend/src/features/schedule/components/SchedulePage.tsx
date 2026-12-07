@@ -55,9 +55,16 @@ import { GenerateScheduleModal } from './GenerateScheduleModal'
 import { ManualScheduleDialog } from './ManualScheduleDialog'
 import { ProposalReviewBar } from './ProposalReviewBar'
 
+/** A week of seven columns does not fit a phone: start on the day view below the `md` breakpoint. */
+function defaultViewMode(): ViewMode {
+  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches
+    ? 'day'
+    : 'week'
+}
+
 export function SchedulePage() {
   const { t } = useTranslation()
-  const [viewMode, setViewMode] = useState<ViewMode>('week')
+  const [viewMode, setViewMode] = useState<ViewMode>(defaultViewMode)
   // The civil day (account zone) the view is anchored on; null = today.
   const [anchorDay, setAnchorDay] = useState<CivilDate | null>(null)
   const [now, setNow] = useState<number>(() => Date.now())
@@ -264,7 +271,7 @@ export function SchedulePage() {
       })
     } catch {
       if (getAuthToken() !== token) return
-      setEventLoadError('Không tải được chi tiết sự kiện cá nhân. Hãy thử làm mới lịch.')
+      setEventLoadError(t('schedulePage.khongTaiDuocChiTiet'))
     }
   }
 
@@ -277,9 +284,12 @@ export function SchedulePage() {
   const calendarStatus = schedule.calendar.status
   const zoneProblem =
     schedule.calendar.status === 'zone-mismatch'
-      ? `Máy chủ trả lịch theo múi giờ ${schedule.calendar.server}, khác múi giờ hồ sơ ${schedule.calendar.requested}. Lịch chưa được hiển thị để tránh sai ngày giờ.`
+      ? t('schedulePage.mayChuTraLichTheo', {
+          calendarServer: schedule.calendar.server,
+          calendarRequested: schedule.calendar.requested,
+        })
       : schedule.calendar.status === 'zone-unverifiable'
-        ? 'Phản hồi lịch thiếu múi giờ hợp lệ nên chưa thể kiểm tra. Lịch chưa được hiển thị để tránh sai ngày giờ.'
+        ? t('schedulePage.phanHoiLichThieuMui')
         : null
 
   return (
@@ -297,7 +307,7 @@ export function SchedulePage() {
         actions={
           <>
             <Button asChild variant="outline" size="sm" className="rounded-full">
-              <Link to="/events">Sự kiện</Link>
+              <Link to="/events">{t('schedulePage.suKien')}</Link>
             </Button>
             <Button
               type="button"
@@ -308,7 +318,7 @@ export function SchedulePage() {
               onClick={openManualForDefaultSlot}
             >
               <Plus aria-hidden="true" />
-              Đặt lịch thủ công
+              {t('schedulePage.datLichThuCong')}
             </Button>
             <Button
               type="button"
@@ -367,7 +377,7 @@ export function SchedulePage() {
               onClick={() => controller.dismiss('manualNotice')}
               className="text-xs font-medium underline hover:text-foreground"
             >
-              Đóng
+              {t('schedulePage.dong')}
             </button>
           </div>
           {schedule.manualWarnings.length > 0 && (
@@ -392,12 +402,12 @@ export function SchedulePage() {
           <div className="flex items-start gap-2.5">
             <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div>
-              Không tải được thông tin tài khoản nên chưa biết múi giờ ({zoneState.message}). Lịch
-              chưa được hiển thị để tránh sai ngày giờ.
+              {t('schedulePage.khongTaiDuocThongTin', { zoneStateMessage: zoneState.message })}
+              {t('schedulePage.chuaDuocHienThiDe')}
             </div>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
-            Thử lại
+            {t('schedulePage.thuLai')}
           </Button>
         </div>
       )}
@@ -413,7 +423,7 @@ export function SchedulePage() {
             <div>{zoneProblem}</div>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={handleRetry}>
-            Thử lại
+            {t('schedulePage.thuLai')}
           </Button>
         </div>
       )}
@@ -424,7 +434,7 @@ export function SchedulePage() {
           className="flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
         >
           <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-          <div>Tài khoản chưa có múi giờ hợp lệ, đang dùng {zoneState.zone}.</div>
+          <div>{t('schedulePage.taiKhoanChuaCoMui', { zoneStateZone: zoneState.zone })}</div>
         </div>
       )}
 
@@ -450,19 +460,21 @@ export function SchedulePage() {
       {zone !== null && view.calendarConflicts.length > 0 && (
         <div
           role="region"
-          aria-label="Xung đột lịch đang hoạt động"
+          aria-label={t('schedulePage.xungDotLichDangHoat')}
           className="rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
         >
           <div className="flex items-center gap-2 font-semibold">
             <AlertTriangle aria-hidden="true" className="h-4 w-4 shrink-0 text-destructive" />
             <span>
-              Phát hiện {view.calendarConflicts.length} xung đột trên các phiên lịch đã xác nhận
+              {t('schedulePage.phatHienViewcalendarconflictsXungDot', {
+                viewCalendarConflicts: view.calendarConflicts.length,
+              })}
             </span>
           </div>
           {view.calendarConflictsOutdated && (
             <p className="mt-1 text-xs">
-              Chưa cập nhật được danh sách này: đây là kết quả của lần tải lịch trước. Hãy thử Làm
-              mới.
+              {t('schedulePage.chuaCapNhatDuocDanh')}
+              {t('schedulePage.moi')}
             </p>
           )}
           <ul className="mt-2 space-y-1.5 text-xs">
@@ -475,7 +487,9 @@ export function SchedulePage() {
                 >
                   <div className="min-w-0 space-y-0.5">
                     <p className="font-medium">
-                      {session ? session.taskTitle : `Phiên #${c.sessionId}`}
+                      {session
+                        ? session.taskTitle
+                        : t('schedulePage.phienCsessionid', { cSessionId: c.sessionId })}
                       {session && (
                         <span className="ml-2 font-normal text-muted-foreground">
                           ({formatTaskDateTime(session.startAt, zone, '')} –{' '}
@@ -566,16 +580,16 @@ export function SchedulePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="hidden items-center gap-2 sm:flex" aria-label="Chú giải">
-            <Badge variant="neutral">Sự kiện cố định</Badge>
-            <Badge variant="proposed">Đề xuất</Badge>
-            <Badge variant="confirmed">Đã chốt</Badge>
+          <div className="hidden items-center gap-2 sm:flex" aria-label={t('schedulePage.chuGiai')}>
+            <Badge variant="neutral">{t('schedulePage.suKienCoDinh')}</Badge>
+            <Badge variant="proposed">{t('schedulePage.deXuat')}</Badge>
+            <Badge variant="confirmed">{t('schedulePage.daChot')}</Badge>
           </div>
 
           {/* View switcher — aria-pressed marks the active view */}
           <div
             role="group"
-            aria-label="Chế độ xem"
+            aria-label={t('schedulePage.cheDoXem')}
             className="inline-flex rounded-lg border border-border bg-muted p-0.5"
           >
             <button
@@ -614,7 +628,7 @@ export function SchedulePage() {
         >
           <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
             <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-primary" />
-            <span>Đang tải múi giờ tài khoản…</span>
+            <span>{t('schedulePage.dangTaiMuiGioTai')}</span>
           </div>
         </div>
       ) : zoneState.kind === 'profile-error' || zoneProblem ? null : view.showSpinner ? (
@@ -624,7 +638,7 @@ export function SchedulePage() {
         >
           <div className="flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
             <RefreshCw aria-hidden="true" className="h-5 w-5 animate-spin text-primary" />
-            <span>Đang tải lịch và đề xuất…</span>
+            <span>{t('schedulePage.dangTaiLichVaDe')}</span>
           </div>
         </div>
       ) : (
@@ -639,6 +653,7 @@ export function SchedulePage() {
             viewMode={viewMode}
             layouts={layouts}
             todayDay={todayDay}
+            zone={zone}
             zoneLabel={zoneLabel}
             showEmptyState={view.showEmptyState}
             conflictSessionIds={conflictSessionIds}
@@ -664,7 +679,7 @@ export function SchedulePage() {
                 size="sm"
                 onClick={() => controller.dismiss('sessionError')}
               >
-                Đóng
+                {t('schedulePage.dong')}
               </Button>
             </div>
           )}
@@ -800,14 +815,14 @@ export function SchedulePage() {
         onOpenChange={(open) => {
           if (!open && !schedule.isBusy) controller.cancelEarlyComplete()
         }}
-        title="Xác nhận hoàn thành phiên sớm"
+        title={t('schedulePage.xacNhanHoanThanhPhien')}
         description={schedule.earlyCompletePrompt?.title}
         focusFallback={() => pageSectionRef.current}
       >
         <div className="space-y-4">
           <p className="text-sm text-foreground">
-            Bạn đã hoàn thành phần việc của phiên này? Thời gian còn lại trong lịch sẽ được giải
-            phóng.
+            {t('schedulePage.banDaHoanThanhPhan')}
+            {t('schedulePage.phong')}
           </p>
           <div className="flex justify-end gap-2 pt-2">
             <Button
@@ -817,7 +832,7 @@ export function SchedulePage() {
               disabled={schedule.isBusy}
               onClick={() => controller.cancelEarlyComplete()}
             >
-              Hủy
+              {t('schedulePage.huy')}
             </Button>
             <Button
               type="button"
@@ -825,7 +840,7 @@ export function SchedulePage() {
               disabled={schedule.isBusy}
               onClick={() => void controller.confirmEarlyComplete()}
             >
-              {schedule.isBusy ? 'Đang xử lý…' : 'Xác nhận hoàn thành'}
+              {schedule.isBusy ? t('schedulePage.dangXuLy') : t('schedulePage.xacNhanHoanThanh')}
             </Button>
           </div>
         </div>

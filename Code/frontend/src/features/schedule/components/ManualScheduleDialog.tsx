@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { AlertCircle, CalendarPlus, ListTodo, Plus, Save } from 'lucide-react'
 
@@ -47,9 +50,10 @@ interface ManualScheduleDialogProps {
 
 function fieldProblem(input: FormInput, label: string): string | null {
   if (input.kind === 'missing') {
-    return `${label}: giờ này không tồn tại ở múi giờ tài khoản do đổi giờ (DST).`
+    return i18n.t('manualScheduleDialog.labelGioNayKhongTon', { label })
   }
-  if (input.kind === 'invalid') return `${label}: giờ nhập không hợp lệ.`
+  if (input.kind === 'invalid')
+    return i18n.t('manualScheduleDialog.labelGioNhapKhongHop', { label })
   return null
 }
 
@@ -65,14 +69,15 @@ export function ManualScheduleDialog({
   onCreateTaskWithSession,
   onSwitchToPersonalEvent,
 }: ManualScheduleDialogProps) {
+  const { t } = useTranslation()
   return (
     <GroupDialog
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !isBusy) onClose()
       }}
-      title="Đặt lịch vào khung giờ"
-      description={`Chọn xếp công việc có sẵn, tạo công việc mới kèm lịch, hoặc tạo sự kiện cá nhân (${timeZone}).`}
+      title={t('manualScheduleDialog.datLichVaoKhungGio')}
+      description={t('manualScheduleDialog.chonXepCongViecCo', { timeZone })}
       focusFallback={focusFallback}
     >
       {open && (
@@ -102,6 +107,7 @@ function ManualScheduleBody({
   onCreateTaskWithSession,
   onSwitchToPersonalEvent,
 }: Omit<ManualScheduleDialogProps, 'open' | 'focusFallback'>) {
+  const { t } = useTranslation()
   const [mode, setMode] = useState<ManualDialogMode>('existing-task')
   const [startLocal, setStartLocal] = useState(() => toZonedLocalInput(initialStartIso, timeZone))
   const [endLocal, setEndLocal] = useState(() => toZonedLocalInput(initialEndIso, timeZone))
@@ -145,12 +151,12 @@ function ManualScheduleBody({
       .then(([todoPage, inProgressPage, accepted]) => {
         if (!active || getAuthToken() !== token) return
         const map = new Map<number, EligibleTaskOption>()
-        for (const t of [...todoPage.content, ...inProgressPage.content]) {
-          map.set(t.id, {
-            taskId: t.id,
-            title: t.title,
-            sourceLabel: 'Cá nhân',
-            estimatedDurationMinutes: t.estimatedDurationMinutes,
+        for (const row of [...todoPage.content, ...inProgressPage.content]) {
+          map.set(row.id, {
+            taskId: row.id,
+            title: row.title,
+            sourceLabel: t('manualScheduleDialog.caNhan'),
+            estimatedDurationMinutes: row.estimatedDurationMinutes,
           })
         }
         for (const a of accepted) {
@@ -163,8 +169,8 @@ function ManualScheduleBody({
           ) {
             map.set(taskId, {
               taskId,
-              title: a.task?.title ?? `Công việc nhóm #${taskId}`,
-              sourceLabel: 'Nhóm (đã nhận)',
+              title: a.task?.title ?? t('manualScheduleDialog.congViecNhomTaskid', { taskId }),
+              sourceLabel: t('manualScheduleDialog.nhomDaNhan'),
               estimatedDurationMinutes: null,
             })
           }
@@ -177,7 +183,7 @@ function ManualScheduleBody({
       })
       .catch(() => {
         if (!active || getAuthToken() !== token) return
-        setTasksError('Không tải được danh sách công việc đủ điều kiện.')
+        setTasksError(t('manualScheduleDialog.khongTaiDuocDanhSach'))
       })
       .finally(() => {
         if (active && getAuthToken() === token) setTasksLoading(false)
@@ -186,7 +192,7 @@ function ManualScheduleBody({
     return () => {
       active = false
     }
-  }, [])
+  }, [t])
 
   const startInput = resolveFormInput(startLocal, initialStartIso, timeZone)
   const endInput = resolveFormInput(endLocal, initialEndIso, timeZone)
@@ -209,22 +215,23 @@ function ManualScheduleBody({
     setFieldErrors({})
 
     const timeProblem =
-      fieldProblem(startInput, 'Giờ bắt đầu') ?? fieldProblem(endInput, 'Giờ kết thúc')
+      fieldProblem(startInput, t('manualScheduleDialog.gioBatDau')) ??
+      fieldProblem(endInput, t('manualScheduleDialog.gioKetThuc'))
     if (timeProblem || !('iso' in startInput) || !('iso' in endInput)) {
-      setSubmitError(timeProblem ?? 'Khoảng thời gian không hợp lệ.')
+      setSubmitError(timeProblem ?? t('manualScheduleDialog.khoangThoiGianKhongHop'))
       return
     }
 
     const check = validateManualRange(startInput.iso, endInput.iso, timeZone)
     if (!check.ok) {
-      setSubmitError(check.message ?? 'Khoảng thời gian không hợp lệ.')
+      setSubmitError(check.message ?? t('manualScheduleDialog.khoangThoiGianKhongHop'))
       return
     }
 
     if (mode === 'existing-task') {
       const taskId = Number(selectedTaskId)
       if (!Number.isSafeInteger(taskId) || taskId <= 0) {
-        setFieldErrors({ taskId: 'Vui lòng chọn một công việc để xếp lịch.' })
+        setFieldErrors({ taskId: t('manualScheduleDialog.vuiLongChonMotCong') })
         return
       }
       const res = await onPlaceExistingTask({
@@ -243,19 +250,19 @@ function ManualScheduleBody({
 
     const nextErrors: Record<string, string> = {}
     const trimmedTitle = title.trim()
-    if (!trimmedTitle) nextErrors.title = 'Tiêu đề công việc không được để trống.'
-    else if (trimmedTitle.length > 255) nextErrors.title = 'Tiêu đề tối đa 255 ký tự.'
+    if (!trimmedTitle) nextErrors.title = t('manualScheduleDialog.tieuDeCongViecKhong')
+    else if (trimmedTitle.length > 255) nextErrors.title = t('manualScheduleDialog.tieuDeToiDa255')
 
     const est = Number(estimatedMinutes)
     if (!estimatedMinutes.trim() || !Number.isInteger(est) || est <= 0) {
-      nextErrors.estimatedDurationMinutes = 'Thời lượng ước tính phải là số nguyên lớn hơn 0 phút.'
+      nextErrors.estimatedDurationMinutes = t('manualScheduleDialog.thoiLuongUocTinhPhai')
     }
 
     let deadlineIso: string | null = null
     if (deadlineLocal.trim()) {
       deadlineIso = deadlineFromInput(deadlineLocal, timeZone)
       if (!deadlineIso) {
-        nextErrors.deadline = `Hạn chót không hợp lệ hoặc không tồn tại ở múi giờ ${timeZone}.`
+        nextErrors.deadline = t('manualScheduleDialog.hanChotKhongHopLe', { timeZone })
       }
     }
 
@@ -290,7 +297,7 @@ function ManualScheduleBody({
       <div
         className="grid grid-cols-1 gap-2 sm:grid-cols-3"
         role="tablist"
-        aria-label="Loại mục lịch"
+        aria-label={t('manualScheduleDialog.loaiMucLich')}
       >
         <button
           type="button"
@@ -309,7 +316,7 @@ function ManualScheduleBody({
           )}
         >
           <ListTodo aria-hidden="true" className="h-3.5 w-3.5" />
-          Xếp Task có sẵn
+          {t('manualScheduleDialog.xepTaskCoSan')}
         </button>
         <button
           type="button"
@@ -328,7 +335,7 @@ function ManualScheduleBody({
           )}
         >
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          Tạo Task + lịch
+          {t('manualScheduleDialog.taoTaskLich')}
         </button>
         <button
           type="button"
@@ -336,15 +343,15 @@ function ManualScheduleBody({
           className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <CalendarPlus aria-hidden="true" className="h-3.5 w-3.5" />
-          Tạo sự kiện
+          {t('manualScheduleDialog.taoSuKien')}
         </button>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <Label htmlFor={startId} className="text-xs font-medium">
-              Bắt đầu ({timeZone})
+              {t('manualScheduleDialog.batDauTimezone', { timeZone })}
             </Label>
             <Input
               id={startId}
@@ -357,7 +364,7 @@ function ManualScheduleBody({
           </div>
           <div>
             <Label htmlFor={endId} className="text-xs font-medium">
-              Kết thúc ({timeZone})
+              {t('manualScheduleDialog.ketThucTimezone', { timeZone })}
             </Label>
             <Input
               id={endId}
@@ -377,46 +384,53 @@ function ManualScheduleBody({
           >
             <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <div>
-              <p className="font-medium">Khoảng thời gian không hợp lệ ({rangeCheck.issue})</p>
+              <p className="font-medium">
+                {t('manualScheduleDialog.khoangThoiGianKhongHop2', {
+                  rangeCheckIssue: rangeCheck.issue,
+                })}
+              </p>
               <p>{rangeCheck.message}</p>
             </div>
           </div>
         )}
 
-        <p className="text-xs text-muted-foreground">
-          Lưu ý: Nếu khung giờ hợp lệ nhưng trùng lịch khác, ngoài giờ rảnh, sau hạn chót hoặc vượt
-          thời lượng ước tính, hệ thống vẫn cho phép lưu và hiển thị cảnh báo tham khảo.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('manualScheduleDialog.luuYNeuKhungGio')}</p>
 
         {mode === 'existing-task' ? (
           <div>
             <Label htmlFor={taskSelectId} className="text-xs font-medium">
-              Chọn công việc (cá nhân hoặc nhóm đã nhận)
+              {t('manualScheduleDialog.chonCongViecCaNhan')}
             </Label>
             {tasksLoading ? (
-              <p className="mt-1 text-xs text-muted-foreground">Đang tải danh sách công việc…</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('manualScheduleDialog.dangTaiDanhSachCong')}
+              </p>
             ) : tasksError ? (
               <p className="mt-1 text-xs text-destructive">{tasksError}</p>
             ) : tasks.length === 0 ? (
               <p className="mt-1 text-xs text-muted-foreground">
-                Không có công việc TODO / IN_PROGRESS nào. Hãy chuyển sang tab &quot;Tạo Task +
-                lịch&quot;.
+                {t('manualScheduleDialog.khongCoCongViecTodo')}
               </p>
             ) : (
-              <select
+              <NativeSelect
                 id={taskSelectId}
                 value={selectedTaskId}
                 onChange={(e) => setSelectedTaskId(e.target.value)}
                 disabled={isBusy}
-                className="mt-1 flex h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1"
               >
-                {tasks.map((t) => (
-                  <option key={t.taskId} value={String(t.taskId)}>
-                    #{t.taskId} — {t.title} ({t.sourceLabel}
-                    {t.estimatedDurationMinutes ? ` · ${t.estimatedDurationMinutes} phút` : ''})
+                {tasks.map((option) => (
+                  <option key={option.taskId} value={String(option.taskId)}>
+                    #{option.taskId} — {option.title} ({option.sourceLabel}
+                    {option.estimatedDurationMinutes
+                      ? t('manualScheduleDialog.testimateddurationminutesPhut', {
+                          tEstimatedDurationMinutes: option.estimatedDurationMinutes,
+                        })
+                      : ''}
+                    )
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             )}
             {fieldErrors.taskId && (
               <p className="mt-1 text-xs text-destructive">{fieldErrors.taskId}</p>
@@ -426,13 +440,13 @@ function ManualScheduleBody({
           <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
             <div>
               <Label htmlFor={titleId} className="text-xs font-medium">
-                Tiêu đề công việc *
+                {t('manualScheduleDialog.tieuDeCongViec')}
               </Label>
               <Input
                 id={titleId}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ví dụ: Ôn tập chương 3"
+                placeholder={t('manualScheduleDialog.viDuOnTapChuong')}
                 disabled={isBusy}
                 className="mt-1"
               />
@@ -443,61 +457,61 @@ function ManualScheduleBody({
 
             <div>
               <Label htmlFor={descId} className="text-xs font-medium">
-                Mô tả
+                {t('manualScheduleDialog.moTa')}
               </Label>
               <Input
                 id={descId}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ghi chú ngắn (tùy chọn)"
+                placeholder={t('manualScheduleDialog.ghiChuNganTuyChon')}
                 disabled={isBusy}
                 className="mt-1"
               />
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label htmlFor={priorityId} className="text-xs font-medium">
-                  Độ ưu tiên
+                  {t('manualScheduleDialog.doUuTien')}
                 </Label>
-                <select
+                <NativeSelect
                   id={priorityId}
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as TaskPriority)}
                   disabled={isBusy}
-                  className="mt-1 flex h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-1"
                 >
                   {TASK_PRIORITIES.map((p) => (
                     <option key={p} value={p}>
                       {PRIORITY_LABELS[p]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
               <div>
                 <Label htmlFor={categoryId} className="text-xs font-medium">
-                  Danh mục
+                  {t('manualScheduleDialog.danhMuc')}
                 </Label>
-                <select
+                <NativeSelect
                   id={categoryId}
                   value={category}
                   onChange={(e) => setCategory(e.target.value as TaskCategory)}
                   disabled={isBusy}
-                  className="mt-1 flex h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="mt-1"
                 >
                   {TASK_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
                       {CATEGORY_LABELS[c]}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label htmlFor={estId} className="text-xs font-medium">
-                  Thời lượng ước tính (phút) *
+                  {t('manualScheduleDialog.thoiLuongUocTinhPhut')}
                 </Label>
                 <Input
                   id={estId}
@@ -516,7 +530,7 @@ function ManualScheduleBody({
               </div>
               <div>
                 <Label htmlFor={deadlineId} className="text-xs font-medium">
-                  Hạn chót ({timeZone})
+                  {t('manualScheduleDialog.hanChotTimezone', { timeZone })}
                 </Label>
                 <Input
                   id={deadlineId}
@@ -546,14 +560,14 @@ function ManualScheduleBody({
 
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={isBusy}>
-            Hủy
+            {t('manualScheduleDialog.huy')}
           </Button>
           <Button
             type="submit"
             disabled={isBusy || (mode === 'existing-task' && tasks.length === 0)}
           >
             <Save aria-hidden="true" className="h-4 w-4" />
-            {isBusy ? 'Đang lưu…' : 'Lưu lịch'}
+            {isBusy ? t('manualScheduleDialog.dangLuu') : t('manualScheduleDialog.luuLich')}
           </Button>
         </div>
       </form>

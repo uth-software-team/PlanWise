@@ -1,3 +1,4 @@
+import { NativeSelect } from '@/components/ui/native-select'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { LogOut } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +14,6 @@ import { fieldErrorsOf, formErrorOf } from '@/features/auth/errors'
 import { reloadCurrentUser, setCurrentUser, signOut, useCurrentUser } from '@/features/auth/session'
 import { AvailabilitySettingsPanel } from '@/features/availability/components/AvailabilitySettingsPanel'
 import { getToken } from '@/lib/auth-token'
-import { cn } from '@/lib/utils'
 
 /** The backend may send `HH:mm:ss`; `<input type="time">` works with `HH:mm`. */
 function toTimeInput(value: string | undefined): string {
@@ -67,9 +67,11 @@ export function SettingsPage() {
         )}
         {current.status === 'error' && (
           <div role="alert" className="rounded-xl border border-destructive/40 bg-card p-6">
-            <p className="text-destructive">Không tải được hồ sơ: {current.message}</p>
+            <p className="text-destructive">
+              {t('settingsPage.khongTaiDuocHoSo', { currentMessage: current.message })}
+            </p>
             <Button variant="outline" className="mt-4 h-11" onClick={reloadCurrentUser}>
-              Thử lại
+              {t('settingsPage.thuLai')}
             </Button>
           </div>
         )}
@@ -109,13 +111,13 @@ function ProfileForm({ user }: { user: UserResponse }) {
   function validate(): Record<string, string> {
     const errors: Record<string, string> = {}
     const name = fullName.trim()
-    if (!name) errors.fullName = 'Vui lòng nhập họ và tên.'
-    else if (name.length > 100) errors.fullName = 'Họ và tên tối đa 100 ký tự.'
-    if (!timezone) errors.timezone = 'Vui lòng chọn múi giờ.'
+    if (!name) errors.fullName = t('settingsPage.vuiLongNhapHoVa')
+    else if (name.length > 100) errors.fullName = t('settingsPage.hoVaTenToiDa')
+    if (!timezone) errors.timezone = t('settingsPage.vuiLongChonMuiGio')
     if (!planningStart || !planningEnd) {
-      errors.planningStart = 'Cần nhập cả giờ bắt đầu và giờ kết thúc.'
+      errors.planningStart = t('settingsPage.canNhapCaGioBat')
     } else if (planningStart >= planningEnd) {
-      errors.planningEnd = 'Giờ kết thúc phải sau giờ bắt đầu.'
+      errors.planningEnd = t('settingsPage.gioKetThucPhaiSau')
     }
     return errors
   }
@@ -155,15 +157,15 @@ function ProfileForm({ user }: { user: UserResponse }) {
   return (
     <form noValidate onSubmit={handleSubmit} className="space-y-6">
       <div className="rounded-xl border border-border bg-card p-6">
-        <h2 className="text-lg font-semibold text-foreground">Hồ sơ cá nhân</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('settingsPage.hoSoCaNhan')}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Thông tin hiển thị trong không gian làm việc.
+          {t('settingsPage.thongTinHienThiTrong')}
         </p>
 
-        <div className="mt-6 grid gap-5 md:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
           <FormField
             id="profile-full-name"
-            label="Họ và tên"
+            label={t('settingsPage.hoVaTen')}
             autoComplete="name"
             maxLength={100}
             value={fullName}
@@ -173,36 +175,31 @@ function ProfileForm({ user }: { user: UserResponse }) {
           />
           <FormField
             id="profile-email"
-            label="Địa chỉ email"
+            label={t('settingsPage.diaChiEmail')}
             type="email"
             value={user.email ?? ''}
             readOnly
-            hint="Email dùng để đăng nhập, không đổi được ở đây."
+            hint={t('settingsPage.emailDungDeDangNhap')}
             className="bg-muted"
           />
         </div>
 
         <div className="mt-5 space-y-2">
-          <Label htmlFor="profile-timezone">Múi giờ</Label>
-          <select
+          <Label htmlFor="profile-timezone">{t('settingsPage.muiGio')}</Label>
+          <NativeSelect
             id="profile-timezone"
             value={timezone}
             onChange={(event) => setTimezone(event.target.value)}
             aria-invalid={timezoneError ? true : undefined}
             aria-describedby={timezoneError ? 'profile-timezone-error' : undefined}
-            className={cn(
-              'h-11 w-full rounded-md border border-muted-foreground/70 bg-transparent px-3 text-base outline-none md:text-sm',
-              'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-              'aria-invalid:border-destructive',
-            )}
           >
-            {!timezone && <option value="">Chọn múi giờ</option>}
+            {!timezone && <option value="">{t('settingsPage.chooseTimezone')}</option>}
             {zones.map((zone) => (
               <option key={zone} value={zone}>
                 {zone}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {timezoneError && (
             <p id="profile-timezone-error" className="text-sm text-destructive">
               {timezoneError}
@@ -215,17 +212,17 @@ function ProfileForm({ user }: { user: UserResponse }) {
         className="rounded-xl border border-border bg-card p-6"
         aria-describedby={windowError ? 'profile-window-error' : 'profile-window-hint'}
       >
-        <legend className="sr-only">Khung giờ lập kế hoạch</legend>
+        <legend className="sr-only">{t('settingsPage.khungGioLapKeHoach')}</legend>
         <h2 aria-hidden="true" className="text-lg font-semibold text-foreground">
-          Khung giờ lập kế hoạch
+          {t('settingsPage.khungGioLapKeHoach')}
         </h2>
         <p id="profile-window-hint" className="mt-1 text-sm text-muted-foreground">
-          Lịch thông minh chỉ xếp phiên làm việc trong khoảng giờ này mỗi ngày.
+          {t('settingsPage.lichThongMinhChiXep')}
         </p>
-        <div className="mt-6 grid gap-5 sm:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2">
           <FormField
             id="profile-planning-start"
-            label="Bắt đầu"
+            label={t('settingsPage.batDau')}
             type="time"
             value={planningStart}
             onChange={(event) => setPlanningStart(event.target.value)}
@@ -234,7 +231,7 @@ function ProfileForm({ user }: { user: UserResponse }) {
           />
           <FormField
             id="profile-planning-end"
-            label="Kết thúc"
+            label={t('settingsPage.ketThuc')}
             type="time"
             value={planningEnd}
             onChange={(event) => setPlanningEnd(event.target.value)}

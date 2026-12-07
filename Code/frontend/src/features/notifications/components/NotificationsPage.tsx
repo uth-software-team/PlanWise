@@ -1,3 +1,5 @@
+import { networkMessage } from '@/i18n/messages'
+import i18n from 'i18next'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -20,6 +22,7 @@ import { formatConflictReason } from '@/features/schedule/api/scheduleApi'
 import type { ScheduleConflictDetail } from '@/features/schedule/types'
 import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
+import { formatInstant } from '@/lib/datetime'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 
 import {
@@ -42,25 +45,17 @@ import {
   type ActionResult,
 } from '../notificationStore'
 
-const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
-
 function loadErrorText(error: unknown): string {
   return error instanceof ApiError
-    ? `Không tải được thông báo (${error.status}). Vui lòng thử lại.`
-    : NETWORK
+    ? i18n.t('notificationsPage.khongTaiDuocThongBao', { errorStatus: error.status })
+    : networkMessage()
 }
 
 function actionErrorText(result: ActionResult): string | null {
   if (result.status !== 'error') return null
   return result.error instanceof ApiError
-    ? `Không thực hiện được (${result.error.status}). Vui lòng thử lại.`
-    : NETWORK
-}
-
-function formatTime(iso: string | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('vi-VN')
+    ? i18n.t('notificationsPage.khongThucHienDuocErrorstatus', { errorStatus: result.error.status })
+    : networkMessage()
 }
 
 type ConflictDialogState =
@@ -127,11 +122,11 @@ function NotificationList() {
     }
     if (result.status === 'stale') return
     if (result.kind === 'forbidden') {
-      setNotice('Bạn không còn quyền trưởng nhóm để mở công việc này.')
+      setNotice(t('notificationsPage.banKhongConQuyenTruong'))
     } else if (result.kind === 'not-found') {
-      setNotice('Công việc hoặc phân công này không còn tồn tại.')
+      setNotice(t('notificationsPage.congViecHoacPhanCong'))
     } else {
-      setNotice('Không thể mở chi tiết công việc lúc này. Vui lòng thử lại.')
+      setNotice(t('notificationsPage.khongTheMoChiTiet'))
     }
   }
 
@@ -154,21 +149,21 @@ function NotificationList() {
       setConflictDialog({
         status: 'error',
         conflictId,
-        message: 'Bạn không có quyền xem xung đột lịch này.',
+        message: t('notificationsPage.banKhongCoQuyenXem'),
         retryable: false,
       })
     } else if (result.kind === 'not-found' || result.kind === 'invalid') {
       setConflictDialog({
         status: 'error',
         conflictId,
-        message: 'Xung đột lịch này không còn tồn tại hoặc không thuộc tài khoản của bạn.',
+        message: t('notificationsPage.xungDotLichNayKhong'),
         retryable: false,
       })
     } else {
       setConflictDialog({
         status: 'error',
         conflictId,
-        message: 'Không tải được chi tiết xung đột lịch. Vui lòng thử lại.',
+        message: t('notificationsPage.khongTaiDuocChiTiet'),
         retryable: true,
       })
     }
@@ -242,7 +237,7 @@ function NotificationList() {
             className="h-11"
             onClick={() => void refreshNotifications()}
           >
-            Thử lại
+            {t('notificationsPage.thuLai')}
           </Button>
         </div>
       )}
@@ -282,13 +277,13 @@ function NotificationList() {
                       </p>
                     )}
                     <p className="mt-2 text-xs text-muted-foreground">
-                      {formatTime(item.createdAt)}
+                      {formatInstant(item.createdAt, timeZone)}
                     </p>
                   </div>
                   {item.isRead ? (
-                    <Badge variant="neutral">Đã đọc</Badge>
+                    <Badge variant="neutral">{t('notificationsPage.daDoc')}</Badge>
                   ) : (
-                    <Badge variant="proposed">Chưa đọc</Badge>
+                    <Badge variant="proposed">{t('notificationsPage.chuaDoc')}</Badge>
                   )}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -297,7 +292,7 @@ function NotificationList() {
                       to={link}
                       className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
                     >
-                      {NOTIFICATION_LINK_LABEL[item.type ?? ''] ?? 'Mở'}
+                      {NOTIFICATION_LINK_LABEL[item.type ?? ''] ?? t('notificationsPage.mo')}
                     </Link>
                   )}
                   {completedAssignmentId !== null && (
@@ -308,7 +303,9 @@ function NotificationList() {
                       disabled={resolvingId !== null}
                       onClick={() => void openCompletedTask(id, completedAssignmentId)}
                     >
-                      {resolvingId === id ? 'Đang mở…' : 'Xem chi tiết công việc'}
+                      {resolvingId === id
+                        ? t('notificationsPage.dangMo')
+                        : t('notificationsPage.xemChiTietCongViec')}
                     </Button>
                   )}
                   {conflictId !== null && (
@@ -319,7 +316,7 @@ function NotificationList() {
                       onClick={() => void openScheduleConflict(conflictId)}
                     >
                       <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warning" />
-                      Xem xung đột lịch
+                      {t('notificationsPage.xemXungDotLich')}
                     </Button>
                   )}
                   {!item.isRead && (
@@ -330,7 +327,7 @@ function NotificationList() {
                       disabled={busyIds.includes(id)}
                       onClick={() => void markOne({ ...item, id })}
                     >
-                      Đánh dấu đã đọc
+                      {t('notificationsPage.danhDauDaDoc')}
                     </Button>
                   )}
                 </div>
@@ -342,7 +339,7 @@ function NotificationList() {
 
       {list.totalPages > 1 && (
         <nav
-          aria-label="Phân trang thông báo"
+          aria-label={t('notificationsPage.phanTrangThongBao')}
           className="mt-6 flex items-center justify-between gap-3"
         >
           <Button
@@ -353,10 +350,10 @@ function NotificationList() {
             onClick={() => void goToNotificationPage(list.page - 1)}
           >
             <ChevronLeft aria-hidden="true" />
-            Trang trước
+            {t('notificationsPage.trangTruoc')}
           </Button>
           <span className="text-sm text-muted-foreground">
-            Trang {list.page + 1} / {list.totalPages}
+            {t('common.pageOf', { page: list.page + 1, total: list.totalPages })}
           </span>
           <Button
             type="button"
@@ -365,7 +362,7 @@ function NotificationList() {
             disabled={!hasNext || list.status === 'loading'}
             onClick={() => void goToNotificationPage(list.page + 1)}
           >
-            Trang sau
+            {t('common.nextPage')}
             <ChevronRight aria-hidden="true" />
           </Button>
         </nav>
@@ -376,18 +373,20 @@ function NotificationList() {
         onOpenChange={(open) => {
           if (!open) closeConflictDialog()
         }}
-        title="Chi tiết xung đột lịch"
+        title={t('notificationsPage.chiTietXungDotLich')}
         description={
           conflictDialog.status === 'ready'
-            ? `Xung đột #${conflictDialog.conflict.id}`
+            ? t('notificationsPage.xungDotConflictid', { conflictId: conflictDialog.conflict.id })
             : conflictDialog.status !== 'closed'
-              ? `Xung đột #${conflictDialog.conflictId}`
+              ? t('notificationsPage.xungDotConflictdialogconflictid', {
+                  conflictDialogConflictId: conflictDialog.conflictId,
+                })
               : undefined
         }
       >
         {conflictDialog.status === 'loading' && (
           <p role="status" className="text-sm text-muted-foreground">
-            Đang tải chi tiết xung đột lịch…
+            {t('notificationsPage.dangTaiChiTietXung')}
           </p>
         )}
 
@@ -403,7 +402,7 @@ function NotificationList() {
                   onClick={() => void openScheduleConflict(conflictDialog.conflictId)}
                 >
                   <RefreshCw aria-hidden="true" />
-                  Thử lại
+                  {t('notificationsPage.thuLai')}
                 </Button>
               )}
               <Button
@@ -412,7 +411,7 @@ function NotificationList() {
                 className="h-11"
                 onClick={closeConflictDialog}
               >
-                Đóng
+                {t('notificationsPage.dong')}
               </Button>
             </div>
           </div>
@@ -422,9 +421,9 @@ function NotificationList() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               {conflictDialog.conflict.status === 'ACTIVE' ? (
-                <Badge variant="danger">Đang xung đột</Badge>
+                <Badge variant="danger">{t('notificationsPage.dangXungDot')}</Badge>
               ) : (
-                <Badge variant="confirmed">Đã được giải quyết</Badge>
+                <Badge variant="confirmed">{t('notificationsPage.daDuocGiaiQuyet')}</Badge>
               )}
               <Badge variant="neutral">{conflictDialog.conflict.reasonCode}</Badge>
             </div>
@@ -434,9 +433,9 @@ function NotificationList() {
                 role="status"
                 className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground"
               >
-                Xung đột này đã được giải quyết
+                {t('notificationsPage.xungDotNayDaDuoc')}
                 {conflictDialog.conflict.resolvedAt
-                  ? ` vào ${formatTaskDateTime(conflictDialog.conflict.resolvedAt, timeZone, '')}`
+                  ? ` ${t('notificationsPage.atTime', { time: formatTaskDateTime(conflictDialog.conflict.resolvedAt, timeZone, '') })}`
                   : ''}
                 .
               </p>
@@ -445,7 +444,9 @@ function NotificationList() {
             <div className="space-y-2 rounded-md border border-border p-3 text-sm">
               <p className="font-medium text-foreground">
                 {conflictDialog.conflict.taskTitle ??
-                  `Công việc #${conflictDialog.conflict.taskId}`}
+                  t('notificationsPage.congViecConflicttaskid', {
+                    conflictTaskId: conflictDialog.conflict.taskId,
+                  })}
               </p>
               <p className="text-muted-foreground">
                 {formatConflictReason(
@@ -457,7 +458,9 @@ function NotificationList() {
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <CalendarClock aria-hidden="true" className="h-4 w-4 text-primary" />
                   <span>
-                    Phiên #{conflictDialog.conflict.sessionId}:{' '}
+                    {t('notificationsPage.phienConflictsessionid', {
+                      conflictSessionId: conflictDialog.conflict.sessionId,
+                    })}{' '}
                     {formatTaskDateTime(conflictDialog.conflict.sessionStartAt, timeZone, '')} –{' '}
                     {formatTaskDateTime(conflictDialog.conflict.sessionEndAt, timeZone, '')} (
                     {timeZone})
@@ -473,11 +476,11 @@ function NotificationList() {
                 className="h-11"
                 onClick={closeConflictDialog}
               >
-                Đóng
+                {t('notificationsPage.dong')}
               </Button>
               <Button asChild className="h-11">
                 <Link to="/schedule" onClick={closeConflictDialog}>
-                  Mở lịch biểu
+                  {t('notificationsPage.moLichBieu')}
                 </Link>
               </Button>
             </div>

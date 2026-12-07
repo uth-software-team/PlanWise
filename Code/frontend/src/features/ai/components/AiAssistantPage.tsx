@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import {
   useEffect,
   useRef,
@@ -66,17 +67,10 @@ type Editor = {
   saving: boolean
 }
 
-const SUGGESTIONS = [
-  'Hôm nay mình có gì?',
-  'Mình nên làm việc nào trước?',
-  'Tối mai mình rảnh 45 phút lúc nào?',
-]
-
-const PRIVACY_HINT = 'Đừng nhập mật khẩu, số giấy tờ hay thông tin nhạy cảm.'
-
 function requestErrorMessage(error: unknown, action: string): string {
-  if (error instanceof ApiError) return `${action} (${error.code}). Hãy thử lại.`
-  return 'Không kết nối được máy chủ. Hãy kiểm tra mạng và thử lại.'
+  if (error instanceof ApiError)
+    return i18n.t('aiAssistantPage.actionErrorcodeHayThuLai', { action, errorCode: error.code })
+  return i18n.t('aiAssistantPage.khongKetNoiDuocMay')
 }
 
 /**
@@ -87,6 +81,11 @@ function requestErrorMessage(error: unknown, action: string): string {
  */
 export function AiAssistantPage() {
   const { t } = useTranslation()
+  const suggestions = [
+    t('aiAssistantPage.suggestionToday'),
+    t('aiAssistantPage.suggestionFirst'),
+    t('aiAssistantPage.suggestionFree'),
+  ]
   const token = useSyncExternalStore(subscribeToken, getToken)
   const current = useCurrentUser()
   const [chatGuard] = useState(createRequestGuard)
@@ -165,7 +164,7 @@ export function AiAssistantPage() {
         setSend({
           status: 'error',
           restart: false,
-          message: 'Trợ lý trả lời không hợp lệ. Câu hỏi của bạn vẫn được giữ; hãy thử lại.',
+          message: t('aiAssistantPage.troLyTraLoiKhong'),
         })
         return
       }
@@ -182,8 +181,7 @@ export function AiAssistantPage() {
           setSend({
             status: 'error',
             restart: true,
-            message:
-              'Không thể tiếp tục cuộc trò chuyện này (một câu trả lời cũ đã hết hạn hoặc bị thay đổi). Hãy bắt đầu cuộc trò chuyện mới; câu hỏi của bạn vẫn được giữ.',
+            message: t('aiAssistantPage.khongTheTiepTucCuoc'),
           })
         } else {
           setSend({ status: 'idle' })
@@ -194,15 +192,13 @@ export function AiAssistantPage() {
         setSend({
           status: 'error',
           restart: false,
-          message:
-            'AI tạm thời không dùng được. Cuộc trò chuyện và câu hỏi của bạn vẫn được giữ; hãy thử lại sau hoặc nhập công việc thủ công.',
+          message: t('aiAssistantPage.aiTamThoiKhongDung'),
         })
       } else if (err instanceof ApiError && err.status === 429) {
         setSend({
           status: 'error',
           restart: false,
-          message:
-            'Bạn đã dùng AI quá nhiều lần trong thời gian ngắn. Cuộc trò chuyện và câu hỏi của bạn vẫn được giữ; hãy thử lại sau.',
+          message: t('aiAssistantPage.banDaDungAiQua'),
         })
       } else if (err instanceof ApiError && err.status === 401) {
         // The API client ended the session; the route guard goes to /login.
@@ -211,7 +207,7 @@ export function AiAssistantPage() {
         setSend({
           status: 'error',
           restart: false,
-          message: requestErrorMessage(err, 'Không gửi được câu hỏi'),
+          message: requestErrorMessage(err, t('aiAssistantPage.khongGuiDuocCauHoi')),
         })
       }
     }
@@ -247,7 +243,11 @@ export function AiAssistantPage() {
       const task = await createTask(result.request)
       if (!saveGuard.isCurrent(ticket)) return
       setEditor(null)
-      setSaved(`Đã lưu công việc “${task.title ?? result.request.title}”.`)
+      setSaved(
+        t('aiAssistantPage.daLuuCongViecRequesttitle', {
+          requestTitle: task.title ?? result.request.title,
+        }),
+      )
     } catch (err) {
       if (!saveGuard.isCurrent(ticket)) return
       const fieldErrors = err instanceof ApiError ? draftErrorsFrom(err.fieldErrors) : {}
@@ -262,8 +262,8 @@ export function AiAssistantPage() {
                 err instanceof ApiError && err.status === 401
                   ? null
                   : hasFieldErrors
-                    ? 'Hãy sửa các trường được đánh dấu.'
-                    : requestErrorMessage(err, 'Không lưu được công việc'),
+                    ? t('aiAssistantPage.haySuaCacTruongDuoc')
+                    : requestErrorMessage(err, t('aiAssistantPage.khongLuuDuocCongViec')),
             }
           : open,
       )
@@ -275,7 +275,11 @@ export function AiAssistantPage() {
     setEditor(null)
   }
 
-  const textHint = `${length}/${USER_TEXT_MAX} ký tự. Enter để gửi, Shift+Enter để xuống dòng. ${PRIVACY_HINT}`
+  const textHint = t('aiAssistantPage.lengthUserTextMaxKy', {
+    length,
+    USER_TEXT_MAX,
+    PRIVACY_HINT: i18n.t('aiAssistantPage.privacyHint'),
+  })
 
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
@@ -292,7 +296,7 @@ export function AiAssistantPage() {
             onClick={newConversation}
           >
             <MessageSquarePlus aria-hidden="true" />
-            Cuộc trò chuyện mới
+            {t('aiAssistantPage.cuocTroChuyenMoi')}
           </Button>
         }
       />
@@ -302,12 +306,10 @@ export function AiAssistantPage() {
           role="alert"
           className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-destructive/40 bg-destructive/5 p-4"
         >
-          <p className="text-sm text-destructive">
-            Không tải được thông tin tài khoản (cần múi giờ để đọc hạn chót).
-          </p>
+          <p className="text-sm text-destructive">{t('aiAssistantPage.khongTaiDuocThongTin')}</p>
           <Button variant="outline" className="h-11" onClick={reloadCurrentUser}>
             <RefreshCw aria-hidden="true" />
-            Thử lại
+            {t('aiAssistantPage.thuLai')}
           </Button>
         </div>
       )}
@@ -321,7 +323,7 @@ export function AiAssistantPage() {
         )}
       </div>
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <form
           noValidate
           onSubmit={ask}
@@ -333,24 +335,28 @@ export function AiAssistantPage() {
             className="flex items-center gap-2 text-lg font-semibold text-foreground"
           >
             <Sparkles aria-hidden="true" className="size-5 text-primary" />
-            Trò chuyện
+            {t('aiAssistantPage.troChuyen')}
           </h2>
 
           <div
             ref={logRef}
             role="log"
             aria-live="polite"
-            aria-label="Cuộc trò chuyện với trợ lý"
+            aria-label={t('aiAssistantPage.cuocTroChuyenVoiTro')}
             tabIndex={0}
             className="max-h-112 min-h-48 space-y-3 overflow-y-auto rounded-md border border-border bg-background p-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {history.length === 0 ? (
               <div className="py-6 text-center">
                 <Bot aria-hidden="true" className="mx-auto size-8 text-muted-foreground" />
-                <p className="mt-3 font-medium text-foreground">Bạn cần giúp gì hôm nay?</p>
-                <p className="mt-1 text-sm text-muted-foreground">Thử một câu hỏi:</p>
+                <p className="mt-3 font-medium text-foreground">
+                  {t('aiAssistantPage.banCanGiupGiHom')}
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t('aiAssistantPage.thuMotCauHoi')}
+                </p>
                 <div className="mt-3 flex flex-wrap justify-center gap-2">
-                  {SUGGESTIONS.map((suggestion) => (
+                  {suggestions.map((suggestion) => (
                     <Button
                       key={suggestion}
                       type="button"
@@ -382,13 +388,19 @@ export function AiAssistantPage() {
                         : 'border border-border bg-card text-foreground',
                     )}
                   >
-                    <span className="sr-only">{entry.role === 'user' ? 'Bạn: ' : 'Trợ lý: '}</span>
+                    <span className="sr-only">
+                      {entry.role === 'user'
+                        ? t('aiAssistantPage.ban')
+                        : t('aiAssistantPage.troLy')}
+                    </span>
                     {entry.text}
                   </div>
                 </div>
               ))
             )}
-            {sending && <p className="text-sm text-muted-foreground">Trợ lý đang trả lời…</p>}
+            {sending && (
+              <p className="text-sm text-muted-foreground">{t('aiAssistantPage.thinking')}</p>
+            )}
           </div>
 
           <div aria-live="polite" className="empty:hidden">
@@ -406,7 +418,7 @@ export function AiAssistantPage() {
                     onClick={newConversation}
                   >
                     <MessageSquarePlus aria-hidden="true" />
-                    Bắt đầu cuộc trò chuyện mới
+                    {t('aiAssistantPage.batDauCuocTroChuyen')}
                   </Button>
                 )}
               </div>
@@ -414,13 +426,13 @@ export function AiAssistantPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="ai-text">Câu hỏi</Label>
+            <Label htmlFor="ai-text">{t('aiAssistantPage.cauHoi')}</Label>
             <textarea
               id="ai-text"
               ref={textRef}
               className={`${CONTROL_CLASS} min-h-24`}
               value={text}
-              placeholder="Ví dụ: Thứ Sáu mình thuyết trình, tối nay nên chuẩn bị gì?"
+              placeholder={t('aiAssistantPage.viDuThuSauMinh')}
               aria-invalid={textError ? true : undefined}
               aria-describedby={describedBy('ai-text', textHint, textError ?? undefined)}
               onKeyDown={onKeyDown}
@@ -455,7 +467,7 @@ export function AiAssistantPage() {
               }
             >
               <SendHorizontal aria-hidden="true" />
-              {sending ? 'Đang gửi…' : 'Gửi'}
+              {sending ? t('aiAssistantPage.dangGui') : t('aiAssistantPage.gui')}
             </Button>
             <Button
               type="button"
@@ -468,11 +480,13 @@ export function AiAssistantPage() {
               }}
             >
               <PencilLine aria-hidden="true" />
-              Nhập thủ công
+              {t('aiAssistantPage.nhapThuCong')}
             </Button>
           </div>
           {current.status === 'loading' && (
-            <p className="text-sm text-muted-foreground">Đang tải thông tin tài khoản…</p>
+            <p className="text-sm text-muted-foreground">
+              {t('aiAssistantPage.dangTaiThongTinTai')}
+            </p>
           )}
         </form>
 
@@ -493,10 +507,12 @@ export function AiAssistantPage() {
           ) : (
             <div className="py-10 text-center">
               <Sparkles aria-hidden="true" className="mx-auto size-8 text-muted-foreground" />
-              <p className="mt-3 font-medium text-foreground">Chưa có bản nháp</p>
+              <p className="mt-3 font-medium text-foreground">
+                {t('aiAssistantPage.chuaCoBanNhap')}
+              </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Nhờ trợ lý “Tạo việc …” để có bản nháp ở đây, hoặc chọn “Nhập thủ công”. Công việc
-                chỉ được lưu khi bạn bấm “Lưu”.
+                {t('aiAssistantPage.nhoTroLyTaoViec')}
+                {t('aiAssistantPage.chiDuocLuuKhiBan')}
               </p>
             </div>
           )}

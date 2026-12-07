@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components } from '@/api/schema'
 
 type Schemas = components['schemas']
@@ -70,23 +71,49 @@ export const TASK_STATUSES: readonly TaskStatus[] = [
 ]
 
 export const PRIORITY_LABELS: Record<TaskPriority, string> = {
-  LOW: 'Thấp',
-  MEDIUM: 'Trung bình',
-  HIGH: 'Cao',
-  URGENT: 'Khẩn cấp',
+  get LOW() {
+    return i18n.t('tasksTypes.thap')
+  },
+  get MEDIUM() {
+    return i18n.t('tasksTypes.trungBinh')
+  },
+  get HIGH() {
+    return i18n.t('tasksTypes.cao')
+  },
+  get URGENT() {
+    return i18n.t('tasksTypes.khanCap')
+  },
 }
 
 export const CATEGORY_LABELS: Record<TaskCategory, string> = {
-  STUDY: 'Học tập',
-  WORK: 'Công việc',
-  PERSONAL: 'Cá nhân',
-  PROJECT: 'Dự án',
-  OTHER: 'Khác',
+  get STUDY() {
+    return i18n.t('tasksTypes.hocTap')
+  },
+  get WORK() {
+    return i18n.t('tasksTypes.congViec')
+  },
+  get PERSONAL() {
+    return i18n.t('tasksTypes.caNhan')
+  },
+  get PROJECT() {
+    return i18n.t('tasksTypes.duAn')
+  },
+  get OTHER() {
+    return i18n.t('tasksTypes.khac')
+  },
 }
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
-  TODO: 'Cần làm',
-  IN_PROGRESS: 'Đang làm',
-  COMPLETED: 'Hoàn thành',
-  CANCELLED: 'Đã hủy',
+  get TODO() {
+    return i18n.t('tasksTypes.canLam')
+  },
+  get IN_PROGRESS() {
+    return i18n.t('tasksTypes.dangLam')
+  },
+  get COMPLETED() {
+    return i18n.t('tasksTypes.hoanThanh')
+  },
+  get CANCELLED() {
+    return i18n.t('tasksTypes.daHuy')
+  },
 }

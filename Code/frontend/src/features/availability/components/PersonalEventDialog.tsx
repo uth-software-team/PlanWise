@@ -1,3 +1,7 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { NativeSelect } from '@/components/ui/native-select'
+import { formatInstant } from '@/lib/datetime'
 import { useId, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
@@ -76,19 +80,6 @@ function normalizeTimePayload(timeInput: string): string {
   return trimmed.length === 5 ? `${trimmed}:00` : trimmed
 }
 
-function formatInstantDisplay(iso: string, timeZone: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('vi-VN', {
-    timeZone,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function timezoneOptions(current: string): string[] {
   let zones: string[]
   try {
@@ -100,12 +91,42 @@ function timezoneOptions(current: string): string[] {
 }
 
 const NTH_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 1, label: 'Thứ nhất' },
-  { value: 2, label: 'Thứ hai' },
-  { value: 3, label: 'Thứ ba' },
-  { value: 4, label: 'Thứ tư' },
-  { value: 5, label: 'Thứ năm' },
-  { value: -1, label: 'Cuối cùng' },
+  {
+    value: 1,
+    get label() {
+      return i18n.t('personalEventDialog.thuNhat')
+    },
+  },
+  {
+    value: 2,
+    get label() {
+      return i18n.t('personalEventDialog.thuHai')
+    },
+  },
+  {
+    value: 3,
+    get label() {
+      return i18n.t('personalEventDialog.thuBa')
+    },
+  },
+  {
+    value: 4,
+    get label() {
+      return i18n.t('personalEventDialog.thuTu')
+    },
+  },
+  {
+    value: 5,
+    get label() {
+      return i18n.t('personalEventDialog.thuNam')
+    },
+  },
+  {
+    value: -1,
+    get label() {
+      return i18n.t('personalEventDialog.cuoiCung')
+    },
+  },
 ]
 
 export function PersonalEventDialog({
@@ -121,6 +142,7 @@ export function PersonalEventDialog({
   onSaved,
   onDeleted,
 }: PersonalEventDialogProps) {
+  const { t } = useTranslation()
   const dialogKey = `${mode}:${event?.id ?? 'new'}:${occurrenceKey ?? 'none'}:${initialStartIso ?? ''}:${initialEndIso ?? ''}`
   return (
     <GroupDialog
@@ -128,8 +150,12 @@ export function PersonalEventDialog({
       onOpenChange={(nextOpen) => {
         if (!nextOpen) onClose()
       }}
-      title={mode === 'edit' ? 'Chỉnh sửa sự kiện cá nhân' : 'Tạo sự kiện cá nhân'}
-      description={`Múi giờ hiển thị: ${accountTimeZone}.`}
+      title={
+        mode === 'edit'
+          ? t('personalEventDialog.chinhSuaSuKienCa')
+          : t('personalEventDialog.taoSuKienCaNhan')
+      }
+      description={t('personalEventDialog.muiGioHienThiAccounttimezone', { accountTimeZone })}
       focusFallback={focusFallback}
     >
       {open && (
@@ -171,6 +197,7 @@ function PersonalEventBody({
   onSaved: (saved: FixedEventResponse) => void
   onDeleted?: (deletedId: number, scope: EditScope) => void
 }) {
+  const { t } = useTranslation()
   const isEdit = mode === 'edit' && event !== null
   const activeZone =
     event?.timeZone && isValidTimeZone(event.timeZone) ? event.timeZone : accountTimeZone
@@ -251,22 +278,22 @@ function PersonalEventBody({
   function buildPayload(): { payload: FixedEventRequest | null; errors: Record<string, string> } {
     const errors: Record<string, string> = {}
     const trimmedTitle = title.trim()
-    if (!trimmedTitle) errors.title = 'Tiêu đề sự kiện không được để trống.'
-    else if (trimmedTitle.length > 255) errors.title = 'Tiêu đề tối đa 255 ký tự.'
+    if (!trimmedTitle) errors.title = t('personalEventDialog.tieuDeSuKienKhong')
+    else if (trimmedTitle.length > 255) errors.title = t('personalEventDialog.tieuDeToiDa255')
 
     const trimmedUrl = url.trim()
     if (trimmedUrl && !/^https?:\/\/\S+$/i.test(trimmedUrl)) {
-      errors.url = 'URL phải bắt đầu bằng http:// hoặc https://.'
+      errors.url = t('personalEventDialog.urlPhaiBatDauBang')
     }
 
     if (recurrenceType === 'WEEKLY') {
       if (!startTime || !endTime) {
-        errors.startTime = 'Vui lòng nhập đầy đủ giờ bắt đầu và kết thúc.'
+        errors.startTime = t('personalEventDialog.vuiLongNhapDayDu')
       } else if (startTime >= endTime) {
-        errors.endTime = 'Giờ kết thúc phải sau giờ bắt đầu.'
+        errors.endTime = t('personalEventDialog.gioKetThucPhaiSau')
       }
       if (effectiveFrom && effectiveUntil && effectiveFrom > effectiveUntil) {
-        errors.effectiveUntil = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.'
+        errors.effectiveUntil = t('personalEventDialog.ngayKetThucPhaiTu')
       }
       if (Object.keys(errors).length > 0) return { payload: null, errors }
 
@@ -301,10 +328,10 @@ function PersonalEventBody({
 
     const startIso = fromZonedLocalInput(startAtLocal, eventZone)
     const endIso = fromZonedLocalInput(endAtLocal, eventZone)
-    if (!startIso) errors.startAt = `Thời gian bắt đầu không hợp lệ ở múi giờ ${eventZone}.`
-    if (!endIso) errors.endAt = `Thời gian kết thúc không hợp lệ ở múi giờ ${eventZone}.`
+    if (!startIso) errors.startAt = t('personalEventDialog.thoiGianBatDauKhong', { eventZone })
+    if (!endIso) errors.endAt = t('personalEventDialog.thoiGianKetThucKhong', { eventZone })
     if (startIso && endIso && Date.parse(startIso) >= Date.parse(endIso)) {
-      errors.endAt = 'Thời gian kết thúc phải sau thời gian bắt đầu.'
+      errors.endAt = t('personalEventDialog.thoiGianKetThucPhai')
     }
 
     if (recurrenceType === 'ONCE') {
@@ -333,24 +360,24 @@ function PersonalEventBody({
     // CUSTOM
     const parsedInterval = Number(interval)
     if (!Number.isInteger(parsedInterval) || parsedInterval < 1 || parsedInterval > 366) {
-      errors.interval = 'Chu kỳ lặp phải là số nguyên từ 1 đến 366.'
+      errors.interval = t('personalEventDialog.chuKyLapPhaiLa')
     }
     if (unit === 'WEEK' && weekdays.length === 0) {
-      errors.weekdays = 'Chọn ít nhất một thứ trong tuần.'
+      errors.weekdays = t('personalEventDialog.chonItNhatMotThu')
     }
     if (unit === 'MONTH' && monthMode === 'DAY_OF_MONTH') {
       const md = Number(monthDay)
       if (!Number.isInteger(md) || md < 1 || md > 31) {
-        errors.monthDay = 'Ngày trong tháng phải từ 1 đến 31.'
+        errors.monthDay = t('personalEventDialog.ngayTrongThangPhaiTu')
       }
     }
     if (endMode === 'UNTIL' && !until.trim()) {
-      errors.until = 'Vui lòng chọn ngày kết thúc chuỗi.'
+      errors.until = t('personalEventDialog.vuiLongChonNgayKet')
     }
     if (endMode === 'COUNT') {
       const c = Number(count)
       if (!Number.isInteger(c) || c < 1 || c > 730) {
-        errors.count = 'Số lần lặp phải từ 1 đến 730.'
+        errors.count = t('personalEventDialog.soLanLapPhaiTu')
       }
     }
 
@@ -433,7 +460,7 @@ function PersonalEventBody({
       return
     }
     if (isEdit && scope !== 'ALL' && !selectedOccurrenceKey) {
-      setSubmitError('Hãy chọn một lần cụ thể từ lịch hoặc bản xem trước để sửa theo phạm vi này.')
+      setSubmitError(t('personalEventDialog.hayChonMotLanCu'))
       return
     }
 
@@ -456,7 +483,7 @@ function PersonalEventBody({
   async function handleDelete() {
     if (!isEdit || isSubmitting) return
     if (scope !== 'ALL' && !selectedOccurrenceKey) {
-      setSubmitError('Hãy chọn một lần cụ thể để xóa theo phạm vi này.')
+      setSubmitError(t('personalEventDialog.hayChonMotLanCu2'))
       return
     }
     setIsSubmitting(true)
@@ -482,13 +509,13 @@ function PersonalEventBody({
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
         <Label htmlFor={titleId} className="text-xs font-medium">
-          Tiêu đề sự kiện *
+          {t('personalEventDialog.tieuDeSuKien')}
         </Label>
         <Input
           id={titleId}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="Ví dụ: Họp nhóm hoặc Lịch học cố định"
+          placeholder={t('personalEventDialog.viDuHopNhomHoac')}
           disabled={isSubmitting}
           className="mt-1"
         />
@@ -497,7 +524,7 @@ function PersonalEventBody({
 
       {/* Recurrence type */}
       <div>
-        <Label className="text-xs font-medium">Kiểu lặp lại</Label>
+        <Label className="text-xs font-medium">{t('personalEventDialog.kieuLapLai')}</Label>
         <div className="mt-1 grid grid-cols-3 gap-2">
           {(['ONCE', 'WEEKLY', 'CUSTOM'] as RecurrenceType[]).map((type) => (
             <button
@@ -527,23 +554,23 @@ function PersonalEventBody({
       {recurrenceType === 'WEEKLY' ? (
         <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <div>
-            <Label className="text-xs font-medium">Thứ trong tuần</Label>
-            <select
+            <Label className="text-xs font-medium">{t('personalEventDialog.thuTrongTuan')}</Label>
+            <NativeSelect
               value={dayOfWeek}
               onChange={(e) => setDayOfWeek(Number(e.target.value))}
               disabled={isSubmitting}
-              className="mt-1 flex h-9 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground"
+              className="mt-1"
             >
               {DAY_OF_WEEK_OPTIONS.map((d) => (
                 <option key={d.value} value={d.value}>
                   {d.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">Từ giờ</Label>
+              <Label className="text-xs font-medium">{t('personalEventDialog.tuGio')}</Label>
               <Input
                 type="time"
                 value={startTime}
@@ -556,7 +583,7 @@ function PersonalEventBody({
               )}
             </div>
             <div>
-              <Label className="text-xs font-medium">Đến giờ</Label>
+              <Label className="text-xs font-medium">{t('personalEventDialog.denGio')}</Label>
               <Input
                 type="time"
                 value={endTime}
@@ -569,9 +596,11 @@ function PersonalEventBody({
               )}
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">Hiệu lực từ ngày (tùy chọn)</Label>
+              <Label className="text-xs font-medium">
+                {t('personalEventDialog.hieuLucTuNgayTuy')}
+              </Label>
               <Input
                 type="date"
                 value={effectiveFrom}
@@ -581,7 +610,9 @@ function PersonalEventBody({
               />
             </div>
             <div>
-              <Label className="text-xs font-medium">Đến ngày (tùy chọn)</Label>
+              <Label className="text-xs font-medium">
+                {t('personalEventDialog.denNgayTuyChon')}
+              </Label>
               <Input
                 type="date"
                 value={effectiveUntil}
@@ -597,10 +628,13 @@ function PersonalEventBody({
         </div>
       ) : (
         <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Label className="text-xs font-medium">
-                {recurrenceType === 'CUSTOM' ? 'Lần đầu bắt đầu' : 'Bắt đầu'} ({eventZone})
+                {recurrenceType === 'CUSTOM'
+                  ? t('personalEventDialog.lanDauBatDau')
+                  : t('personalEventDialog.batDau')}{' '}
+                ({eventZone})
               </Label>
               <Input
                 type="datetime-local"
@@ -615,7 +649,10 @@ function PersonalEventBody({
             </div>
             <div>
               <Label className="text-xs font-medium">
-                {recurrenceType === 'CUSTOM' ? 'Lần đầu kết thúc' : 'Kết thúc'} ({eventZone})
+                {recurrenceType === 'CUSTOM'
+                  ? t('personalEventDialog.lanDauKetThuc')
+                  : t('personalEventDialog.ketThuc')}{' '}
+                ({eventZone})
               </Label>
               <Input
                 type="datetime-local"
@@ -636,13 +673,17 @@ function PersonalEventBody({
       {recurrenceType === 'CUSTOM' && (
         <div className="space-y-3 rounded-lg border border-primary/30 bg-accent/30 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-foreground">Quy tắc lặp lại tùy chỉnh</span>
-            <span className="text-[11px] text-muted-foreground">Múi giờ chuỗi: {eventZone}</span>
+            <span className="text-xs font-semibold text-foreground">
+              {t('personalEventDialog.quyTacLapLaiTuy')}
+            </span>
+            <span className="text-[11px] text-muted-foreground">
+              {t('personalEventDialog.muiGioChuoiEventzone', { eventZone })}
+            </span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">Mỗi</Label>
+              <Label className="text-xs font-medium">{t('personalEventDialog.moi')}</Label>
               <Input
                 type="number"
                 min={1}
@@ -657,23 +698,23 @@ function PersonalEventBody({
               )}
             </div>
             <div>
-              <Label className="text-xs font-medium">Đơn vị</Label>
-              <select
+              <Label className="text-xs font-medium">{t('personalEventDialog.donVi')}</Label>
+              <NativeSelect
                 value={unit}
                 onChange={(e) => setUnit(e.target.value as RecurrenceUnit)}
                 disabled={isSubmitting}
-                className="mt-1 flex h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground"
+                className="mt-1"
               >
-                <option value="DAY">Ngày</option>
-                <option value="WEEK">Tuần</option>
-                <option value="MONTH">Tháng</option>
-              </select>
+                <option value="DAY">{t('personalEventDialog.ngay')}</option>
+                <option value="WEEK">{t('personalEventDialog.tuan')}</option>
+                <option value="MONTH">{t('personalEventDialog.thang')}</option>
+              </NativeSelect>
             </div>
           </div>
 
           {unit === 'WEEK' && (
             <div>
-              <Label className="text-xs font-medium">Lặp vào các thứ</Label>
+              <Label className="text-xs font-medium">{t('personalEventDialog.lapVaoCacThu')}</Label>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {DAY_OF_WEEK_OPTIONS.map((d) => {
                   const selected = weekdays.includes(d.value)
@@ -702,7 +743,9 @@ function PersonalEventBody({
 
           {unit === 'MONTH' && (
             <div className="space-y-2">
-              <Label className="text-xs font-medium">Kiểu lặp theo tháng</Label>
+              <Label className="text-xs font-medium">
+                {t('personalEventDialog.kieuLapTheoThang')}
+              </Label>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -714,7 +757,7 @@ function PersonalEventBody({
                       : 'border-border bg-background text-muted-foreground',
                   )}
                 >
-                  Theo ngày trong tháng
+                  {t('personalEventDialog.theoNgayTrongThang')}
                 </button>
                 <button
                   type="button"
@@ -726,12 +769,12 @@ function PersonalEventBody({
                       : 'border-border bg-background text-muted-foreground',
                   )}
                 >
-                  Theo thứ trong tuần
+                  {t('personalEventDialog.theoThuTrongTuan')}
                 </button>
               </div>
               {monthMode === 'DAY_OF_MONTH' ? (
                 <div>
-                  <Label className="text-xs font-medium">Ngày (1–31)</Label>
+                  <Label className="text-xs font-medium">{t('personalEventDialog.ngay131')}</Label>
                   <Input
                     type="number"
                     min={1}
@@ -746,28 +789,28 @@ function PersonalEventBody({
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2">
-                  <select
+                  <NativeSelect
                     value={nth}
                     onChange={(e) => setNth(Number(e.target.value))}
-                    className="flex h-9 rounded-md border border-muted-foreground/70 bg-background px-2 text-xs text-foreground"
+                    size="sm"
                   >
                     {NTH_OPTIONS.map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>
                     ))}
-                  </select>
-                  <select
+                  </NativeSelect>
+                  <NativeSelect
                     value={nthWeekday}
                     onChange={(e) => setNthWeekday(Number(e.target.value))}
-                    className="flex h-9 rounded-md border border-muted-foreground/70 bg-background px-2 text-xs text-foreground"
+                    size="sm"
                   >
                     {DAY_OF_WEEK_OPTIONS.map((d) => (
                       <option key={d.value} value={d.value}>
                         {d.label}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
               )}
             </div>
@@ -775,13 +818,13 @@ function PersonalEventBody({
 
           {/* End mode */}
           <div className="space-y-2">
-            <Label className="text-xs font-medium">Kết thúc chuỗi</Label>
+            <Label className="text-xs font-medium">{t('personalEventDialog.ketThucChuoi')}</Label>
             <div className="grid grid-cols-3 gap-2">
               {(
                 [
-                  ['NEVER', 'Không kết thúc'],
-                  ['UNTIL', 'Đến ngày'],
-                  ['COUNT', 'Sau N lần'],
+                  ['NEVER', t('personalEventDialog.khongKetThuc')],
+                  ['UNTIL', t('personalEventDialog.denNgay')],
+                  ['COUNT', t('personalEventDialog.sauNLan')],
                 ] as const
               ).map(([modeKey, label]) => (
                 <button
@@ -843,10 +886,16 @@ function PersonalEventBody({
               onClick={() => void handlePreview()}
             >
               <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-              {previewLoading ? 'Đang xem trước…' : 'Xem trước các lần lặp'}
+              {previewLoading
+                ? t('personalEventDialog.dangXemTruoc')
+                : t('personalEventDialog.xemTruocCacLanLap')}
             </Button>
             {selectedOccurrenceKey && (
-              <Badge variant="proposed">Đang chọn lần: {selectedOccurrenceKey}</Badge>
+              <Badge variant="proposed">
+                {t('personalEventDialog.dangChonLanSelectedoccurrencekey', {
+                  selectedOccurrenceKey,
+                })}
+              </Badge>
             )}
           </div>
 
@@ -856,23 +905,28 @@ function PersonalEventBody({
             <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-semibold text-foreground">
-                  Xem trước ({preview.occurrences.length} lần đầu)
+                  {t('personalEventDialog.xemTruocPreviewoccurrencesLanDau', {
+                    previewOccurrences: preview.occurrences.length,
+                  })}
                 </span>
                 {preview.truncated && (
-                  <span className="text-muted-foreground">Còn các lần tiếp theo</span>
+                  <span className="text-muted-foreground">
+                    {t('personalEventDialog.conCacLanTiepTheo')}
+                  </span>
                 )}
               </div>
               {preview.droppedExceptions > 0 && (
                 <div className="flex items-start gap-1.5 rounded-md border border-warning-border bg-warning-soft p-2 text-warning-soft-foreground">
                   <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>
-                    Cảnh báo: Sửa quy tắc này sẽ làm mất {preview.droppedExceptions} thay đổi riêng
-                    lẻ không còn khớp chuỗi mới.
+                    {t('personalEventDialog.canhBaoSuaQuyTac', {
+                      previewDroppedExceptions: preview.droppedExceptions,
+                    })}
                   </span>
                 </div>
               )}
               {preview.occurrences.length === 0 ? (
-                <p className="text-muted-foreground">Không có lần lặp nào được sinh ra.</p>
+                <p className="text-muted-foreground">{t('personalEventDialog.khongCoLanLapNao')}</p>
               ) : (
                 <ul className="max-h-36 space-y-1 overflow-y-auto">
                   {preview.occurrences.map((occ) => {
@@ -883,8 +937,8 @@ function PersonalEventBody({
                         className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 px-2 py-1"
                       >
                         <span>
-                          {formatInstantDisplay(occ.startAt, eventZone)} →{' '}
-                          {formatInstantDisplay(occ.endAt, eventZone)}
+                          {formatInstant(occ.startAt, eventZone)} →{' '}
+                          {formatInstant(occ.endAt, eventZone)}
                         </span>
                         {isEdit && (
                           <button
@@ -900,7 +954,9 @@ function PersonalEventBody({
                                 : 'bg-muted text-muted-foreground hover:text-foreground',
                             )}
                           >
-                            {isPicked ? 'Đã chọn' : 'Chọn lần này'}
+                            {isPicked
+                              ? t('personalEventDialog.daChon')
+                              : t('personalEventDialog.chonLanNay')}
                           </button>
                         )}
                       </li>
@@ -914,17 +970,17 @@ function PersonalEventBody({
       )}
 
       {/* Metadata: location, url, timeZone, note */}
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor={locationId} className="flex items-center gap-1 text-xs font-medium">
             <MapPin aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-            Địa điểm (tùy chọn)
+            {t('personalEventDialog.diaDiemTuyChon')}
           </Label>
           <Input
             id={locationId}
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="Phòng / địa chỉ"
+            placeholder={t('personalEventDialog.phongDiaChi')}
             disabled={isSubmitting}
             className="mt-1"
           />
@@ -932,7 +988,7 @@ function PersonalEventBody({
         <div>
           <Label htmlFor={urlId} className="flex items-center gap-1 text-xs font-medium">
             <Link2 aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-            Link đính kèm (tùy chọn)
+            {t('personalEventDialog.linkDinhKemTuyChon')}
           </Label>
           <Input
             id={urlId}
@@ -946,47 +1002,47 @@ function PersonalEventBody({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor={noteId} className="text-xs font-medium">
-            Mô tả (tùy chọn)
+            {t('personalEventDialog.moTaTuyChon')}
           </Label>
           <Input
             id={noteId}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Ghi chú thêm cho sự kiện"
+            placeholder={t('personalEventDialog.ghiChuThemChoSu')}
             disabled={isSubmitting}
             className="mt-1"
           />
         </div>
         <div>
-          <Label className="text-xs font-medium">Múi giờ sự kiện</Label>
-          <select
+          <Label className="text-xs font-medium">{t('personalEventDialog.muiGioSuKien')}</Label>
+          <NativeSelect
             value={eventZone}
             onChange={(e) => setEventZone(e.target.value)}
             disabled={isSubmitting}
-            className="mt-1 flex h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground"
+            className="mt-1"
           >
             {timezoneOptions(eventZone).map((z) => (
               <option key={z} value={z}>
                 {z}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
       </div>
 
       {/* Scope selector for recurring edits/deletes */}
       {isEdit && event.recurrenceType !== 'ONCE' && (
         <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-          <Label className="text-xs font-medium">Phạm vi áp dụng khi sửa / xóa</Label>
+          <Label className="text-xs font-medium">{t('personalEventDialog.phamViApDungKhi')}</Label>
           <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
             {(
               [
-                ['THIS_ONLY', 'Chỉ lần này'],
-                ['THIS_AND_FOLLOWING', 'Lần này và các lần sau'],
-                ['ALL', 'Toàn bộ chuỗi'],
+                ['THIS_ONLY', t('personalEventDialog.chiLanNay')],
+                ['THIS_AND_FOLLOWING', t('personalEventDialog.lanNayVaCacLan')],
+                ['ALL', t('personalEventDialog.toanBoChuoi')],
               ] as const
             ).map(([scopeVal, label]) => {
               const disabled = scopeVal !== 'ALL' && !selectedOccurrenceKey
@@ -1011,8 +1067,7 @@ function PersonalEventBody({
           </div>
           {!selectedOccurrenceKey && (
             <p className="text-[11px] text-muted-foreground">
-              Bấm &quot;Xem trước các lần lặp&quot; rồi chọn một lần cụ thể để mở khóa tùy chọn
-              &quot;Chỉ lần này&quot; và &quot;Lần này và các lần sau&quot;.
+              {t('personalEventDialog.bamQuotXemTruocCac')}
             </p>
           )}
         </div>
@@ -1040,7 +1095,7 @@ function PersonalEventBody({
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
               >
                 <Trash2 aria-hidden="true" className="h-4 w-4" />
-                Xóa sự kiện
+                {t('personalEventDialog.xoaSuKien')}
               </Button>
             ) : (
               <div className="flex items-center gap-2">
@@ -1051,7 +1106,7 @@ function PersonalEventBody({
                   disabled={isSubmitting}
                   onClick={() => void handleDelete()}
                 >
-                  Xác nhận xóa
+                  {t('personalEventDialog.xacNhanXoa')}
                 </Button>
                 <Button
                   type="button"
@@ -1060,7 +1115,7 @@ function PersonalEventBody({
                   disabled={isSubmitting}
                   onClick={() => setConfirmDelete(false)}
                 >
-                  Hủy xóa
+                  {t('personalEventDialog.huyXoa')}
                 </Button>
               </div>
             ))}
@@ -1068,11 +1123,11 @@ function PersonalEventBody({
 
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
-            Hủy
+            {t('personalEventDialog.huy')}
           </Button>
           <Button type="submit" disabled={isSubmitting}>
             <Save aria-hidden="true" className="h-4 w-4" />
-            {isSubmitting ? 'Đang lưu…' : 'Lưu sự kiện'}
+            {isSubmitting ? t('personalEventDialog.dangLuu') : t('personalEventDialog.luuSuKien')}
           </Button>
         </div>
       </div>

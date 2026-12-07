@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { CheckSquare, Search, Square, X } from 'lucide-react'
 
@@ -35,6 +36,7 @@ export function ParticipantPicker({
   disabled = false,
   errorMessage,
 }: ParticipantPickerProps) {
+  const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const searchId = useId()
   const labelId = useId()
@@ -104,10 +106,13 @@ export function ParticipantPicker({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span id={labelId} className="text-sm font-medium text-foreground">
-            Thành viên tham gia
+            {t('participantPicker.thanhVienThamGia')}
           </span>
           <Badge variant={selectedIds.length > 0 ? 'neutral' : 'danger'}>
-            Đã chọn {selectedIds.length}/{activeMembers.length}
+            {t('participantPicker.daChonSelectedidsActivemembers', {
+              selectedIds: selectedIds.length,
+              activeMembers: activeMembers.length,
+            })}
           </Badge>
         </div>
 
@@ -122,12 +127,12 @@ export function ParticipantPicker({
           {allSelected ? (
             <>
               <Square aria-hidden="true" className="size-4" />
-              Bỏ chọn tất cả
+              {t('participantPicker.boChonTatCa')}
             </>
           ) : (
             <>
               <CheckSquare aria-hidden="true" className="size-4" />
-              Chọn tất cả
+              {t('participantPicker.chonTatCa')}
             </>
           )}
         </Button>
@@ -135,7 +140,7 @@ export function ParticipantPicker({
 
       <div className="relative mt-3">
         <label htmlFor={searchId} className="sr-only">
-          Tìm thành viên theo tên hoặc email
+          {t('participantPicker.timThanhVienTheoTen')}
         </label>
         <Search
           aria-hidden="true"
@@ -147,14 +152,14 @@ export function ParticipantPicker({
           value={query}
           disabled={disabled}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm theo tên hoặc email…"
+          placeholder={t('participantPicker.timTheoTenHoacEmail')}
           aria-describedby={errorMessage ? errorId : undefined}
           className="pl-9 pr-9"
         />
         {query && (
           <button
             type="button"
-            aria-label="Xóa từ khóa tìm kiếm"
+            aria-label={t('participantPicker.xoaTuKhoaTimKiem')}
             onClick={() => setQuery('')}
             className="absolute top-1/2 right-2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
@@ -165,23 +170,23 @@ export function ParticipantPicker({
 
       {activeMembers.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Nhóm chưa có thành viên đang hoạt động.
+          {t('participantPicker.nhomChuaCoThanhVien')}
         </p>
       ) : filteredMembers.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          Không tìm thấy thành viên phù hợp với &ldquo;{query.trim()}&rdquo;.
+          {t('participantPicker.khongTimThayThanhVien', { queryTrim: query.trim() })}
         </p>
       ) : (
         <ul
-          role="group"
           aria-labelledby={labelId}
-          className="mt-3 grid max-h-52 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2"
+          className="mt-3 grid grid-cols-1 max-h-52 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2"
         >
           {filteredMembers.map((member, index) => {
             const userId = member.userId as number
             const checked = selectedSet.has(userId)
-            const name = memberName(member, 'Thành viên')
-            const displayName = userId === myUserId ? `${name} (bạn)` : name
+            const name = memberName(member, t('participantPicker.thanhVien'))
+            const displayName =
+              userId === myUserId ? t('participantPicker.nameBan', { name }) : name
             const showEmail = Boolean(member.email && member.email !== name)
 
             return (
@@ -234,7 +239,9 @@ export function ParticipantPicker({
                         : 'border-border bg-background text-muted-foreground hover:text-foreground',
                     )}
                   >
-                    {requiredSet.has(userId) ? 'Bắt buộc' : 'Tùy chọn'}
+                    {requiredSet.has(userId)
+                      ? t('participantPicker.batBuoc')
+                      : t('participantPicker.tuyChon')}
                   </button>
                 )}
               </li>

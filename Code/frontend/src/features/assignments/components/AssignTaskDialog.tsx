@@ -1,3 +1,7 @@
+import { networkMessage } from '@/i18n/messages'
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { RefreshCw, Send } from 'lucide-react'
 
@@ -31,7 +35,6 @@ import {
 import { createAssignment, refreshAssignments, type RefreshResult } from '../groupAssignmentsStore'
 import { MemberCombobox } from './MemberCombobox'
 
-const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
 const EMPTY_FORM: NewTaskForm = {
   title: '',
   description: '',
@@ -45,20 +48,20 @@ const EMPTY_FORM: NewTaskForm = {
 
 /** Text for a definite create failure (the list was reloaded first for 403/404/409). */
 function createErrorText(error: unknown): string {
-  if (!(error instanceof ApiError)) return NETWORK
+  if (!(error instanceof ApiError)) return networkMessage()
   switch (error.code) {
     case 'INVALID_INPUT':
-      return 'Không giao được việc. Hãy kiểm tra thông tin; người nhận phải là thành viên có tài khoản đang hoạt động.'
+      return i18n.t('assignTaskDialog.khongGiaoDuocViecHay')
     case 'FORBIDDEN':
-      return 'Bạn không còn là trưởng nhóm. Thông tin nhóm đã được tải lại.'
+      return i18n.t('assignTaskDialog.banKhongConLaTruong')
     case 'RESOURCE_NOT_FOUND':
-      return 'Không tìm thấy nhóm. Thông tin đã được tải lại.'
+      return i18n.t('assignTaskDialog.khongTimThayNhomThong')
     case 'ASSIGNMENT_ALREADY_ACTIVE':
-      return 'Công việc này đã được giao. Danh sách đã được tải lại.'
+      return i18n.t('assignTaskDialog.congViecNayDaDuoc')
     case 'DATA_CONFLICT':
-      return 'Dữ liệu vừa thay đổi. Danh sách đã được tải lại.'
+      return i18n.t('assignTaskDialog.duLieuVuaThayDoi')
     default:
-      return `Không giao được việc (${error.status}). Vui lòng thử lại.`
+      return i18n.t('assignTaskDialog.khongGiaoDuocViecErrorstatus', { errorStatus: error.status })
   }
 }
 
@@ -75,15 +78,18 @@ function serverFieldErrors(error: unknown): NewTaskErrors {
       continue
     }
     const name = key.split('.').pop() ?? key
-    if (name === 'title') result.title = 'Tiêu đề không hợp lệ (tối đa 255 ký tự).'
-    else if (name === 'description') result.description = msg || 'Mô tả tối đa 5000 ký tự.'
-    else if (name === 'priority') result.priority = 'Mức ưu tiên không hợp lệ.'
-    else if (name === 'category') result.category = 'Loại công việc không hợp lệ.'
+    if (name === 'title') result.title = i18n.t('assignTaskDialog.tieuDeKhongHopLe')
+    else if (name === 'description')
+      result.description = msg || i18n.t('assignTaskDialog.moTaToiDa5000')
+    else if (name === 'priority') result.priority = i18n.t('assignTaskDialog.mucUuTienKhongHop')
+    else if (name === 'category') result.category = i18n.t('assignTaskDialog.loaiCongViecKhongHop')
     else if (name === 'categoryOtherLabel') {
-      result.categoryOtherLabel = msg || 'Tên loại Khác không hợp lệ (tối đa 80 ký tự).'
-    } else if (name === 'estimatedDurationMinutes') result.duration = 'Thời lượng không hợp lệ.'
-    else if (name === 'deadline') result.deadline = 'Hạn chót không hợp lệ.'
-    else if (name === 'referenceLinks') result.referenceLinks = msg || 'Liên kết chưa hợp lệ.'
+      result.categoryOtherLabel = msg || i18n.t('assignTaskDialog.tenLoaiKhacKhongHop')
+    } else if (name === 'estimatedDurationMinutes')
+      result.duration = i18n.t('assignTaskDialog.thoiLuongKhongHopLe')
+    else if (name === 'deadline') result.deadline = i18n.t('assignTaskDialog.hanChotKhongHopLe')
+    else if (name === 'referenceLinks')
+      result.referenceLinks = msg || i18n.t('assignTaskDialog.lienKetChuaHopLe')
   }
   if (Object.keys(linkRows).length > 0) result.linkRows = linkRows
   return result
@@ -104,20 +110,15 @@ function SelectField({ id, label, value, onChange, error, children }: SelectFiel
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <select
+      <NativeSelect
         id={id}
         value={value}
         aria-invalid={error ? true : undefined}
         aria-describedby={errorId}
         onChange={(event) => onChange(event.target.value)}
-        className={cn(
-          'h-11 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm outline-none',
-          'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-          'aria-invalid:border-destructive',
-        )}
       >
         {children}
-      </select>
+      </NativeSelect>
       {error && (
         <p id={errorId} className="text-sm text-destructive">
           {error}
@@ -160,6 +161,7 @@ export function AssignTaskDialog({
   onCreated,
   onDraftChange,
 }: AssignTaskDialogProps) {
+  const { t } = useTranslation()
   const currentUser = useCurrentUser()
   const timeZone = resolveTaskTimeZone(
     currentUser.status === 'ready' ? currentUser.user.timezone : undefined,
@@ -210,7 +212,7 @@ export function AssignTaskDialog({
     setRefreshNote(null)
     const nextErrors: NewTaskErrors & { assignee?: string } = {}
     if (assigneeId === null || !candidates.some((member) => member.userId === assigneeId)) {
-      nextErrors.assignee = 'Chọn người nhận việc.'
+      nextErrors.assignee = t('assignTaskDialog.chonNguoiNhanViec')
     }
     const built = buildNewTask(form, groupId, (local) => deadlineFromInput(local, timeZone))
     if (!built.ok) Object.assign(nextErrors, built.errors)
@@ -232,9 +234,9 @@ export function AssignTaskDialog({
       onOpenChange(false)
       onCreated(result.listRefresh)
     } else if (result.status === 'busy') {
-      setFormError('Đang tải lại danh sách. Vui lòng đợi rồi gửi lại.')
+      setFormError(t('assignTaskDialog.dangTaiLaiDanhSach'))
     } else if (result.status === 'locked') {
-      setFormError('Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.')
+      setFormError(t('assignTaskDialog.quyenCuaBanDangDuoc'))
     } else if (result.status === 'unconfirmed') {
       setUnconfirmed(true)
     } else if (result.status === 'error') {
@@ -255,11 +257,11 @@ export function AssignTaskDialog({
     if (result === 'ok') {
       onOpenChange(false)
     } else if (result === 'locked') {
-      setRefreshNote('Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.')
+      setRefreshNote(t('assignTaskDialog.quyenCuaBanDangDuoc'))
     } else if (result === 'error') {
-      setRefreshNote('Chưa tải lại được danh sách. Vui lòng thử lại.')
+      setRefreshNote(t('assignTaskDialog.chuaTaiLaiDuocDanh'))
     } else if (result === 'lost') {
-      setRefreshNote('Bạn không còn quyền xem danh sách giao việc của nhóm này.')
+      setRefreshNote(t('assignTaskDialog.banKhongConQuyenXem'))
     }
   }
 
@@ -270,8 +272,8 @@ export function AssignTaskDialog({
     <GroupDialog
       open={open}
       onOpenChange={handleOpenChange}
-      title="Giao việc mới"
-      description="Tạo công việc cho nhóm và giao ngay cho một thành viên."
+      title={t('assignTaskDialog.giaoViecMoi')}
+      description={t('assignTaskDialog.taoCongViecChoNhom')}
     >
       <div className="max-h-[75vh] overflow-y-auto pr-1">
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
@@ -281,11 +283,7 @@ export function AssignTaskDialog({
               role="alert"
               className="space-y-3 rounded-md border border-border bg-muted px-3 py-3 text-sm text-foreground"
             >
-              <p>
-                Chưa xác nhận được kết quả giao việc: công việc có thể đã được tạo. Hãy tải lại danh
-                sách để kiểm tra trước khi gửi lại; gửi lại có thể tạo công việc trùng. Bản nháp của
-                bạn được giữ nguyên khi xem danh sách.
-              </p>
+              <p>{t('assignTaskDialog.chuaXacNhanDuocKet')}</p>
               <Button
                 type="button"
                 variant="outline"
@@ -294,7 +292,7 @@ export function AssignTaskDialog({
                 onClick={() => void handleRefresh()}
               >
                 <RefreshCw aria-hidden="true" />
-                {refreshing ? 'Đang tải…' : 'Tải lại và xem danh sách'}
+                {refreshing ? t('assignTaskDialog.dangTai') : t('assignTaskDialog.taiLaiVaXemDanh')}
               </Button>
             </div>
           )}
@@ -306,7 +304,7 @@ export function AssignTaskDialog({
           <fieldset disabled={submitting} className="m-0 min-w-0 space-y-4 border-0 p-0">
             <MemberCombobox
               id="assign-assignee"
-              label="Giao cho"
+              label={t('assignTaskDialog.assignTo')}
               members={members}
               myUserId={myUserId}
               selectedUserId={assigneeId}
@@ -316,7 +314,7 @@ export function AssignTaskDialog({
             />
             <FormField
               id="assign-title"
-              label="Tiêu đề"
+              label={t('assignTaskDialog.tieuDe')}
               value={form.title}
               onChange={(event) => setField('title', event.target.value)}
               error={errors.title}
@@ -324,7 +322,7 @@ export function AssignTaskDialog({
             />
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label htmlFor="assign-description">Mô tả (tùy chọn)</Label>
+                <Label htmlFor="assign-description">{t('assignTaskDialog.moTaTuyChon')}</Label>
                 <span className="text-xs text-muted-foreground">
                   {codePointCount(descriptionText.trim())}/{GROUP_TASK_DESCRIPTION_MAX}
                 </span>
@@ -333,7 +331,7 @@ export function AssignTaskDialog({
                 id="assign-description"
                 rows={3}
                 value={descriptionText}
-                placeholder="Mô tả chi tiết yêu cầu công việc..."
+                placeholder={t('assignTaskDialog.moTaChiTietYeu')}
                 aria-invalid={errors.description ? true : undefined}
                 onChange={(event) => setField('description', event.target.value)}
                 className={cn(
@@ -346,10 +344,10 @@ export function AssignTaskDialog({
                 <p className="text-sm text-destructive">{errors.description}</p>
               )}
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <SelectField
                 id="assign-priority"
-                label="Mức ưu tiên"
+                label={t('assignTaskDialog.mucUuTien')}
                 value={form.priority}
                 onChange={(value) => setField('priority', value)}
                 error={errors.priority}
@@ -377,7 +375,7 @@ export function AssignTaskDialog({
               />
               <FormField
                 id="assign-duration"
-                label="Thời lượng (phút)"
+                label={t('assignTaskDialog.thoiLuongPhut')}
                 type="number"
                 inputMode="numeric"
                 min={1}
@@ -389,13 +387,15 @@ export function AssignTaskDialog({
               <div className="space-y-1">
                 <FormField
                   id="assign-deadline"
-                  label="Hạn chót (tùy chọn)"
+                  label={t('assignTaskDialog.hanChotTuyChon')}
                   type="datetime-local"
                   value={form.deadline}
                   onChange={(event) => setField('deadline', event.target.value)}
                   error={errors.deadline}
                 />
-                <p className="text-xs text-muted-foreground">Theo múi giờ {timeZone}</p>
+                <p className="text-xs text-muted-foreground">
+                  {t('assignTaskDialog.theoMuiGioTimezone', { timeZone })}
+                </p>
               </div>
             </div>
 
@@ -417,7 +417,7 @@ export function AssignTaskDialog({
               disabled={submitting}
               onClick={() => handleOpenChange(false)}
             >
-              Hủy
+              {t('assignTaskDialog.huy')}
             </Button>
             <Button
               type="submit"
@@ -425,7 +425,11 @@ export function AssignTaskDialog({
               disabled={pendingWrite || submitting || refreshing || listPending}
             >
               <Send aria-hidden="true" />
-              {pendingWrite || submitting ? 'Đang giao…' : unconfirmed ? 'Gửi lại' : 'Giao việc'}
+              {pendingWrite || submitting
+                ? t('assignTaskDialog.dangGiao')
+                : unconfirmed
+                  ? t('assignTaskDialog.guiLai')
+                  : t('assignTaskDialog.giaoViec')}
             </Button>
           </div>
         </form>

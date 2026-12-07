@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { useSyncExternalStore } from 'react'
 
 import { ApiError } from '@/lib/apiClient'
@@ -44,7 +45,9 @@ export type GroupDashboardState =
     }
   | { status: 'ready'; data: NormalizedGroupDashboard }
 
-export const EMPTY_COMPLETION_RATE_LABEL = 'Chưa có công việc để tính tỷ lệ'
+export function emptyCompletionRateLabel(): string {
+  return i18n.t('groupDashboardStore.emptyRate')
+}
 
 const IDLE: GroupDashboardState = { status: 'idle' }
 const LOADING: GroupDashboardState = { status: 'loading' }
@@ -105,7 +108,7 @@ export function normalizeGroupDashboard(
 }
 
 export function formatGroupCompletionRate(rate: number | null): string {
-  if (rate === null) return EMPTY_COMPLETION_RATE_LABEL
+  if (rate === null) return emptyCompletionRateLabel()
   const percent = Math.max(0, Math.min(100, Math.round(rate * 100)))
   return `${percent}%`
 }

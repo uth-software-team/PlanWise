@@ -1,3 +1,5 @@
+import i18n from 'i18next'
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, Crown, LogOut, Plus, RefreshCw, UserMinus } from 'lucide-react'
@@ -36,7 +38,6 @@ import { LeaveGroupDialog } from './LeaveGroupDialog'
 import { MemberList } from './MemberList'
 
 const MEMBERS_HEADING_ID = 'members-heading'
-const DETAIL_DESCRIPTION = 'Theo dõi thành viên và phân công công việc của nhóm.'
 
 type MemberAction = { kind: 'transfer' | 'remove'; member: GroupMember; name: string }
 
@@ -63,19 +64,21 @@ function parseGroupId(raw: string | undefined): number | null {
 }
 
 function BackLink() {
+  const { t } = useTranslation()
   return (
     <Link
       to="/groups"
       className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
     >
       <ChevronLeft aria-hidden="true" className="size-4" />
-      Tất cả nhóm
+      {t('groupDetailPage.tatCaNhom')}
     </Link>
   )
 }
 
 /** Group detail (team design 03.09.34, FE-GR-01a): group info, members, and the email invitation panel for the LEADER. */
 export function GroupDetailPage() {
+  const { t } = useTranslation()
   const groupId = parseGroupId(useParams().groupId)
 
   useEffect(() => {
@@ -84,16 +87,21 @@ export function GroupDetailPage() {
   }, [groupId])
 
   if (groupId === null) {
-    return <GroupMessage message="Không tìm thấy nhóm." />
+    return <GroupMessage message={t('groupDetailPage.khongTimThayNhom')} />
   }
   return <GroupDetailView />
 }
 
 function GroupMessage({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t } = useTranslation()
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
       <BackLink />
-      <PageHeader className="mt-2" eyebrow="Không gian cộng tác" title="Nhóm" />
+      <PageHeader
+        className="mt-2"
+        eyebrow={t('groupDetailPage.khongGianCongTac')}
+        title={t('groupDetailPage.nhom')}
+      />
       <div
         role="alert"
         className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-6"
@@ -102,11 +110,11 @@ function GroupMessage({ message, onRetry }: { message: string; onRetry?: () => v
         {onRetry ? (
           <Button variant="outline" className="h-11" onClick={onRetry}>
             <RefreshCw aria-hidden="true" />
-            Thử lại
+            {t('groupDetailPage.thuLai')}
           </Button>
         ) : (
           <Button asChild variant="outline" className="h-11">
-            <Link to="/groups">Về danh sách nhóm</Link>
+            <Link to="/groups">{t('groupDetailPage.veDanhSachNhom')}</Link>
           </Button>
         )}
       </div>
@@ -115,6 +123,7 @@ function GroupMessage({ message, onRetry }: { message: string; onRetry?: () => v
 }
 
 function GroupDetailView() {
+  const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTaskId = parseGroupId(searchParams.get('taskId') ?? undefined)
   const clearRequestedTaskId = useCallback(() => {
@@ -147,9 +156,13 @@ function GroupDetailView() {
     return (
       <section aria-labelledby="page-title" aria-busy="true" className="mx-auto w-full max-w-6xl">
         <BackLink />
-        <PageHeader className="mt-2" eyebrow="Không gian cộng tác" title="Nhóm" />
+        <PageHeader
+          className="mt-2"
+          eyebrow={t('groupDetailPage.khongGianCongTac')}
+          title={t('groupDetailPage.nhom')}
+        />
         <p className="mt-6 rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Đang tải thông tin nhóm…
+          {t('groupDetailPage.dangTaiThongTinNhom')}
         </p>
       </section>
     )
@@ -183,11 +196,11 @@ function GroupDetailView() {
           variant="outline"
           className="h-11"
           disabled={pendingWrite}
-          aria-label={`Chuyển quyền trưởng nhóm cho ${name}`}
+          aria-label={t('groupDetailPage.chuyenQuyenTruongNhomCho', { name })}
           onClick={() => openAction({ kind: 'transfer', member, name })}
         >
           <Crown aria-hidden="true" />
-          Chuyển quyền
+          {t('groupDetailPage.chuyenQuyen')}
         </Button>
         {/* Icon only, as in the team design; the aria-label names the action and the member. */}
         <Button
@@ -195,8 +208,8 @@ function GroupDetailView() {
           size="icon"
           className="size-11 text-destructive hover:text-destructive"
           disabled={pendingWrite}
-          aria-label={`Xóa ${name} khỏi nhóm`}
-          title="Xóa khỏi nhóm"
+          aria-label={t('groupDetailPage.xoaNameKhoiNhom', { name })}
+          title={t('groupDetailPage.xoaKhoiNhom')}
           onClick={() => openAction({ kind: 'remove', member, name })}
         >
           <UserMinus aria-hidden="true" />
@@ -218,9 +231,9 @@ function GroupDetailView() {
       <BackLink />
       <PageHeader
         className="mt-2"
-        eyebrow="Không gian cộng tác"
+        eyebrow={t('groupDetailPage.khongGianCongTac')}
         title={group.groupName}
-        description={DETAIL_DESCRIPTION}
+        description={i18n.t('groupDetailPage.detailDescription')}
         actions={
           <>
             {myId !== undefined && myRole && (
@@ -231,7 +244,7 @@ function GroupDetailView() {
                 onClick={() => setLeaveOpen(true)}
               >
                 <LogOut aria-hidden="true" />
-                Rời nhóm
+                {t('groupDetailPage.roiNhom')}
               </Button>
             )}
             {assignments && (
@@ -243,7 +256,7 @@ function GroupDetailView() {
                 onClick={() => setAssignOpen(true)}
               >
                 <Plus aria-hidden="true" />
-                Phân công công việc
+                {t('groupDetailPage.phanCongCongViec')}
               </Button>
             )}
           </>
@@ -268,7 +281,7 @@ function GroupDetailView() {
       {/* Team design 03.09.34: assignments on the left (LEADER only here), members on the right. */}
       <div
         className={cn(
-          'mt-6 grid items-start gap-6',
+          'mt-6 grid grid-cols-1 items-start gap-6',
           assignments && 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]',
         )}
       >
@@ -289,9 +302,11 @@ function GroupDetailView() {
               tabIndex={-1}
               className="text-lg font-semibold text-foreground focus-visible:outline-none"
             >
-              Thành viên
+              {t('groupDetailPage.thanhVien')}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">{members.length} người trong nhóm</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t('groupDetailPage.membersNguoiTrongNhom', { members: members.length })}
+            </p>
             <div className="mt-4">
               <MemberList
                 members={members}
@@ -350,8 +365,16 @@ function GroupDetailView() {
         <ConfirmDialog
           open={actionOpen}
           onOpenChange={setActionOpen}
-          title={action.kind === 'transfer' ? 'Chuyển quyền trưởng nhóm' : 'Xóa thành viên'}
-          confirmLabel={action.kind === 'transfer' ? 'Chuyển quyền' : 'Xóa khỏi nhóm'}
+          title={
+            action.kind === 'transfer'
+              ? t('groupDetailPage.chuyenQuyenTruongNhom')
+              : t('groupDetailPage.xoaThanhVien')
+          }
+          confirmLabel={
+            action.kind === 'transfer'
+              ? t('groupDetailPage.chuyenQuyen')
+              : t('groupDetailPage.xoaKhoiNhom')
+          }
           destructive={action.kind === 'remove'}
           busy={pendingWrite}
           onConfirm={() => confirmAction(action)}
@@ -360,13 +383,13 @@ function GroupDetailView() {
           <p className="text-sm text-foreground">
             {action.kind === 'transfer' ? (
               <>
-                <strong className="font-semibold">{action.name}</strong> sẽ trở thành trưởng nhóm.
-                Sau khi chuyển, bạn sẽ trở thành thành viên.
+                <strong className="font-semibold">{action.name}</strong>{' '}
+                {t('groupDetailPage.seTroThanhTruongNhom')}
               </>
             ) : (
               <>
-                <strong className="font-semibold">{action.name}</strong> sẽ không còn xem được nhóm.
-                Bạn có thể mời lại sau.
+                <strong className="font-semibold">{action.name}</strong>{' '}
+                {t('groupDetailPage.seKhongConXemDuoc')}
               </>
             )}
           </p>

@@ -1,3 +1,5 @@
+import { useAccountZone } from '@/features/auth/session'
+import { formatInstant } from '@/lib/datetime'
 import { useEffect, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -18,12 +20,6 @@ import {
 } from '../invitationInboxStore'
 import { invitationStatusLabel, invitationStatusVariant } from '../labels'
 
-function formatTime(iso: string | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('vi-VN')
-}
-
 /** "Lời mời vào nhóm" (WP-2a): the signed-in user's PENDING invitations. Accept or decline on the detail page. */
 export function InvitationsInboxPage() {
   const token = useSyncExternalStore(subscribeToken, getToken)
@@ -33,6 +29,7 @@ export function InvitationsInboxPage() {
 
 function InvitationsInbox() {
   const { t } = useTranslation()
+  const zone = useAccountZone()
   const { status, items, page, totalPages, error } = useInvitationInbox()
 
   useEffect(() => openInvitationInbox(), [])
@@ -46,7 +43,7 @@ function InvitationsInbox() {
         className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
-        Tất cả nhóm
+        {t('invitationsInboxPage.tatCaNhom')}
       </Link>
       <PageHeader
         className="mt-2"
@@ -91,7 +88,7 @@ function InvitationsInbox() {
               className="h-11"
               onClick={reloadInvitationInbox}
             >
-              Thử lại
+              {t('invitationsInboxPage.thuLai')}
             </Button>
           </div>
         )}
@@ -114,13 +111,17 @@ function InvitationsInbox() {
                 >
                   <span className="min-w-0">
                     <span className="block truncate font-semibold text-foreground">
-                      {invitation.groupName || 'Nhóm'}
+                      {invitation.groupName || t('invitationsInboxPage.nhom')}
                     </span>
                     <span className="mt-1 block text-sm text-muted-foreground">
                       {invitation.inviterDisplayName
-                        ? `${invitation.inviterDisplayName} đã mời bạn`
-                        : 'Bạn được mời tham gia'}
-                      {invitation.createdAt ? ` · ${formatTime(invitation.createdAt)}` : ''}
+                        ? t('invitationsInboxPage.invitationinviterdisplaynameDaMoiBan', {
+                            invitationInviterDisplayName: invitation.inviterDisplayName,
+                          })
+                        : t('invitationsInboxPage.banDuocMoiThamGia')}
+                      {invitation.createdAt
+                        ? ` · ${formatInstant(invitation.createdAt, zone)}`
+                        : ''}
                     </span>
                   </span>
                   <Badge variant={invitationStatusVariant(invitation.status)}>
@@ -134,7 +135,7 @@ function InvitationsInbox() {
 
         {totalPages > 1 && (
           <nav
-            aria-label="Phân trang lời mời"
+            aria-label={t('invitationsInboxPage.phanTrangLoiMoi')}
             className="mt-6 flex items-center justify-between gap-3"
           >
             <Button
@@ -145,10 +146,10 @@ function InvitationsInbox() {
               onClick={() => goToInvitationPage(page - 1)}
             >
               <ChevronLeft aria-hidden="true" />
-              Trang trước
+              {t('invitationsInboxPage.trangTruoc')}
             </Button>
             <span className="text-sm text-muted-foreground">
-              Trang {page + 1} / {totalPages}
+              {t('common.pageOf', { page: page + 1, total: totalPages })}
             </span>
             <Button
               type="button"
@@ -157,7 +158,7 @@ function InvitationsInbox() {
               disabled={page + 1 >= totalPages || status === 'loading'}
               onClick={() => goToInvitationPage(page + 1)}
             >
-              Trang sau
+              {t('common.nextPage')}
               <ChevronRight aria-hidden="true" />
             </Button>
           </nav>

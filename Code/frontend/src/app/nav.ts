@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import {
   Bell,
   CalendarCheck2,
@@ -26,51 +27,79 @@ export const DEFAULT_APP_PATH = '/tasks'
 const MAIN_PAGES: NavItem[] = [
   {
     path: '/overview',
-    label: 'Tổng quan',
+    get label() {
+      return i18n.t('navItems.tongQuan')
+    },
     icon: LayoutGrid,
-    description: 'Tổng quan công việc và lịch trong tuần.',
+    get description() {
+      return i18n.t('navItems.tongQuanCongViecVa')
+    },
     inNav: true,
   },
   {
     path: '/tasks',
-    label: 'Công việc',
+    get label() {
+      return i18n.t('navItems.congViec')
+    },
     icon: ListTodo,
-    description: 'Theo dõi tiến độ và ưu tiên điều quan trọng nhất.',
+    get description() {
+      return i18n.t('navItems.theoDoiTienDoVa')
+    },
     inNav: true,
   },
   {
     path: '/schedule',
-    label: 'Lịch biểu',
+    get label() {
+      return i18n.t('navItems.lichBieu')
+    },
     icon: CalendarDays,
-    description: 'Lịch làm việc và các phiên đã lên kế hoạch.',
+    get description() {
+      return i18n.t('navItems.lichLamViecVaCac')
+    },
     inNav: true,
   },
   {
     path: '/events',
-    label: 'Sự kiện',
+    get label() {
+      return i18n.t('navItems.suKien')
+    },
     icon: CalendarCheck2,
-    description: 'Sự kiện cá nhân, lịch lặp tùy chỉnh và lịch chung của tôi.',
+    get description() {
+      return i18n.t('navItems.suKienCaNhanLich')
+    },
     inNav: true,
   },
   {
     path: '/groups',
-    label: 'Nhóm',
+    get label() {
+      return i18n.t('navItems.nhom')
+    },
     icon: Users,
-    description: 'Nhóm, thành viên và công việc được giao.',
+    get description() {
+      return i18n.t('navItems.nhomThanhVienVaCong')
+    },
     inNav: true,
   },
   {
     path: '/ai',
-    label: 'Trợ lý AI',
+    get label() {
+      return i18n.t('navItems.troLyAi')
+    },
     icon: Sparkles,
-    description: 'Gợi ý từ AI để bạn xem lại trước khi lưu.',
+    get description() {
+      return i18n.t('navItems.goiYTuAiDe')
+    },
     inNav: true,
   },
   {
     path: '/notifications',
-    label: 'Thông báo',
+    get label() {
+      return i18n.t('navItems.thongBao')
+    },
     icon: Bell,
-    description: 'Thông báo về công việc, lịch và nhóm.',
+    get description() {
+      return i18n.t('navItems.thongBaoVeCongViec')
+    },
     inNav: false,
   },
 ]
@@ -79,9 +108,13 @@ const MAIN_PAGES: NavItem[] = [
 const SECONDARY_PAGES: NavItem[] = [
   {
     path: '/settings',
-    label: 'Cài đặt',
+    get label() {
+      return i18n.t('navItems.caiDat')
+    },
     icon: Settings,
-    description: 'Hồ sơ và thiết lập tài khoản.',
+    get description() {
+      return i18n.t('navItems.hoSoVaThietLap')
+    },
     inNav: true,
   },
 ]

@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { ApiError, apiRequest, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
 import { checkServerZone, isBeforePlannedEnd, type CompletableSession } from '../calendarTime'
 import type {
@@ -32,25 +33,51 @@ const COMMITTED_STATUSES: ReadonlySet<string> = new Set<CommittedSession['status
 ])
 
 const CONFLICT_REASON_LABEL: Record<string, string> = {
-  SESSION_OVERLAP: 'Trùng giờ với phiên lịch khác',
-  FIXED_EVENT_OVERLAP: 'Trùng giờ với sự kiện cố định',
-  OUTSIDE_AVAILABILITY: 'Nằm ngoài khung giờ rảnh',
-  PAST_TIME: 'Thời gian phiên đã qua hoặc không còn hợp lệ',
-  DEADLINE_EXCEEDED: 'Vượt quá hạn chót của công việc',
-  DURATION_EXCEEDED: 'Tổng thời lượng vượt quá ước tính công việc',
-  TASK_NOT_SCHEDULABLE: 'Công việc không còn đủ điều kiện xếp lịch',
-  INVALID_TIME_RANGE: 'Khoảng thời gian không hợp lệ',
+  get SESSION_OVERLAP() {
+    return i18n.t('scheduleApi.trungGioVoiPhienLich')
+  },
+  get FIXED_EVENT_OVERLAP() {
+    return i18n.t('scheduleApi.trungGioVoiSuKien')
+  },
+  get OUTSIDE_AVAILABILITY() {
+    return i18n.t('scheduleApi.namNgoaiKhungGioRanh')
+  },
+  get PAST_TIME() {
+    return i18n.t('scheduleApi.thoiGianPhienDaQua')
+  },
+  get DEADLINE_EXCEEDED() {
+    return i18n.t('scheduleApi.vuotQuaHanChotCua')
+  },
+  get DURATION_EXCEEDED() {
+    return i18n.t('scheduleApi.tongThoiLuongVuotQua')
+  },
+  get TASK_NOT_SCHEDULABLE() {
+    return i18n.t('scheduleApi.congViecKhongConDu')
+  },
+  get INVALID_TIME_RANGE() {
+    return i18n.t('scheduleApi.khoangThoiGianKhongHop')
+  },
 }
 
 const CONFLICT_CAUSE_LABEL: Record<string, string> = {
-  TASK_UPDATE: 'Do công việc được cập nhật',
-  FIXED_EVENT: 'Do sự kiện cố định thay đổi',
-  AVAILABILITY: 'Do khung giờ rảnh thay đổi',
-  TIMEZONE: 'Do múi giờ tài khoản thay đổi',
+  get TASK_UPDATE() {
+    return i18n.t('scheduleApi.doCongViecDuocCap')
+  },
+  get FIXED_EVENT() {
+    return i18n.t('scheduleApi.doSuKienCoDinh')
+  },
+  get AVAILABILITY() {
+    return i18n.t('scheduleApi.doKhungGioRanhThay')
+  },
+  get TIMEZONE() {
+    return i18n.t('scheduleApi.doMuiGioTaiKhoan')
+  },
 }
 
 export function formatConflictReason(reasonCode: string | undefined, cause?: string): string {
-  const reason = reasonCode ? (CONFLICT_REASON_LABEL[reasonCode] ?? reasonCode) : 'Xung đột lịch'
+  const reason = reasonCode
+    ? (CONFLICT_REASON_LABEL[reasonCode] ?? reasonCode)
+    : i18n.t('scheduleApi.xungDotLich')
   const causeLabel = cause ? CONFLICT_CAUSE_LABEL[cause] : undefined
   return causeLabel ? `${reason} (${causeLabel})` : reason
 }
@@ -358,11 +385,21 @@ export type ManualActionResult =
     }
 
 const WARNING_CODE_LABEL: Record<string, string> = {
-  SESSION_OVERLAP: 'Trùng giờ với phiên khác',
-  FIXED_EVENT_OVERLAP: 'Trùng giờ với sự kiện cố định / lịch nhóm',
-  OUTSIDE_AVAILABILITY: 'Ngoài khung giờ rảnh',
-  DEADLINE_EXCEEDED: 'Sau hạn chót công việc',
-  DURATION_EXCEEDED: 'Vượt thời lượng ước tính còn lại',
+  get SESSION_OVERLAP() {
+    return i18n.t('scheduleApi.trungGioVoiPhienKhac')
+  },
+  get FIXED_EVENT_OVERLAP() {
+    return i18n.t('scheduleApi.trungGioVoiSuKien2')
+  },
+  get OUTSIDE_AVAILABILITY() {
+    return i18n.t('scheduleApi.ngoaiKhungGioRanh')
+  },
+  get DEADLINE_EXCEEDED() {
+    return i18n.t('scheduleApi.sauHanChotCongViec')
+  },
+  get DURATION_EXCEEDED() {
+    return i18n.t('scheduleApi.vuotThoiLuongUocTinh')
+  },
 }
 
 export function formatSessionWarning(warning: SessionWarning): string {
@@ -438,36 +475,34 @@ function proposalMayBeOutdated(err: unknown): boolean {
   )
 }
 
-const PROPOSAL_GONE = 'Đề xuất này không còn khả dụng. Hãy tạo lịch mới nếu cần.'
-
 function describeEditError(err: unknown): string {
   if (err instanceof ApiError && err.code === 'CONSTRAINT_VIOLATION' && err.conflicts.length > 0) {
-    return 'Không lưu được: thời gian mới vi phạm ràng buộc lịch.'
+    return i18n.t('scheduleApi.khongLuuDuocThoiGian')
   }
-  return describeSessionWriteError(err, 'Không cập nhật được phiên.')
+  return describeSessionWriteError(err, i18n.t('scheduleApi.khongCapNhatDuocPhien'))
 }
 
 function describeSessionWriteError(err: unknown, fallback: string): string {
   if (err instanceof ApiError && err.status === 404) {
-    return 'Phiên này không còn trong đề xuất. Đề xuất đã được tải lại.'
+    return i18n.t('scheduleApi.phienNayKhongConTrong')
   }
   if (proposalMayBeOutdated(err)) {
-    return 'Đề xuất vừa thay đổi ở nơi khác. Đã tải lại; hãy kiểm tra rồi thử lại.'
+    return i18n.t('scheduleApi.deXuatVuaThayDoi')
   }
   return describeError(err, fallback)
 }
 
 function describeCompleteSessionError(err: unknown): string {
-  if (!(err instanceof ApiError)) return 'Không hoàn thành được phiên.'
+  if (!(err instanceof ApiError)) return i18n.t('scheduleApi.khongHoanThanhDuocPhien')
   if (err.code === 'STALE_VERSION') {
-    return 'Phiên này vừa được cập nhật ở nơi khác. Lịch đã được tải lại; hãy kiểm tra rồi thử lại.'
+    return i18n.t('scheduleApi.phienNayVuaDuocCap')
   }
   if (err.code === 'DATA_CONFLICT') {
-    return 'Phiên này không đủ điều kiện hoàn thành (hoặc là phiên cũ / công việc đã thay đổi trạng thái).'
+    return i18n.t('scheduleApi.phienNayKhongDuDieu')
   }
-  if (err.status === 403) return 'Bạn không có quyền hoàn thành phiên này.'
-  if (err.status === 404) return 'Không tìm thấy phiên lịch này. Lịch đã được tải lại.'
-  return describeError(err, 'Không hoàn thành được phiên.')
+  if (err.status === 403) return i18n.t('scheduleApi.banKhongCoQuyenHoan')
+  if (err.status === 404) return i18n.t('scheduleApi.khongTimThayPhienLich')
+  return describeError(err, i18n.t('scheduleApi.khongHoanThanhDuocPhien'))
 }
 
 /**
@@ -615,7 +650,7 @@ export function createScheduleController(
         proposalError: null,
         proposalRestoring: false,
         staleRecovery: null,
-        pageError: 'Đề xuất này không còn khả dụng. Hãy tạo lịch mới nếu cần.',
+        pageError: i18n.t('scheduleApi.deXuatNayKhongCon'),
       })
     }
     const failed = (message: string): void => {
@@ -632,7 +667,7 @@ export function createScheduleController(
           typeof batch.version !== 'number' ||
           batch.version <= rejectedVersion
         ) {
-          return failed('Chưa tải được phiên bản mới nhất của đề xuất này.')
+          return failed(i18n.t('scheduleApi.chuaTaiDuocPhienBan'))
         }
         proposalTicket++
         previewTicket++
@@ -657,7 +692,7 @@ export function createScheduleController(
       (err: unknown) => {
         if (run !== recoveryTicket || !isCurrent(owner)) return
         if (err instanceof ApiError && err.status === 404) return gone()
-        failed(describeError(err, 'Không kết nối được máy chủ.'))
+        failed(describeError(err, i18n.t('scheduleApi.khongKetNoiDuocMay')))
       },
     )
   }
@@ -678,7 +713,7 @@ export function createScheduleController(
         proposal: null,
         proposalError: null,
         proposalRestoring: false,
-        pageError: PROPOSAL_GONE,
+        pageError: i18n.t('scheduleApi.proposalGone'),
       })
     }
     scheduleApi.getProposal(proposalId).then(
@@ -706,7 +741,9 @@ export function createScheduleController(
         if (run !== proposalTicket || !isCurrent(owner)) return
         if (err instanceof ApiError && err.status === 404) return gone()
         set({
-          proposalError: `Không tải lại được đề xuất. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+          proposalError: i18n.t('scheduleApi.proposalReloadFailed', {
+            reason: describeError(err, i18n.t('scheduleApi.serverUnreachable')),
+          }),
         })
       },
     )
@@ -753,7 +790,9 @@ export function createScheduleController(
         set({
           calendar: {
             status: 'error',
-            message: `Lịch không khả dụng. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+            message: i18n.t('scheduleApi.calendarUnavailable', {
+              reason: describeError(err, i18n.t('scheduleApi.serverUnreachable')),
+            }),
             staleConflicts: lastActive?.key === key ? lastActive.conflicts : [],
           },
         })
@@ -794,7 +833,9 @@ export function createScheduleController(
                 // Keep the saved ID so a later reload can retry.
                 set({
                   proposalRestoring: false,
-                  proposalError: `Không thể khôi phục đề xuất đang mở. ${describeError(err, 'Không kết nối được máy chủ.')}`,
+                  proposalError: i18n.t('scheduleApi.proposalRestoreFailed', {
+                    reason: describeError(err, i18n.t('scheduleApi.serverUnreachable')),
+                  }),
                 })
               }
             },
@@ -928,7 +969,12 @@ export function createScheduleController(
     async placeManualSession(request: ManualSessionRequest): Promise<ManualActionResult> {
       if (accountChangedInStorage()) {
         void load()
-        return { ok: false, error: 'Tài khoản đã thay đổi.', fieldErrors: {}, staleVersion: false }
+        return {
+          ok: false,
+          error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
+          fieldErrors: {},
+          staleVersion: false,
+        }
       }
       const owner = account
       set({ pageError: null, isBusy: true })
@@ -937,14 +983,16 @@ export function createScheduleController(
         if (!isCurrent(owner)) {
           return {
             ok: false,
-            error: 'Tài khoản đã thay đổi.',
+            error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
             fieldErrors: {},
             staleVersion: false,
           }
         }
         set({
           manualWarnings: data.warnings ?? [],
-          manualNotice: `Đã xếp phiên thủ công cho "${data.session.taskTitle}".`,
+          manualNotice: i18n.t('scheduleApi.daXepPhienThuCong', {
+            sessionTaskTitle: data.session.taskTitle,
+          }),
         })
         void load()
         return { ok: true, data }
@@ -952,7 +1000,7 @@ export function createScheduleController(
         if (!isCurrent(owner)) {
           return {
             ok: false,
-            error: 'Tài khoản đã thay đổi.',
+            error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
             fieldErrors: {},
             staleVersion: false,
           }
@@ -963,7 +1011,7 @@ export function createScheduleController(
         }
         return {
           ok: false,
-          error: describeError(err, 'Không đặt lịch thủ công được.'),
+          error: describeError(err, i18n.t('scheduleApi.khongDatLichThuCong')),
           fieldErrors: err instanceof ApiError ? err.fieldErrors : {},
           staleVersion,
         }
@@ -977,7 +1025,12 @@ export function createScheduleController(
     ): Promise<ManualActionResult> {
       if (accountChangedInStorage()) {
         void load()
-        return { ok: false, error: 'Tài khoản đã thay đổi.', fieldErrors: {}, staleVersion: false }
+        return {
+          ok: false,
+          error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
+          fieldErrors: {},
+          staleVersion: false,
+        }
       }
       const owner = account
       set({ pageError: null, isBusy: true })
@@ -986,14 +1039,16 @@ export function createScheduleController(
         if (!isCurrent(owner)) {
           return {
             ok: false,
-            error: 'Tài khoản đã thay đổi.',
+            error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
             fieldErrors: {},
             staleVersion: false,
           }
         }
         set({
           manualWarnings: data.warnings ?? [],
-          manualNotice: `Đã tạo công việc "${data.session.taskTitle}" kèm phiên lịch.`,
+          manualNotice: i18n.t('scheduleApi.daTaoCongViecSessiontasktitle', {
+            sessionTaskTitle: data.session.taskTitle,
+          }),
         })
         void load()
         return { ok: true, data }
@@ -1001,14 +1056,14 @@ export function createScheduleController(
         if (!isCurrent(owner)) {
           return {
             ok: false,
-            error: 'Tài khoản đã thay đổi.',
+            error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
             fieldErrors: {},
             staleVersion: false,
           }
         }
         return {
           ok: false,
-          error: describeError(err, 'Không tạo được công việc kèm lịch.'),
+          error: describeError(err, i18n.t('scheduleApi.khongTaoDuocCongViec')),
           fieldErrors: err instanceof ApiError ? err.fieldErrors : {},
           staleVersion: false,
         }
@@ -1023,7 +1078,12 @@ export function createScheduleController(
     ): Promise<ManualActionResult> {
       if (accountChangedInStorage()) {
         void load()
-        return { ok: false, error: 'Tài khoản đã thay đổi.', fieldErrors: {}, staleVersion: false }
+        return {
+          ok: false,
+          error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
+          fieldErrors: {},
+          staleVersion: false,
+        }
       }
       const owner = account
       set({ sessionError: null, isBusy: true })
@@ -1032,14 +1092,16 @@ export function createScheduleController(
         if (!isCurrent(owner)) {
           return {
             ok: false,
-            error: 'Tài khoản đã thay đổi.',
+            error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
             fieldErrors: {},
             staleVersion: false,
           }
         }
         set({
           manualWarnings: data.warnings ?? [],
-          manualNotice: `Đã cập nhật giờ cho "${data.session.taskTitle}".`,
+          manualNotice: i18n.t('scheduleApi.daCapNhatGioCho', {
+            sessionTaskTitle: data.session.taskTitle,
+          }),
         })
         void load()
         return { ok: true, data }
@@ -1047,7 +1109,7 @@ export function createScheduleController(
         if (!isCurrent(owner)) {
           return {
             ok: false,
-            error: 'Tài khoản đã thay đổi.',
+            error: i18n.t('scheduleApi.taiKhoanDaThayDoi'),
             fieldErrors: {},
             staleVersion: false,
           }
@@ -1062,8 +1124,8 @@ export function createScheduleController(
         return {
           ok: false,
           error: staleVersion
-            ? 'Phiên này vừa thay đổi ở nơi khác. Lịch đã được tải lại; hãy kiểm tra phiên bản mới trước khi lưu lại.'
-            : describeError(err, 'Không đổi được giờ phiên đã chốt.'),
+            ? i18n.t('scheduleApi.phienNayVuaThayDoi')
+            : describeError(err, i18n.t('scheduleApi.khongDoiDuocGioPhien')),
           fieldErrors: err instanceof ApiError ? err.fieldErrors : {},
           staleVersion,
         }
@@ -1080,8 +1142,8 @@ export function createScheduleController(
         (err) => ({
           generateError:
             err instanceof ApiError && err.code === 'NO_AVAILABILITY_RULE'
-              ? 'Chưa có quy tắc thời gian rảnh nào. Hãy cấu hình khung giờ học/làm việc hàng tuần trước.'
-              : describeError(err, 'Không tạo được đề xuất lịch.'),
+              ? i18n.t('scheduleApi.chuaCoQuyTacThoi')
+              : describeError(err, i18n.t('scheduleApi.khongTaoDuocDeXuat')),
         }),
       ),
 
@@ -1119,7 +1181,9 @@ export function createScheduleController(
         rememberProposal,
         (err) => {
           if (proposalId !== undefined && proposalMayBeOutdated(err)) reloadProposal(proposalId)
-          return { sessionError: describeSessionWriteError(err, 'Không xoá được phiên.') }
+          return {
+            sessionError: describeSessionWriteError(err, i18n.t('scheduleApi.khongXoaDuocPhien')),
+          }
         },
       )
     },
@@ -1268,7 +1332,7 @@ export function createScheduleController(
         set({
           confirmPreview: null,
           confirmPreviewLoading: false,
-          confirmPreviewError: 'Hãy chọn ít nhất một phiên để xem trước xác nhận.',
+          confirmPreviewError: i18n.t('scheduleApi.hayChonItNhatMot'),
         })
         return null
       }
@@ -1293,7 +1357,7 @@ export function createScheduleController(
         set({
           confirmPreview: null,
           confirmPreviewLoading: false,
-          confirmPreviewError: describeError(err, 'Không tải được bản xem trước xác nhận.'),
+          confirmPreviewError: describeError(err, i18n.t('scheduleApi.khongTaiDuocBanXem')),
         })
         return null
       }
@@ -1308,7 +1372,7 @@ export function createScheduleController(
       if (proposal === null || state.isBusy || recoveryLocksConfirm()) return Promise.resolve(false)
       const sessionIds = options?.sessionIds ?? state.selectedSessionIds
       if (sessionIds.length === 0) {
-        set({ pageError: 'Hãy chọn ít nhất một phiên để xác nhận.' })
+        set({ pageError: i18n.t('scheduleApi.hayChonItNhatMot2') })
         return Promise.resolve(false)
       }
       const replacements = options?.replacements ?? state.replacements
@@ -1332,7 +1396,7 @@ export function createScheduleController(
           }
           return err instanceof ApiError && err.conflicts.length > 0
             ? { conflicts: err.conflicts }
-            : { pageError: describeError(err, 'Không xác nhận được lịch.') }
+            : { pageError: describeError(err, i18n.t('scheduleApi.khongXacNhanDuocLich')) }
         },
       )
     },
@@ -1347,9 +1411,11 @@ export function createScheduleController(
         (err) => {
           if (proposalMayBeOutdated(err)) {
             reloadProposal(proposal.proposalId)
-            return { pageError: describeSessionWriteError(err, 'Không huỷ được đề xuất.') }
+            return {
+              pageError: describeSessionWriteError(err, i18n.t('scheduleApi.khongHuyDuocDeXuat')),
+            }
           }
-          return { pageError: describeError(err, 'Không huỷ được đề xuất.') }
+          return { pageError: describeError(err, i18n.t('scheduleApi.khongHuyDuocDeXuat')) }
         },
       )
     },
@@ -1385,8 +1451,9 @@ export function deriveScheduleView(state: ScheduleState): ScheduleView {
   const loading = state.calendar.status === 'loading'
   const showSpinner = loading && sessions.length === 0
   let pendingNote: string | null = null
-  if (!showSpinner && loading) pendingNote = 'Đang tải phiên đã xác nhận…'
-  else if (!showSpinner && state.proposalRestoring) pendingNote = 'Đang khôi phục đề xuất đang mở…'
+  if (!showSpinner && loading) pendingNote = i18n.t('scheduleApi.dangTaiPhienDaXac')
+  else if (!showSpinner && state.proposalRestoring)
+    pendingNote = i18n.t('scheduleApi.dangKhoiPhucDeXuat')
   return {
     sessions,
     fixedEvents,

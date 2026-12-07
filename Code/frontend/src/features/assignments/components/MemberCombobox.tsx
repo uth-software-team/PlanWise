@@ -1,3 +1,5 @@
+import i18n from 'i18next'
+import { useTranslation } from 'react-i18next'
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 
@@ -43,8 +45,9 @@ export function MemberCombobox({
   onSelect,
   error,
   disabled = false,
-  placeholder = 'Tìm theo tên hoặc email…',
+  placeholder = i18n.t('memberCombobox.timTheoTenHoacEmail'),
 }: MemberComboboxProps) {
+  const { t } = useTranslation()
   const listboxId = useId()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [pagedMembers, setPagedMembers] = useState<GroupMember[] | null>(null)
@@ -82,7 +85,7 @@ export function MemberCombobox({
     [eligible, selectedUserId],
   )
   const selectedDisplay = selectedMember
-    ? `${memberName(selectedMember, 'Thành viên')}${selectedMember.userId === myUserId ? ' (bạn)' : ''}`
+    ? `${memberName(selectedMember, t('memberCombobox.thanhVien'))}${selectedMember.userId === myUserId ? t('memberCombobox.ban') : ''}`
     : ''
 
   const [open, setOpen] = useState(false)
@@ -186,7 +189,9 @@ export function MemberCombobox({
           type="button"
           tabIndex={-1}
           disabled={disabled}
-          aria-label={`Mở danh sách ${label.toLowerCase()}`}
+          aria-label={t('memberCombobox.moDanhSachLabeltolowercase', {
+            labelToLowerCase: label.toLowerCase(),
+          })}
           onClick={() => {
             if (disabled) return
             setOpen((prev) => !prev)
@@ -204,17 +209,19 @@ export function MemberCombobox({
             className="absolute z-50 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md"
           >
             {loadingPages && matches.length === 0 ? (
-              <li className="px-2.5 py-2 text-xs text-muted-foreground">Đang tải thành viên…</li>
+              <li className="px-2.5 py-2 text-xs text-muted-foreground">
+                {t('memberCombobox.dangTaiThanhVien')}
+              </li>
             ) : matches.length === 0 ? (
               <li className="px-2.5 py-2 text-xs text-muted-foreground">
-                Không tìm thấy thành viên phù hợp.
+                {t('memberCombobox.khongTimThayThanhVien')}
               </li>
             ) : (
               matches.map((member, index) => {
                 const uid = member.userId as number
                 const selected = uid === selectedUserId
                 const active = index === safeActiveIndex
-                const name = memberName(member, 'Thành viên')
+                const name = memberName(member, t('memberCombobox.thanhVien'))
                 return (
                   <li
                     key={uid}
@@ -234,7 +241,7 @@ export function MemberCombobox({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">
                         {name}
-                        {uid === myUserId ? ' (bạn)' : ''}
+                        {uid === myUserId ? t('memberCombobox.ban') : ''}
                       </p>
                       {member.email && (
                         <p className="truncate text-xs text-muted-foreground">{member.email}</p>

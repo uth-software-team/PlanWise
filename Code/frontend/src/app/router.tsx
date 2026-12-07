@@ -77,11 +77,7 @@ export const router = createBrowserRouter([
           ...APP_PAGES.map((item) => ({
             path: item.path,
             element: FEATURE_PAGES[item.path] ?? (
-              <PlaceholderPage
-                eyebrow="Không gian cá nhân"
-                title={item.label}
-                description={item.description}
-              />
+              <PlaceholderPage title={item.label} description={item.description} />
             ),
           })),
           // Detail pages under a menu path; the sidebar keeps the parent item active (findNavItem).

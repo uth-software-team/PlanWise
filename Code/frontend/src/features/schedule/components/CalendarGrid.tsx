@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Calendar as CalendarIcon,
   CalendarClock,
@@ -7,11 +9,13 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react'
-import type { CivilDate } from '@/features/groups/availability'
+import { civilDateOf, type CivilDate } from '@/features/groups/availability'
 import { cn } from '@/lib/utils'
 import {
+  GRID_START_MIN,
   KIND_LABELS,
   formatDay,
+  wallMinutes,
   weekdayLabel,
   type DayLayout,
   type DaySlice,
@@ -25,6 +29,8 @@ interface CalendarGridProps {
   layouts: DayLayout[]
   /** Today in the account zone, or null while it is not known. */
   todayDay: CivilDate | null
+  /** Account zone, used for the current-time line; null while it is not known. */
+  zone: string | null
   /** Short offset of the account zone, e.g. `GMT+7`. */
   zoneLabel: string
   /** Show "no sessions" only when the calendar loaded successfully; otherwise render the empty grid. */
@@ -61,15 +67,42 @@ function KindIcon({ kind }: { kind: DaySlice['item']['kind'] }) {
   return <Lock className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />
 }
 
-function readOnlyTitle(slice: DaySlice): string {
+/** The current time, refreshed every minute while the grid is shown. */
+function useMinuteClock(): number {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000)
+    return () => window.clearInterval(id)
+  }, [])
+  return nowMs
+}
+
+/** Red line across today's column at the current wall-clock time; nothing outside the 06:00–24:00 grid. */
+function NowLine({ minutes }: { minutes: number }) {
+  if (minutes < GRID_START_MIN) return null
+  const top = ((minutes - GRID_START_MIN) / 60) * HOUR_HEIGHT
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="now-line"
+      className="pointer-events-none absolute right-0 left-0 z-20 h-0.5 bg-destructive"
+      style={{ top: `${top}px` }}
+    >
+      <span className="absolute -top-[3px] -left-1 size-2 rounded-full bg-destructive" />
+    </div>
+  )
+}
+
+function readOnlyTitle(slice: DaySlice, readOnly: string): string {
   const label = KIND_LABELS[slice.item.kind]
-  return `${label}${slice.item.tag ? ` · ${slice.item.tag}` : ''} (chỉ đọc): ${slice.item.title}, ${slice.agendaText}`
+  return `${label}${slice.item.tag ? ` · ${slice.item.tag}` : ''} (${readOnly}): ${slice.item.title}, ${slice.agendaText}`
 }
 
 export function CalendarGrid({
   viewMode,
   layouts,
   todayDay,
+  zone,
   zoneLabel,
   showEmptyState,
   conflictSessionIds,
@@ -80,6 +113,8 @@ export function CalendarGrid({
   onSelectEmptySlot,
   onOpenManualCreate,
 }: CalendarGridProps) {
+  const { t } = useTranslation()
+  const nowMs = useMinuteClock()
   const hours = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i)
   const columns =
     viewMode === 'week' ? 'grid-cols-[64px_repeat(7,minmax(0,1fr))]' : 'grid-cols-[64px_1fr]'
@@ -93,13 +128,8 @@ export function CalendarGrid({
         <div className="rounded-full bg-accent p-3 text-primary">
           <CalendarIcon aria-hidden="true" className="h-6 w-6" />
         </div>
-        <h3 className="mt-4 text-base font-semibold text-foreground">
-          Chưa có phiên nào trong khoảng thời gian này
-        </h3>
-        <p className="mt-1 max-w-md text-sm text-muted-foreground">
-          Bấm <span className="font-medium text-primary">Lập lịch thông minh</span> để tự động xếp
-          các công việc đang chờ, hoặc đặt lịch thủ công / thêm sự kiện vào khung giờ bạn muốn.
-        </p>
+        <h3 className="mt-4 text-base font-semibold text-foreground">{t('schedule.emptyTitle')}</h3>
+        <p className="mt-1 max-w-md text-sm text-muted-foreground">{t('schedule.gridEmptyDesc')}</p>
         {onOpenManualCreate && (
           <button
             type="button"
@@ -107,7 +137,7 @@ export function CalendarGrid({
             className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus aria-hidden="true" className="h-4 w-4 text-primary" />
-            Đặt lịch thủ công / Tạo sự kiện
+            {t('schedule.manualCta')}
           </button>
         )}
       </div>
@@ -149,7 +179,7 @@ export function CalendarGrid({
                     className="mt-1 inline-flex items-center gap-1 rounded-full border border-warning-border bg-warning-soft px-1.5 py-0.5 text-[11px] font-semibold text-warning-soft-foreground"
                   >
                     <Clock aria-hidden="true" className="h-3 w-3" />
-                    <span>Đổi giờ</span>
+                    <span>{t('schedule.dst.badge')}</span>
                     <span className="sr-only">{layout.indicator}</span>
                   </div>
                 )}
@@ -162,11 +192,11 @@ export function CalendarGrid({
         {hasOutside && (
           <div
             role="group"
-            aria-label="Mục ngoài khung giờ hiển thị"
+            aria-label={t('schedule.outsideGroup')}
             className={cn('grid border-b border-border bg-muted/30', columns)}
           >
             <div className="border-r border-border px-1.5 py-2 text-center text-[11px] font-medium text-muted-foreground">
-              Ngoài khung 06:00–24:00
+              {t('schedule.outsideLabel')}
             </div>
             {layouts.map((layout) => (
               <div
@@ -246,7 +276,11 @@ export function CalendarGrid({
                       )
                     }
                     return (
-                      <div key={slice.key} className={chipClass} title={readOnlyTitle(slice)}>
+                      <div
+                        key={slice.key}
+                        className={chipClass}
+                        title={readOnlyTitle(slice, t('schedule.readOnlyLower'))}
+                      >
                         {chip}
                       </div>
                     )
@@ -283,8 +317,13 @@ export function CalendarGrid({
                     key={h}
                     type="button"
                     onClick={() => onSelectEmptySlot(layout.day, h)}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    title={t('schedule.bookAt', {
+                      day: formatDay(layout.day),
+                      time: `${String(h).padStart(2, '0')}:00`,
+                    })}
                     style={{ height: `${HOUR_HEIGHT}px` }}
-                    aria-label={`Đặt lịch vào ${formatDay(layout.day)} lúc ${String(h).padStart(2, '0')}:00`}
                     className="block w-full border-b border-border/60 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   />
                 ) : (
@@ -294,6 +333,10 @@ export function CalendarGrid({
                     className="border-b border-border/60"
                   />
                 ),
+              )}
+
+              {zone !== null && layout.day === civilDateOf(nowMs, zone) && (
+                <NowLine minutes={wallMinutes(nowMs, zone)} />
               )}
 
               {layout.slices.map((slice) => {
@@ -314,14 +357,31 @@ export function CalendarGrid({
                   selectedSet !== null &&
                   !selectedSet.has(item.proposed.sessionId)
                 const baseClass = cn(
-                  'absolute flex flex-col justify-between overflow-hidden rounded-lg px-2 py-1.5 text-left text-xs shadow-xs',
+                  'absolute flex flex-col overflow-hidden rounded-lg px-2 py-1.5 text-left text-xs shadow-xs',
+                  slice.laneCount > 1 && viewMode === 'week'
+                    ? 'justify-start px-1'
+                    : 'justify-between',
                   item.kind === 'fixed' ? 'z-0' : 'z-10',
                   KIND_CLASS[item.kind],
                   isUnselectedProposed && 'opacity-55',
                   hasConflict &&
                     'ring-2 ring-destructive border-destructive bg-destructive-soft text-destructive-soft-foreground',
                 )
-                const content = (
+                // Side-by-side blocks in a week are narrow: no icon or tag, a wrapped title and a time that may wrap.
+                const narrow = viewMode === 'week' && slice.laneCount > 1
+                const content = narrow ? (
+                  <>
+                    <div className="line-clamp-3 text-[11px] leading-tight font-semibold wrap-anywhere">
+                      {item.title}
+                    </div>
+                    <div className="mt-0.5 text-[10px] leading-tight wrap-anywhere">
+                      {slice.ambiguous && (
+                        <Clock aria-hidden="true" className="mr-0.5 inline h-3 w-3 text-warning" />
+                      )}
+                      {slice.gridText}
+                    </div>
+                  </>
+                ) : (
                   <>
                     <div className="flex items-center justify-between gap-1 font-semibold leading-tight">
                       <span className="truncate">{item.title}</span>
@@ -404,7 +464,7 @@ export function CalendarGrid({
                   <div
                     key={slice.key}
                     style={style}
-                    title={readOnlyTitle(slice)}
+                    title={readOnlyTitle(slice, t('schedule.readOnlyLower'))}
                     className={baseClass}
                   >
                     {content}

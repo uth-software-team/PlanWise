@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
@@ -34,6 +35,7 @@ function parseEventId(raw: string | undefined): number | null {
 
 /** Detail page for a shared group event (/groups/events/:eventId). Respects canManage & contentVisible. */
 export function GroupEventDetailPage() {
+  const { t } = useTranslation()
   const eventId = parseEventId(useParams().eventId)
   const state = useGroupEventDetail()
   const current = useCurrentUser()
@@ -49,12 +51,15 @@ export function GroupEventDetailPage() {
   if (eventId === null || state.status === 'not-found') {
     return (
       <section aria-labelledby="page-title" className="mx-auto w-full max-w-4xl">
-        <PageHeader eyebrow="Không gian cộng tác" title="Sự kiện nhóm" />
+        <PageHeader
+          eyebrow={t('groupEventDetailPage.khongGianCongTac')}
+          title={t('groupEventDetailPage.suKienNhom')}
+        />
         <div className="mt-6 rounded-xl border border-border bg-card p-6 text-sm text-foreground">
-          Không tìm thấy sự kiện hoặc sự kiện không còn khả dụng.
+          {t('groupEventDetailPage.khongTimThaySuKien')}
           <div className="mt-4">
             <Button asChild variant="outline">
-              <Link to="/groups/events">Về danh sách lịch chung</Link>
+              <Link to="/groups/events">{t('groupEventDetailPage.veDanhSachLichChung')}</Link>
             </Button>
           </div>
         </div>
@@ -65,15 +70,18 @@ export function GroupEventDetailPage() {
   if (state.status === 'forbidden') {
     return (
       <section aria-labelledby="page-title" className="mx-auto w-full max-w-4xl">
-        <PageHeader eyebrow="Không gian cộng tác" title="Sự kiện nhóm" />
+        <PageHeader
+          eyebrow={t('groupEventDetailPage.khongGianCongTac')}
+          title={t('groupEventDetailPage.suKienNhom')}
+        />
         <div
           role="alert"
           className="mt-6 rounded-xl border border-destructive-border bg-destructive-soft p-6 text-sm text-destructive-soft-foreground"
         >
-          Bạn không có quyền xem sự kiện này.
+          {t('groupEventDetailPage.banKhongCoQuyenXem')}
           <div className="mt-4">
             <Button asChild variant="outline">
-              <Link to="/groups">Về danh sách nhóm</Link>
+              <Link to="/groups">{t('groupEventDetailPage.veDanhSachNhom')}</Link>
             </Button>
           </div>
         </div>
@@ -84,9 +92,12 @@ export function GroupEventDetailPage() {
   if (state.status === 'idle' || state.status === 'loading') {
     return (
       <section aria-labelledby="page-title" aria-busy="true" className="mx-auto w-full max-w-4xl">
-        <PageHeader eyebrow="Không gian cộng tác" title="Sự kiện nhóm" />
+        <PageHeader
+          eyebrow={t('groupEventDetailPage.khongGianCongTac')}
+          title={t('groupEventDetailPage.suKienNhom')}
+        />
         <p className="mt-6 rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Đang tải chi tiết sự kiện…
+          {t('groupEventDetailPage.dangTaiChiTietSu')}
         </p>
       </section>
     )
@@ -95,15 +106,18 @@ export function GroupEventDetailPage() {
   if (state.status === 'error' || !state.event) {
     return (
       <section aria-labelledby="page-title" className="mx-auto w-full max-w-4xl">
-        <PageHeader eyebrow="Không gian cộng tác" title="Sự kiện nhóm" />
+        <PageHeader
+          eyebrow={t('groupEventDetailPage.khongGianCongTac')}
+          title={t('groupEventDetailPage.suKienNhom')}
+        />
         <div
           role="alert"
           className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-destructive-border bg-destructive-soft p-6 text-sm text-destructive-soft-foreground"
         >
-          <span>Không tải được chi tiết sự kiện.</span>
+          <span>{t('groupEventDetailPage.khongTaiDuocChiTiet')}</span>
           <Button type="button" variant="outline" onClick={reloadGroupEventDetail}>
             <RefreshCw aria-hidden="true" className="size-4" />
-            Thử lại
+            {t('groupEventDetailPage.thuLai')}
           </Button>
         </div>
       </section>
@@ -124,22 +138,22 @@ export function GroupEventDetailPage() {
           className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <ChevronLeft aria-hidden="true" className="size-4" />
-          Lịch chung của tôi
+          {t('groupEventDetailPage.lichChungCuaToi')}
         </Link>
         {event.groupId !== undefined && (
           <Link
             to={`/groups/${event.groupId}`}
             className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            Xem nhóm
+            {t('groupEventDetailPage.xemNhom')}
           </Link>
         )}
       </div>
 
       <PageHeader
         className="mt-2"
-        eyebrow="Sự kiện chung"
-        title={event.title ?? 'Sự kiện nhóm'}
+        eyebrow={t('groupEventDetailPage.suKienChung')}
+        title={event.title ?? t('groupEventDetailPage.suKienNhom')}
         description={`${formatted.fullLabel} (${accountZone})`}
         actions={
           <div className="flex flex-wrap gap-2">
@@ -150,7 +164,7 @@ export function GroupEventDetailPage() {
                 onClick={() => void respondOnDetail('ACCEPT')}
               >
                 <Check aria-hidden="true" className="size-4" />
-                Tham gia
+                {t('common.join')}
               </Button>
             )}
             {canRespond && event.myResponse !== 'DECLINED' && (
@@ -161,7 +175,7 @@ export function GroupEventDetailPage() {
                 onClick={() => void respondOnDetail('DECLINE')}
               >
                 <X aria-hidden="true" className="size-4" />
-                Từ chối
+                {t('groupEventDetailPage.tuChoi')}
               </Button>
             )}
             {event.canManage && !isCancelled && (
@@ -173,7 +187,7 @@ export function GroupEventDetailPage() {
                 className="text-destructive hover:text-destructive"
               >
                 <XCircle aria-hidden="true" className="size-4" />
-                Hủy sự kiện
+                {t('groupEventDetailPage.huySuKien')}
               </Button>
             )}
           </div>
@@ -193,7 +207,7 @@ export function GroupEventDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Calendar aria-hidden="true" className="size-4 text-primary" />
           <Badge variant={isCancelled ? 'danger' : 'confirmed'}>
-            {event.status ? EVENT_STATUS_LABEL[event.status] : 'Đã lên lịch'}
+            {event.status ? EVENT_STATUS_LABEL[event.status] : t('groupEventDetailPage.daLenLich')}
           </Badge>
           {event.myResponse && (
             <Badge
@@ -205,7 +219,9 @@ export function GroupEventDetailPage() {
                     : 'proposed'
               }
             >
-              Phản hồi của bạn: {INVITEE_RESPONSE_LABEL[event.myResponse]}
+              {t('groupEventDetailPage.phanHoiCuaBanEventmyresponse', {
+                eventMyResponse: INVITEE_RESPONSE_LABEL[event.myResponse],
+              })}
             </Badge>
           )}
         </div>
@@ -214,7 +230,9 @@ export function GroupEventDetailPage() {
           <div className="space-y-3 border-t border-border pt-4">
             {event.description && (
               <div>
-                <h2 className="text-sm font-medium text-muted-foreground">Mô tả</h2>
+                <h2 className="text-sm font-medium text-muted-foreground">
+                  {t('groupEventDetailPage.moTa')}
+                </h2>
                 <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">
                   {event.description}
                 </p>
@@ -222,7 +240,9 @@ export function GroupEventDetailPage() {
             )}
             {event.url && (
               <div>
-                <h2 className="text-sm font-medium text-muted-foreground">Liên kết</h2>
+                <h2 className="text-sm font-medium text-muted-foreground">
+                  {t('groupEventDetailPage.lienKet')}
+                </h2>
                 <a
                   href={event.url}
                   target="_blank"
@@ -236,29 +256,33 @@ export function GroupEventDetailPage() {
             )}
             {!event.description && !event.url && (
               <p className="text-sm text-muted-foreground">
-                Không có mô tả hoặc liên kết đính kèm.
+                {t('groupEventDetailPage.khongCoMoTaHoac')}
               </p>
             )}
           </div>
         ) : (
           <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
             <Lock aria-hidden="true" className="size-4 shrink-0" />
-            Nội dung mô tả và liên kết chỉ hiển thị cho người tổ chức gốc và thành viên được mời.
+            {t('groupEventDetailPage.noiDungMoTaVa')}
           </div>
         )}
 
         {event.canManage && Array.isArray(event.invitees) && (
           <div className="border-t border-border pt-4">
             <h2 className="text-sm font-semibold text-foreground">
-              Trạng thái phản hồi ({event.invitees.length} thành viên được mời)
+              {t('groupEventDetailPage.trangThaiPhanHoiEventinvitees', {
+                eventInvitees: event.invitees.length,
+              })}
             </h2>
-            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+            <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {event.invitees.map((inv, idx) => (
                 <li
                   key={inv.userId ?? `inv-${idx}`}
                   className="flex items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm"
                 >
-                  <span className="font-medium text-foreground">Thành viên #{inv.userId}</span>
+                  <span className="font-medium text-foreground">
+                    {t('groupEventDetailPage.thanhVienInvuserid', { invUserId: inv.userId })}
+                  </span>
                   <Badge
                     variant={
                       inv.response === 'ACCEPTED'
@@ -268,7 +292,9 @@ export function GroupEventDetailPage() {
                           : 'neutral'
                     }
                   >
-                    {inv.response ? INVITEE_RESPONSE_LABEL[inv.response] : 'Chờ phản hồi'}
+                    {inv.response
+                      ? INVITEE_RESPONSE_LABEL[inv.response]
+                      : t('groupEventDetailPage.choPhanHoi')}
                   </Badge>
                 </li>
               ))}

@@ -1,8 +1,10 @@
+import i18n from 'i18next'
 import { useSyncExternalStore } from 'react'
 
 import { getMe, logout, type UserResponse } from '@/features/auth/api/authApi'
 import { ApiError } from '@/lib/apiClient'
 import { clearToken, getToken, subscribeToken } from '@/lib/auth-token'
+import { resolveZone } from '@/lib/datetime'
 
 export type CurrentUserState =
   | { status: 'signed-out' }
@@ -39,7 +41,7 @@ function load(target: Entry): void {
     (error: unknown) => {
       if (!isCurrent(target)) return
       const message =
-        error instanceof ApiError ? error.message : 'Không tải được thông tin tài khoản.'
+        error instanceof ApiError ? error.message : i18n.t('session.khongTaiDuocThongTin')
       entry = { token: target.token, state: { status: 'error', message } }
       notify()
     },
@@ -77,6 +79,12 @@ export function getCurrentUserSnapshot(): CurrentUserState {
 /** The signed-in user for the token in storage; re-fetched whenever that token changes. */
 export function useCurrentUser(): CurrentUserState {
   return useSyncExternalStore(subscribeCurrentUser, getCurrentUserSnapshot)
+}
+
+/** The account's IANA zone for display, or the fallback while the profile is loading or has no valid zone. */
+export function useAccountZone(): string {
+  const state = useCurrentUser()
+  return resolveZone(state.status === 'ready' ? state.user.timezone : undefined)
 }
 
 /** Fetches the current user again (e.g. retry after an error). */

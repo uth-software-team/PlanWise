@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { getToken } from '@/lib/auth-token'
 import { fromZonedLocalInput, toZonedLocalInput } from '@/lib/zoned-time'
 
@@ -9,18 +10,63 @@ const MAX_TITLE_LENGTH = 255
 const MAX_INT32 = 2_147_483_647
 
 export const PRIORITY_OPTIONS: ReadonlyArray<{ value: TaskPriority; label: string }> = [
-  { value: 'LOW', label: 'Thấp' },
-  { value: 'MEDIUM', label: 'Trung bình' },
-  { value: 'HIGH', label: 'Cao' },
-  { value: 'URGENT', label: 'Khẩn cấp' },
+  {
+    value: 'LOW',
+    get label() {
+      return i18n.t('draft.thap')
+    },
+  },
+  {
+    value: 'MEDIUM',
+    get label() {
+      return i18n.t('draft.trungBinh')
+    },
+  },
+  {
+    value: 'HIGH',
+    get label() {
+      return i18n.t('draft.cao')
+    },
+  },
+  {
+    value: 'URGENT',
+    get label() {
+      return i18n.t('draft.khanCap')
+    },
+  },
 ]
 
 export const CATEGORY_OPTIONS: ReadonlyArray<{ value: TaskCategory; label: string }> = [
-  { value: 'STUDY', label: 'Học tập' },
-  { value: 'WORK', label: 'Công việc' },
-  { value: 'PERSONAL', label: 'Cá nhân' },
-  { value: 'PROJECT', label: 'Dự án' },
-  { value: 'OTHER', label: 'Khác' },
+  {
+    value: 'STUDY',
+    get label() {
+      return i18n.t('draft.hocTap')
+    },
+  },
+  {
+    value: 'WORK',
+    get label() {
+      return i18n.t('draft.congViec')
+    },
+  },
+  {
+    value: 'PERSONAL',
+    get label() {
+      return i18n.t('draft.caNhan')
+    },
+  },
+  {
+    value: 'PROJECT',
+    get label() {
+      return i18n.t('draft.duAn')
+    },
+  },
+  {
+    value: 'OTHER',
+    get label() {
+      return i18n.t('draft.khac')
+    },
+  },
 ]
 
 export function codePointLength(text: string): number {
@@ -29,9 +75,9 @@ export function codePointLength(text: string): number {
 
 /** Error shown before calling the AI, or null when the text can be sent. */
 export function parseTextError(text: string): string | null {
-  if (text.trim() === '') return 'Hãy nhập mô tả công việc.'
+  if (text.trim() === '') return i18n.t('draft.hayNhapMoTaCong')
   if (codePointLength(text) > MAX_PARSE_CODE_POINTS) {
-    return `Tối đa ${MAX_PARSE_CODE_POINTS} ký tự.`
+    return i18n.t('draft.toiDaMaxParseCode', { MAX_PARSE_CODE_POINTS })
   }
   return null
 }
@@ -84,24 +130,25 @@ export function validateForm(
 ): { ok: true; request: TaskCreateRequest } | { ok: false; errors: DraftErrors } {
   const errors: DraftErrors = {}
   const title = form.title.trim()
-  if (title === '') errors.title = 'Hãy nhập tiêu đề.'
-  else if (title.length > MAX_TITLE_LENGTH) errors.title = `Tối đa ${MAX_TITLE_LENGTH} ký tự.`
+  if (title === '') errors.title = i18n.t('draft.hayNhapTieuDe')
+  else if (title.length > MAX_TITLE_LENGTH)
+    errors.title = i18n.t('draft.toiDaMaxTitleLength', { MAX_TITLE_LENGTH })
 
   const minutesText = form.durationMinutes.trim()
   const minutes = /^\d+$/.test(minutesText) ? Number(minutesText) : NaN
   if (!(minutes >= 1 && minutes <= MAX_INT32)) {
-    errors.durationMinutes = 'Nhập số phút là số nguyên dương.'
+    errors.durationMinutes = i18n.t('draft.nhapSoPhutLaSo')
   }
 
   let deadline: string | undefined
   if (form.deadline !== '') {
     const iso = fromZonedLocalInput(form.deadline, timeZone)
-    if (iso === null) errors.deadline = 'Thời điểm không hợp lệ theo múi giờ của bạn.'
+    if (iso === null) errors.deadline = i18n.t('draft.thoiDiemKhongHopLe')
     else deadline = iso
   }
 
-  if (form.priority === '') errors.priority = 'Hãy chọn mức ưu tiên.'
-  if (form.category === '') errors.category = 'Hãy chọn loại công việc.'
+  if (form.priority === '') errors.priority = i18n.t('draft.hayChonMucUuTien')
+  if (form.category === '') errors.category = i18n.t('draft.hayChonLoaiCongViec')
 
   if (Object.keys(errors).length > 0 || form.priority === '' || form.category === '') {
     return { ok: false, errors }

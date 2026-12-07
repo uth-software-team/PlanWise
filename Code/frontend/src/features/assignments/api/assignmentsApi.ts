@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components } from '@/api/schema'
 import {
   codePointCount,
@@ -277,12 +278,12 @@ export function parseRemainingMinutes(
   const min = bounds?.min ?? 1
   const max = bounds?.max ?? MAX_INT32
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_INT32) {
-    return { ok: false, error: 'Nhập thời lượng còn lại là số nguyên dương (phút).' }
+    return { ok: false, error: i18n.t('assignmentsApi.nhapThoiLuongConLai') }
   }
   if (value < min || value > max) {
     return {
       ok: false,
-      error: `Thời lượng còn lại phải từ ${min} đến ${max} phút.`,
+      error: i18n.t('assignmentsApi.thoiLuongConLaiPhai', { min, max }),
     }
   }
   return { ok: true, value }
@@ -343,30 +344,64 @@ export const PRIORITIES: readonly TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'UR
 export const CATEGORIES: readonly TaskCategory[] = ['STUDY', 'WORK', 'PERSONAL', 'PROJECT', 'OTHER']
 
 export const PRIORITY_LABEL: Record<string, string> = {
-  LOW: 'Thấp',
-  MEDIUM: 'Trung bình',
-  HIGH: 'Cao',
-  URGENT: 'Khẩn cấp',
+  get LOW() {
+    return i18n.t('assignmentsApi.thap')
+  },
+  get MEDIUM() {
+    return i18n.t('assignmentsApi.trungBinh')
+  },
+  get HIGH() {
+    return i18n.t('assignmentsApi.cao')
+  },
+  get URGENT() {
+    return i18n.t('assignmentsApi.khanCap')
+  },
 }
 export const CATEGORY_LABEL: Record<string, string> = {
-  STUDY: 'Học tập',
-  WORK: 'Công việc',
-  PERSONAL: 'Cá nhân',
-  PROJECT: 'Dự án',
-  OTHER: 'Khác',
+  get STUDY() {
+    return i18n.t('assignmentsApi.hocTap')
+  },
+  get WORK() {
+    return i18n.t('assignmentsApi.congViec')
+  },
+  get PERSONAL() {
+    return i18n.t('assignmentsApi.caNhan')
+  },
+  get PROJECT() {
+    return i18n.t('assignmentsApi.duAn')
+  },
+  get OTHER() {
+    return i18n.t('assignmentsApi.khac')
+  },
 }
 /** Assignment status (PENDING / ACCEPTED / DECLINED / REVOKED), separate from the task status. */
 export const ASSIGNMENT_STATUS_LABEL: Record<string, string> = {
-  PENDING: 'Chờ phản hồi',
-  ACCEPTED: 'Đã nhận',
-  DECLINED: 'Đã từ chối',
-  REVOKED: 'Đã thu hồi',
+  get PENDING() {
+    return i18n.t('assignmentsApi.choPhanHoi')
+  },
+  get ACCEPTED() {
+    return i18n.t('assignmentsApi.daNhan')
+  },
+  get DECLINED() {
+    return i18n.t('assignmentsApi.daTuChoi')
+  },
+  get REVOKED() {
+    return i18n.t('assignmentsApi.daThuHoi')
+  },
 }
 export const TASK_STATUS_LABEL: Record<string, string> = {
-  TODO: 'Cần làm',
-  IN_PROGRESS: 'Đang thực hiện',
-  COMPLETED: 'Hoàn thành',
-  CANCELLED: 'Đã hủy',
+  get TODO() {
+    return i18n.t('assignmentsApi.canLam')
+  },
+  get IN_PROGRESS() {
+    return i18n.t('assignmentsApi.dangThucHien')
+  },
+  get COMPLETED() {
+    return i18n.t('assignmentsApi.hoanThanh')
+  },
+  get CANCELLED() {
+    return i18n.t('assignmentsApi.daHuy')
+  },
 }
 
 export function labelOf(labels: Record<string, string>, value: string | undefined): string {
@@ -415,18 +450,18 @@ export function buildNewTask(
 ): { ok: true; task: NewGroupTask } | { ok: false; errors: NewTaskErrors } {
   const errors: NewTaskErrors = {}
   const title = form.title.trim()
-  if (!title) errors.title = 'Nhập tiêu đề công việc.'
+  if (!title) errors.title = i18n.t('assignmentsApi.nhapTieuDeCongViec')
   else if (codePointCount(title) > GROUP_TASK_TITLE_MAX) {
-    errors.title = `Tiêu đề tối đa ${GROUP_TASK_TITLE_MAX} ký tự.`
+    errors.title = i18n.t('assignmentsApi.tieuDeToiDaGroup', { GROUP_TASK_TITLE_MAX })
   }
 
   const normalizedDescription = normalizeDescriptionText(form.description ?? '')
   if (codePointCount(normalizedDescription) > GROUP_TASK_DESCRIPTION_MAX) {
-    errors.description = `Mô tả tối đa ${GROUP_TASK_DESCRIPTION_MAX} ký tự.`
+    errors.description = i18n.t('assignmentsApi.moTaToiDaGroup', { GROUP_TASK_DESCRIPTION_MAX })
   }
 
   if (!(PRIORITIES as readonly string[]).includes(form.priority)) {
-    errors.priority = 'Chọn mức ưu tiên.'
+    errors.priority = i18n.t('assignmentsApi.chonMucUuTien')
   }
 
   const catResult = normalizeCategorySelection(form.category, form.categoryOtherLabel, {
@@ -440,18 +475,19 @@ export function buildNewTask(
   const durationText = form.duration.trim()
   const duration = /^\d+$/.test(durationText) ? Number(durationText) : NaN
   if (!Number.isSafeInteger(duration) || duration < 1 || duration > MAX_INT32) {
-    errors.duration = 'Nhập thời lượng là số nguyên dương (phút).'
+    errors.duration = i18n.t('assignmentsApi.nhapThoiLuongLaSo')
   }
 
   let deadline: string | undefined
   if (form.deadline.trim()) {
     if (deadlineResolver) {
       const resolved = deadlineResolver(form.deadline)
-      if (!resolved) errors.deadline = 'Hạn chót không hợp lệ.'
+      if (!resolved) errors.deadline = i18n.t('assignmentsApi.hanChotKhongHopLe')
       else deadline = resolved
     } else {
       const parsed = new Date(form.deadline)
-      if (Number.isNaN(parsed.getTime())) errors.deadline = 'Hạn chót không hợp lệ.'
+      if (Number.isNaN(parsed.getTime()))
+        errors.deadline = i18n.t('assignmentsApi.hanChotKhongHopLe')
       else deadline = parsed.toISOString()
     }
   }

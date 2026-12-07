@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { fromZonedLocalInput, isValidTimeZone, toZonedLocalInput } from '@/lib/zoned-time'
 
 import type {
@@ -19,9 +20,6 @@ export const DEFAULT_TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 /** A calendar day of the account zone, `YYYY-MM-DD`. */
 export type CivilDate = string
-
-const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
-const DAY_NAMES = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy']
 
 /** The account zone if valid, else the default. */
 export function resolveTimeZone(zone: string | null | undefined): string {
@@ -138,23 +136,23 @@ export function describeDay(
   dayEnd: number,
   timeZone: string = DEFAULT_TIME_ZONE,
 ): string {
-  if (segments.length === 0) return 'Rảnh'
+  if (segments.length === 0) return i18n.t('availability.ranh')
   const ranges = segments.map(
     (segment) => `${timeOf(segment.startMs, timeZone)}–${timeOf(segment.endMs, timeZone, dayEnd)}`,
   )
-  return `Bận ${ranges.join(', ')}`
+  return i18n.t('groupsAvailability.busy', { ranges: ranges.join(', ') })
 }
 
 /** Column header of a day: "T2 30/11". */
 export function dayLabel(day: CivilDate): string {
   const [, m, d] = partsOf(day)
-  return `${DAY_LABELS[utcOf(day).getUTCDay()]} ${pad(d)}/${pad(m)}`
+  return `${i18n.t(`schedule.weekday.${utcOf(day).getUTCDay()}`)} ${pad(d)}/${pad(m)}`
 }
 
 /** Full name of a day for screen readers: "Thứ Hai 30/11/2026". */
 export function dayName(day: CivilDate): string {
   const [y, m, d] = partsOf(day)
-  return `${DAY_NAMES[utcOf(day).getUTCDay()]} ${pad(d)}/${pad(m)}/${y}`
+  return `${i18n.t(`groupsAvailability.dayName.${utcOf(day).getUTCDay()}`)} ${pad(d)}/${pad(m)}/${y}`
 }
 
 /** "30/11 – 06/12/2026" (the last day of the week is Sunday). */
@@ -271,7 +269,7 @@ export function validateCommonTimesInput(input: {
     (id, index, all) => Number.isSafeInteger(id) && id > 0 && all.indexOf(id) === index,
   )
   if (uniqueIds.length === 0) {
-    fieldErrors.participantIds = 'Vui lòng chọn ít nhất 1 thành viên trước khi tìm giờ chung.'
+    fieldErrors.participantIds = i18n.t('availability.vuiLongChonItNhat')
   }
 
   const selectedSet = new Set(uniqueIds)
@@ -280,37 +278,37 @@ export function validateCommonTimesInput(input: {
   )
 
   if (!isValidCivilDate(input.startDate)) {
-    fieldErrors.startDate = 'Ngày bắt đầu không hợp lệ.'
+    fieldErrors.startDate = i18n.t('availability.ngayBatDauKhongHop')
   }
   if (!isValidCivilDate(input.endDate)) {
-    fieldErrors.endDate = 'Ngày kết thúc không hợp lệ.'
+    fieldErrors.endDate = i18n.t('availability.ngayKetThucKhongHop')
   }
 
   if (!fieldErrors.startDate && !fieldErrors.endDate) {
     const span = diffCalendarDays(input.startDate, input.endDate)
     if (span < 0) {
-      fieldErrors.endDate = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.'
+      fieldErrors.endDate = i18n.t('availability.ngayKetThucPhaiTu')
     } else if (span + 1 > MAX_COMMON_DAYS) {
-      fieldErrors.endDate = `Khoảng tìm kiếm tối đa ${MAX_COMMON_DAYS} ngày liên tiếp.`
+      fieldErrors.endDate = i18n.t('availability.khoangTimKiemToiDa', { MAX_COMMON_DAYS })
     }
   }
 
   const preferredDate = input.preferredDate?.trim() ?? ''
   if (preferredDate) {
     if (!isValidCivilDate(preferredDate)) {
-      fieldErrors.preferredDate = 'Ngày ưu tiên không hợp lệ.'
+      fieldErrors.preferredDate = i18n.t('availability.ngayUuTienKhongHop')
     } else if (
       !fieldErrors.startDate &&
       !fieldErrors.endDate &&
       (preferredDate < input.startDate || preferredDate > input.endDate)
     ) {
-      fieldErrors.preferredDate = 'Ngày ưu tiên phải nằm trong khoảng tìm kiếm.'
+      fieldErrors.preferredDate = i18n.t('availability.ngayUuTienPhaiNam')
     }
   }
 
   const preferredTime = input.preferredTime?.trim() ?? ''
   if (preferredTime && !isValidLocalTime(preferredTime)) {
-    fieldErrors.preferredTime = 'Giờ ưu tiên không hợp lệ (HH:mm).'
+    fieldErrors.preferredTime = i18n.t('availability.gioUuTienKhongHop')
   }
 
   const dailyWindows: DailyWindow[] = []
@@ -320,7 +318,7 @@ export function validateCommonTimesInput(input: {
     const end = w.end?.trim() ?? ''
     if (!start && !end) continue
     if (!isValidLocalTime(start) || !isValidLocalTime(end) || start >= end) {
-      fieldErrors.dailyWindows = `Khung giờ hằng ngày #${i + 1} không hợp lệ (giờ bắt đầu phải trước giờ kết thúc).`
+      fieldErrors.dailyWindows = i18n.t('availability.khungGioHangNgayI', { i: i + 1 })
       break
     }
     dailyWindows.push({ start, end })
@@ -332,7 +330,10 @@ export function validateCommonTimesInput(input: {
     duration < MIN_COMMON_DURATION_MINUTES ||
     duration > MAX_COMMON_DURATION_MINUTES
   ) {
-    fieldErrors.durationMinutes = `Thời lượng phải là số nguyên từ ${MIN_COMMON_DURATION_MINUTES} đến ${MAX_COMMON_DURATION_MINUTES} phút.`
+    fieldErrors.durationMinutes = i18n.t('availability.thoiLuongPhaiLaSo', {
+      MIN_COMMON_DURATION_MINUTES,
+      MAX_COMMON_DURATION_MINUTES,
+    })
   }
 
   const firstError = Object.values(fieldErrors)[0]
@@ -356,8 +357,12 @@ export function validateCommonTimesInput(input: {
 }
 
 export const PARTICIPANT_STATUS_LABEL: Record<MemberAvailabilityStatus, string> = {
-  AVAILABLE: 'Có thể tham gia',
-  UNCONFIRMED: 'Chưa xác nhận được',
+  get AVAILABLE() {
+    return i18n.t('availability.coTheThamGia')
+  },
+  get UNCONFIRMED() {
+    return i18n.t('availability.chuaXacNhanDuoc')
+  },
 }
 
 export function participantStatusLabel(status: string | undefined): string {
@@ -385,7 +390,7 @@ export function formatSlotRange(
   const startLocal = startAt ? toZonedLocalInput(startAt, zone) : ''
   const endLocal = endAt ? toZonedLocalInput(endAt, zone) : ''
   if (!startLocal || !endLocal) {
-    return { dateLabel: '—', timeRange: '—', fullLabel: 'Không rõ thời gian' }
+    return { dateLabel: '—', timeRange: '—', fullLabel: i18n.t('availability.khongRoThoiGian') }
   }
   const startDay = startLocal.slice(0, 10)
   const endDay = endLocal.slice(0, 10)
@@ -413,6 +418,6 @@ export function formatOccurrenceBadge(
 ): string {
   const time = localTime ?? '—'
   const offset = utcOffset ? `UTC${utcOffset}` : ''
-  const order = occurrence === 'SECOND' ? 'lần 2' : 'lần 1'
+  const order = occurrence === 'SECOND' ? i18n.t('availability.lan2') : i18n.t('availability.lan1')
   return offset ? `${time} (${offset}, ${order})` : `${time} (${order})`
 }

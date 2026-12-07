@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { Mail } from 'lucide-react'
 
@@ -34,6 +35,7 @@ type Props = {
  * one status message is announced after each send.
  */
 export function ResendVerification({ email, coolingDown = false, className }: Props) {
+  const { t } = useTranslation()
   const [cooldown, startCooldown] = useCooldown(coolingDown ? RESEND_COOLDOWN_SECONDS : 0)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
@@ -69,16 +71,15 @@ export function ResendVerification({ email, coolingDown = false, className }: Pr
       >
         <Mail aria-hidden="true" />
         {sending
-          ? 'Đang gửi…'
+          ? t('resendVerification.dangGui')
           : cooldown > 0
-            ? `Gửi lại email xác nhận (${cooldown} giây)`
-            : 'Gửi lại email xác nhận'}
+            ? t('resendVerification.guiLaiEmailXacNhan', { cooldown })
+            : t('resendVerification.guiLaiEmailXacNhan2')}
       </Button>
       <div role="status" aria-atomic="true" className="mt-3 empty:mt-0">
         {sent && (
           <p className="rounded-md border border-primary/30 bg-accent px-3 py-2 text-sm text-accent-foreground">
-            Nếu email này thuộc một tài khoản chưa xác nhận, chúng tôi đã gửi liên kết mới. Liên kết
-            cũ không còn dùng được.
+            {t('resendVerification.neuEmailNayThuocMot')}
           </p>
         )}
       </div>

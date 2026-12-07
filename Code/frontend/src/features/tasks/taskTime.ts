@@ -1,3 +1,5 @@
+import i18n from 'i18next'
+import { formatInstant } from '@/lib/datetime'
 import { fromZonedLocalInput, isValidTimeZone, toZonedLocalInput } from '@/lib/zoned-time'
 
 /**
@@ -29,30 +31,10 @@ export function deadlineFromInput(local: string, timeZone: string): string | nul
   return fromZonedLocalInput(trimmed, resolveTaskTimeZone(timeZone))
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>()
-
-/** "03/12/2026, 18:00"-style text of an instant in the zone; `empty` when there is none, the raw value if unreadable. */
 export function formatTaskDateTime(
   iso: string | null | undefined,
   timeZone: string,
-  empty = 'Không có hạn chót',
+  empty = i18n.t('taskTime.khongCoHanChot'),
 ): string {
-  if (!iso) return empty
-  const epochMs = Date.parse(iso)
-  if (Number.isNaN(epochMs)) return iso
-  const zone = resolveTaskTimeZone(timeZone)
-  let formatter = formatters.get(zone)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('vi-VN', {
-      timeZone: zone,
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-    formatters.set(zone, formatter)
-  }
-  return formatter.format(new Date(epochMs))
+  return formatInstant(iso, timeZone, empty)
 }
