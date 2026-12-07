@@ -1,18 +1,36 @@
+import i18n from 'i18next'
 import { ApiError } from '@/lib/apiClient'
 
-const PASSWORD_RULE_MESSAGE =
-  'Mật khẩu cần 8 ký tự trở lên (tối đa 72 byte), có ít nhất 1 chữ in hoa, 1 chữ số và 1 ký tự đặc biệt.'
+function passwordRuleMessage(): string {
+  return i18n.t('authErrors.passwordRule')
+}
 
 /** Vietnamese text for a field the backend rejected; the backend's own messages are English. */
 const FIELD_MESSAGES: Record<string, string> = {
-  email: 'Email không hợp lệ (tối đa 255 ký tự).',
-  password: PASSWORD_RULE_MESSAGE,
-  newPassword: PASSWORD_RULE_MESSAGE,
-  token: 'Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.',
-  fullName: 'Họ và tên không được để trống (tối đa 100 ký tự).',
-  timezone: 'Múi giờ không hợp lệ.',
-  planningStart: 'Cần nhập cả giờ bắt đầu và giờ kết thúc.',
-  planningEnd: 'Giờ kết thúc phải sau giờ bắt đầu.',
+  get email() {
+    return i18n.t('authErrors.emailKhongHopLeToi')
+  },
+  get password() {
+    return passwordRuleMessage()
+  },
+  get newPassword() {
+    return passwordRuleMessage()
+  },
+  get token() {
+    return i18n.t('authErrors.lienKetKhongHopLe')
+  },
+  get fullName() {
+    return i18n.t('authErrors.hoVaTenKhongDuoc')
+  },
+  get timezone() {
+    return i18n.t('authErrors.muiGioKhongHopLe')
+  },
+  get planningStart() {
+    return i18n.t('authErrors.canNhapCaGioBat')
+  },
+  get planningEnd() {
+    return i18n.t('authErrors.gioKetThucPhaiSau')
+  },
 }
 
 /** Field errors of a 400, translated; unknown fields keep the backend message. */
@@ -50,25 +68,25 @@ export function isEmailNotVerified(error: unknown): boolean {
 /** One message for the form as a whole. */
 export function formErrorOf(error: unknown): string {
   if (!(error instanceof ApiError)) {
-    return 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+    return i18n.t('authErrors.khongKetNoiDuocMay')
   }
   switch (error.code) {
     case 'INVALID_CREDENTIALS':
-      return 'Email hoặc mật khẩu không đúng.'
+      return i18n.t('authErrors.emailHoacMatKhauKhong')
     case 'EMAIL_NOT_VERIFIED':
-      return 'Email của bạn chưa được xác nhận. Hãy mở liên kết trong email xác nhận, hoặc gửi lại email.'
+      return i18n.t('authErrors.emailCuaBanChuaDuoc')
     case 'TOO_MANY_REQUESTS':
-      return 'Bạn đã thử quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.'
+      return i18n.t('authErrors.banDaThuQuaNhieu')
     case 'EMAIL_ALREADY_EXISTS':
-      return 'Email này đã được dùng cho một tài khoản khác.'
+      return i18n.t('authErrors.emailNayDaDuocDung')
     case 'INVALID_INPUT':
-      return 'Vui lòng kiểm tra lại các trường được đánh dấu.'
+      return i18n.t('authErrors.vuiLongKiemTraLai')
     case 'INVALID_TIME_RANGE':
-      return 'Giờ bắt đầu phải trước giờ kết thúc.'
+      return i18n.t('authErrors.gioBatDauPhaiTruoc')
     case 'UNAUTHENTICATED':
-      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+      return i18n.t('authErrors.phienDangNhapDaHet')
     default:
-      return `Đã có lỗi xảy ra (${error.status}). Vui lòng thử lại.`
+      return i18n.t('authErrors.daCoLoiXayRa', { errorStatus: error.status })
   }
 }
 
@@ -81,21 +99,20 @@ export const PASSWORD_MIN_LENGTH = 8
 export const PASSWORD_MAX_BYTES = 72
 
 export function passwordProblem(password: string): string | null {
-  if (password.length < PASSWORD_MIN_LENGTH) return 'Mật khẩu cần ít nhất 8 ký tự.'
+  if (password.length < PASSWORD_MIN_LENGTH) return i18n.t('authErrors.matKhauCanItNhat')
   if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) {
-    return 'Mật khẩu quá dài (tối đa 72 byte; chữ có dấu chiếm nhiều byte hơn).'
+    return i18n.t('authErrors.matKhauQuaDaiToi')
   }
-  if (!/\p{Lu}/u.test(password)) return 'Mật khẩu cần ít nhất 1 chữ in hoa.'
-  if (!/[0-9]/.test(password)) return 'Mật khẩu cần ít nhất 1 chữ số.'
-  if (!/[^\p{L}\p{N}\s]/u.test(password))
-    return 'Mật khẩu cần ít nhất 1 ký tự đặc biệt (ví dụ @ # ! $ %).'
+  if (!/\p{Lu}/u.test(password)) return i18n.t('authErrors.matKhauCanItNhat2')
+  if (!/[0-9]/.test(password)) return i18n.t('authErrors.matKhauCanItNhat3')
+  if (!/[^\p{L}\p{N}\s]/u.test(password)) return i18n.t('authErrors.matKhauCanItNhat4')
   return null
 }
 
 /** Register "Nhập lại mật khẩu" (BUG-14, TV1 2026-12-03): checked in the browser only, never sent. */
 export function confirmPasswordProblem(password: string, confirm: string): string | null {
-  if (!confirm) return 'Vui lòng nhập lại mật khẩu.'
-  if (confirm !== password) return 'Mật khẩu nhập lại không khớp.'
+  if (!confirm) return i18n.t('authErrors.vuiLongNhapLaiMat')
+  if (confirm !== password) return i18n.t('authErrors.matKhauNhapLaiKhong')
   return null
 }
 
@@ -105,7 +122,8 @@ export const EMAIL_MAX_LENGTH = 255
 
 /** Checks an already trimmed address. */
 export function emailProblem(email: string): string | null {
-  if (!email) return 'Vui lòng nhập email.'
-  if (email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) return 'Email không hợp lệ.'
+  if (!email) return i18n.t('authErrors.vuiLongNhapEmail')
+  if (email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email))
+    return i18n.t('authErrors.emailKhongHopLe')
   return null
 }

@@ -1,3 +1,6 @@
+import { networkMessage } from '@/i18n/messages'
+import { Trans, useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import { useCallback, useEffect, useState } from 'react'
 import { Ban, MoreHorizontal, RefreshCw, RotateCcw, Undo2, UserPlus } from 'lucide-react'
 
@@ -43,7 +46,6 @@ import { ReasonActionDialog } from './ReasonActionDialog'
 import { ReassignTaskDialog } from './ReassignTaskDialog'
 
 const HEADING_ID = 'assignments-heading'
-const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
 
 function headingElement(): HTMLElement | null {
   return document.getElementById(HEADING_ID)
@@ -51,20 +53,35 @@ function headingElement(): HTMLElement | null {
 
 function listErrorText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `Không tải được danh sách giao việc (${error.status}). Vui lòng thử lại.`
+    return i18n.t('groupAssignmentsPanel.khongTaiDuocDanhSach', { errorStatus: error.status })
   }
-  return error === undefined ? 'Không tải được danh sách giao việc.' : NETWORK
+  return error === undefined
+    ? i18n.t('groupAssignmentsPanel.khongTaiDuocDanhSach2')
+    : networkMessage()
 }
 
 const LIFECYCLE_TEXT: Record<LifecycleFailure, string> = {
-  forbidden: 'Bạn không còn là trưởng nhóm. Thông tin nhóm đã được tải lại.',
-  'group-missing': 'Nhóm không còn tồn tại. Thông tin đã được tải lại.',
-  'assignment-missing': 'Giao việc này không còn tồn tại. Danh sách đã được tải lại.',
-  'task-missing': 'Công việc này không còn tồn tại. Danh sách đã được tải lại.',
-  'stale-version': 'Công việc vừa được cập nhật ở nơi khác. Danh sách đã được tải lại.',
-  conflict:
-    'Trạng thái công việc hoặc giao việc vừa thay đổi nên không thực hiện được. Danh sách đã được tải lại.',
-  other: 'Không thực hiện được thao tác. Vui lòng thử lại.',
+  get forbidden() {
+    return i18n.t('groupAssignmentsPanel.banKhongConLaTruong')
+  },
+  get 'group-missing'() {
+    return i18n.t('groupAssignmentsPanel.nhomKhongConTonTai')
+  },
+  get 'assignment-missing'() {
+    return i18n.t('groupAssignmentsPanel.giaoViecNayKhongCon')
+  },
+  get 'task-missing'() {
+    return i18n.t('groupAssignmentsPanel.congViecNayKhongCon')
+  },
+  get 'stale-version'() {
+    return i18n.t('groupAssignmentsPanel.congViecVuaDuocCap')
+  },
+  get conflict() {
+    return i18n.t('groupAssignmentsPanel.conflict')
+  },
+  get other() {
+    return i18n.t('groupAssignmentsPanel.khongThucHienDuocThao')
+  },
 }
 
 /** Message for a finished lifecycle write: null = success, undefined = dropped (another page/account), else error. */
@@ -76,10 +93,10 @@ function lifecycleMessage(
   if (result.status === 'stale') return undefined
   if (result.status === 'invalid') return invalidMessage
   if (result.status === 'locked') {
-    return 'Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.'
+    return i18n.t('groupAssignmentsPanel.quyenCuaBanDangDuoc')
   }
-  if (result.status === 'busy') return 'Đang có thao tác khác. Vui lòng thử lại sau giây lát.'
-  if (result.kind === 'other' && !(result.error instanceof ApiError)) return NETWORK
+  if (result.status === 'busy') return i18n.t('groupAssignmentsPanel.dangCoThaoTacKhac')
+  if (result.kind === 'other' && !(result.error instanceof ApiError)) return networkMessage()
   return LIFECYCLE_TEXT[result.kind]
 }
 
@@ -112,32 +129,32 @@ function eligibleActionsFor(
   if (canReassignTask(assignment, allAssignments)) {
     actions.push({
       kind: 'reassign',
-      label: 'Giao lại',
-      ariaLabel: `Giao lại công việc ${title}`.trim(),
+      label: i18n.t('groupAssignmentsPanel.giaoLai'),
+      ariaLabel: i18n.t('groupAssignmentsPanel.giaoLaiCongViecTitle', { title }).trim(),
       icon: UserPlus,
     })
   }
   if (canReopen(assignment)) {
     actions.push({
       kind: 'reopen',
-      label: 'Mở lại',
-      ariaLabel: `Mở lại công việc ${title}`.trim(),
+      label: i18n.t('groupAssignmentsPanel.moLai'),
+      ariaLabel: i18n.t('groupAssignmentsPanel.moLaiCongViecTitle', { title }).trim(),
       icon: RotateCcw,
     })
   }
   if (canRevoke(assignment)) {
     actions.push({
       kind: 'revoke',
-      label: 'Thu hồi',
-      ariaLabel: `Thu hồi giao việc ${title}`.trim(),
+      label: i18n.t('groupAssignmentsPanel.thuHoi'),
+      ariaLabel: i18n.t('groupAssignmentsPanel.thuHoiGiaoViecTitle', { title }).trim(),
       icon: Undo2,
     })
   }
   if (canCancelTask(assignment)) {
     actions.push({
       kind: 'cancel',
-      label: 'Hủy việc',
-      ariaLabel: `Hủy công việc ${title}`.trim(),
+      label: i18n.t('groupAssignmentsPanel.huyViec'),
+      ariaLabel: i18n.t('groupAssignmentsPanel.huyCongViecTitle', { title }).trim(),
       destructive: true,
       icon: Ban,
     })
@@ -153,6 +170,7 @@ export function GroupAssignmentsPanel({
   assignOpen,
   onAssignOpenChange,
 }: PanelProps) {
+  const { t } = useTranslation()
   const { list, pendingWrite, listPending } = useGroupAssignments()
   const currentUser = useCurrentUser()
   const timeZone = resolveTaskTimeZone(
@@ -197,8 +215,8 @@ export function GroupAssignmentsPanel({
 
   function nameOf(userId: number | undefined): string {
     const member = members.find((item) => item.userId === userId)
-    const name = memberName(member, 'Thành viên')
-    return userId === myUserId ? `${name} (bạn)` : name
+    const name = memberName(member, t('groupAssignmentsPanel.thanhVien'))
+    return userId === myUserId ? t('groupAssignmentsPanel.nameBan', { name }) : name
   }
 
   function triggerAction(assignment: Assignment, kind: Exclude<ActiveAction, null>) {
@@ -221,10 +239,10 @@ export function GroupAssignmentsPanel({
             tabIndex={-1}
             className="text-lg font-semibold text-foreground focus-visible:outline-none"
           >
-            Phân công công việc
+            {t('groupAssignmentsPanel.phanCongCongViec')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Công việc bạn đã giao cho thành viên trong nhóm.
+            {t('groupAssignmentsPanel.congViecBanDaGiao')}
           </p>
         </div>
         <Button
@@ -235,18 +253,17 @@ export function GroupAssignmentsPanel({
           onClick={() => void refreshAssignments()}
         >
           <RefreshCw aria-hidden="true" />
-          Tải lại
+          {t('groupAssignmentsPanel.taiLai')}
         </Button>
       </div>
 
       <p role="status" aria-live="polite" className="mt-3 text-sm text-foreground">
-        {notice === 'created' && 'Đã giao việc.'}
-        {notice === 'reassigned' && 'Đã giao lại công việc.'}
-        {notice === 'revoked' && 'Đã thu hồi giao việc (công việc vẫn mở để giao lại hoặc hủy).'}
-        {notice === 'reopened' && 'Đã mở lại công việc cho người nhận.'}
-        {notice === 'cancelled' && 'Đã hủy công việc.'}
-        {notice === 'created-list-failed' &&
-          'Đã giao việc, nhưng chưa tải lại được danh sách. Hãy bấm "Tải lại".'}
+        {notice === 'created' && t('groupAssignmentsPanel.daGiaoViec')}
+        {notice === 'reassigned' && t('groupAssignmentsPanel.daGiaoLaiCongViec')}
+        {notice === 'revoked' && t('groupAssignmentsPanel.daThuHoiGiaoViec')}
+        {notice === 'reopened' && t('groupAssignmentsPanel.daMoLaiCongViec')}
+        {notice === 'cancelled' && t('groupAssignmentsPanel.daHuyCongViec')}
+        {notice === 'created-list-failed' && t('groupAssignmentsPanel.daGiaoViecNhungChua')}
       </p>
 
       {hasDraft && !assignOpen && (
@@ -254,25 +271,21 @@ export function GroupAssignmentsPanel({
           role="alert"
           className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted p-4 text-sm text-foreground"
         >
-          <p>
-            Lần giao việc gần nhất chưa xác nhận được kết quả. Hãy kiểm tra danh sách bên dưới; bản
-            nháp của bạn vẫn được giữ.
-          </p>
+          <p>{t('groupAssignmentsPanel.lanGiaoViecGanNhat')}</p>
           <Button
             type="button"
             variant="outline"
             className="h-11"
             onClick={() => onAssignOpenChange(true)}
           >
-            Mở lại bản nháp
+            {t('groupAssignmentsPanel.moLaiBanNhap')}
           </Button>
         </div>
       )}
 
       {list.status === 'forbidden' && (
         <div role="alert" className="mt-3 rounded-md border border-border bg-muted p-4 text-sm">
-          Bạn không còn quyền xem danh sách giao việc của nhóm này. Quyền của bạn đang được cập
-          nhật.
+          {t('groupAssignmentsPanel.banKhongConQuyenXem')}
         </div>
       )}
       {list.status === 'error' && (
@@ -289,26 +302,26 @@ export function GroupAssignmentsPanel({
             onClick={() => void refreshAssignments()}
           >
             <RefreshCw aria-hidden="true" />
-            Tải lại danh sách
+            {t('groupAssignmentsPanel.taiLaiDanhSach')}
           </Button>
         </div>
       )}
 
       {loading && (
         <p className="mt-4 text-center text-sm text-muted-foreground">
-          Đang tải danh sách giao việc…
+          {t('groupAssignmentsPanel.dangTaiDanhSachGiao')}
         </p>
       )}
       {list.status === 'ready' && list.items.length === 0 && (
         <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Chưa có công việc nào được giao.
+          {t('groupAssignmentsPanel.chuaCoCongViecNao')}
         </p>
       )}
 
       {list.items.length > 0 && (
         <ul className="mt-4 divide-y divide-border">
           {list.items.map((assignment) => {
-            const title = assignment.task?.title ?? 'Công việc không có tiêu đề'
+            const title = assignment.task?.title ?? t('groupAssignmentsPanel.congViecKhongCoTieu')
             const taskId = assignment.task?.taskId
             const actions = eligibleActionsFor(assignment, list.items, title)
             const primary = actions[0]
@@ -332,26 +345,43 @@ export function GroupAssignmentsPanel({
                     <p className="font-medium text-foreground">{title}</p>
                   )}
                   <p className="text-sm text-muted-foreground">
-                    Giao cho {nameOf(assignment.assigneeUserId)} · Ưu tiên{' '}
+                    {t('groupAssignmentsPanel.giaoChoAssignmentassigneeuseridUuTien', {
+                      assignmentAssigneeUserId: nameOf(assignment.assigneeUserId),
+                    })}{' '}
                     {labelOf(PRIORITY_LABEL, assignment.task?.priority)} ·{' '}
-                    {formatTaskDateTime(assignment.task?.deadline, timeZone, 'Không có hạn chót')}
+                    {formatTaskDateTime(
+                      assignment.task?.deadline,
+                      timeZone,
+                      t('groupAssignmentsPanel.khongCoHanChot'),
+                    )}
                   </p>
                   <div className="flex flex-wrap gap-2 text-xs">
                     <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">
-                      Giao việc: {labelOf(ASSIGNMENT_STATUS_LABEL, assignment.assignmentStatus)}
+                      {t('groupAssignmentsPanel.giaoViecAssignmentassignmentstatus', {
+                        assignmentAssignmentStatus: labelOf(
+                          ASSIGNMENT_STATUS_LABEL,
+                          assignment.assignmentStatus,
+                        ),
+                      })}
                     </span>
                     <span className="rounded-full bg-muted px-2.5 py-0.5 font-semibold text-foreground">
-                      Công việc: {labelOf(TASK_STATUS_LABEL, assignment.task?.taskStatus)}
+                      {t('groupAssignmentsPanel.congViecTasktaskstatus', {
+                        taskTaskStatus: labelOf(TASK_STATUS_LABEL, assignment.task?.taskStatus),
+                      })}
                     </span>
                   </div>
                   {assignment.declineReason && (
                     <p className="text-sm text-foreground">
-                      Lý do từ chối: {assignment.declineReason}
+                      {t('groupAssignmentsPanel.lyDoTuChoiAssignmentdeclinereason', {
+                        assignmentDeclineReason: assignment.declineReason,
+                      })}
                     </p>
                   )}
                   {assignment.endedReasonText && (
                     <p className="text-sm text-foreground">
-                      Lý do kết thúc: {assignment.endedReasonText}
+                      {t('groupAssignmentsPanel.lyDoKetThucAssignmentendedreasontext', {
+                        assignmentEndedReasonText: assignment.endedReasonText,
+                      })}
                     </p>
                   )}
                 </div>
@@ -383,7 +413,9 @@ export function GroupAssignmentsPanel({
                             size="icon"
                             className="size-11"
                             disabled={pendingWrite}
-                            aria-label={`Thao tác khác cho ${title}`.trim()}
+                            aria-label={t('groupAssignmentsPanel.thaoTacKhacChoTitle', {
+                              title,
+                            }).trim()}
                           >
                             <MoreHorizontal aria-hidden="true" />
                           </Button>
@@ -432,24 +464,26 @@ export function GroupAssignmentsPanel({
             onOpenChange={(open) => {
               if (!open) setActiveAction(null)
             }}
-            title="Thu hồi giao việc"
-            reasonLabel="Lý do thu hồi"
-            reasonPlaceholder="Nhập lý do thu hồi giao việc..."
-            emptyReasonError="Vui lòng nhập lý do thu hồi."
-            confirmLabel="Thu hồi"
+            title={t('groupAssignmentsPanel.thuHoiGiaoViec')}
+            reasonLabel={t('groupAssignmentsPanel.lyDoThuHoi')}
+            reasonPlaceholder={t('groupAssignmentsPanel.nhapLyDoThuHoi')}
+            emptyReasonError={t('groupAssignmentsPanel.vuiLongNhapLyDo')}
+            confirmLabel={t('groupAssignmentsPanel.thuHoi')}
             destructive
             busy={pendingWrite}
             focusFallback={headingElement}
             onConfirm={async (reason) => {
               const result = await revokeAssignment(target.id as number, reason)
               if (result.status === 'ok') setNotice('revoked')
-              return lifecycleMessage(result, 'Vui lòng nhập lý do thu hồi.')
+              return lifecycleMessage(result, t('groupAssignmentsPanel.vuiLongNhapLyDo'))
             }}
           >
             <p className="text-sm text-foreground">
-              Thu hồi giao việc <strong className="font-semibold">{target.task?.title}</strong> cho{' '}
-              {nameOf(target.assigneeUserId)}? Công việc sẽ không bị hủy và có thể giao lại cho
-              thành viên khác.
+              <Trans
+                i18nKey="groupAssignmentsPanel.revokeConfirm"
+                values={{ title: target.task?.title, name: nameOf(target.assigneeUserId) }}
+                components={{ b: <strong className="font-semibold" /> }}
+              />
             </p>
           </ReasonActionDialog>
 
@@ -458,24 +492,27 @@ export function GroupAssignmentsPanel({
             onOpenChange={(open) => {
               if (!open) setActiveAction(null)
             }}
-            title="Mở lại công việc"
-            reasonLabel="Lý do mở lại"
-            reasonPlaceholder="Nhập lý do cần làm lại hoặc bổ sung..."
-            emptyReasonError="Vui lòng nhập lý do mở lại."
-            confirmLabel="Mở lại"
+            title={t('groupAssignmentsPanel.moLaiCongViec')}
+            reasonLabel={t('groupAssignmentsPanel.lyDoMoLai')}
+            reasonPlaceholder={t('groupAssignmentsPanel.nhapLyDoCanLam')}
+            emptyReasonError={t('groupAssignmentsPanel.vuiLongNhapLyDo2')}
+            confirmLabel={t('groupAssignmentsPanel.moLai')}
             busy={pendingWrite}
             focusFallback={headingElement}
             onConfirm={async (reason) => {
               const version = target.task?.taskVersion
-              if (version === undefined) return 'Thiếu phiên bản công việc. Hãy tải lại danh sách.'
+              if (version === undefined) return t('groupAssignmentsPanel.thieuPhienBanCongViec')
               const result = await reopenAssignment(target.id as number, reason, version)
               if (result.status === 'ok') setNotice('reopened')
-              return lifecycleMessage(result, 'Vui lòng nhập lý do mở lại.')
+              return lifecycleMessage(result, t('groupAssignmentsPanel.vuiLongNhapLyDo2'))
             }}
           >
             <p className="text-sm text-foreground">
-              Mở lại công việc <strong className="font-semibold">{target.task?.title}</strong> của{' '}
-              {nameOf(target.assigneeUserId)} về trạng thái cần làm?
+              <Trans
+                i18nKey="groupAssignmentsPanel.reopenConfirm"
+                values={{ title: target.task?.title, name: nameOf(target.assigneeUserId) }}
+                components={{ b: <strong className="font-semibold" /> }}
+              />
             </p>
           </ReasonActionDialog>
 
@@ -484,11 +521,11 @@ export function GroupAssignmentsPanel({
             onOpenChange={(open) => {
               if (!open) setActiveAction(null)
             }}
-            title="Hủy công việc"
-            reasonLabel="Lý do hủy"
-            reasonPlaceholder="Nhập lý do hủy công việc..."
-            emptyReasonError="Vui lòng nhập lý do hủy."
-            confirmLabel="Hủy công việc"
+            title={t('groupAssignmentsPanel.huyCongViec')}
+            reasonLabel={t('groupAssignmentsPanel.lyDoHuy')}
+            reasonPlaceholder={t('groupAssignmentsPanel.nhapLyDoHuyCong')}
+            emptyReasonError={t('groupAssignmentsPanel.vuiLongNhapLyDo3')}
+            confirmLabel={t('groupAssignmentsPanel.huyCongViec')}
             destructive
             busy={pendingWrite}
             focusFallback={headingElement}
@@ -496,16 +533,19 @@ export function GroupAssignmentsPanel({
               const taskId = target.task?.taskId
               const version = target.task?.taskVersion
               if (taskId === undefined || version === undefined) {
-                return 'Thiếu thông tin công việc. Hãy tải lại danh sách.'
+                return t('groupAssignmentsPanel.thieuThongTinCongViec')
               }
               const result = await cancelTask(taskId, reason, version)
               if (result.status === 'ok') setNotice('cancelled')
-              return lifecycleMessage(result, 'Vui lòng nhập lý do hủy.')
+              return lifecycleMessage(result, t('groupAssignmentsPanel.vuiLongNhapLyDo3'))
             }}
           >
             <p className="text-sm text-foreground">
-              Hủy hẳn công việc <strong className="font-semibold">{target.task?.title}</strong>? Các
-              phiên lịch đề xuất liên quan chưa xác nhận có thể bị vô hiệu hóa.
+              <Trans
+                i18nKey="groupAssignmentsPanel.cancelConfirm"
+                values={{ title: target.task?.title }}
+                components={{ b: <strong className="font-semibold" /> }}
+              />
             </p>
           </ReasonActionDialog>
 

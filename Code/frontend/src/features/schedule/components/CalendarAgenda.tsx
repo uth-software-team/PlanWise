@@ -1,4 +1,5 @@
 import { CheckCircle2, Clock } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -34,6 +35,7 @@ const BADGE_VARIANT = {
 } as const
 
 function RowBody({ row }: { row: AgendaRow }) {
+  const { t } = useTranslation()
   return (
     <>
       <span className="flex flex-wrap items-center gap-2">
@@ -43,8 +45,8 @@ function RowBody({ row }: { row: AgendaRow }) {
       </span>
       <span className="mt-1 block wrap-break-word whitespace-normal text-sm text-muted-foreground">
         {row.text}
-        {row.continuesBefore && ' · tiếp tục từ hôm trước'}
-        {row.continuesAfter && ' · tiếp tục sang hôm sau'}
+        {row.continuesBefore && ` · ${t('schedule.continuesBefore')}`}
+        {row.continuesAfter && ` · ${t('schedule.continuesAfter')}`}
       </span>
     </>
   )
@@ -64,6 +66,7 @@ export function CalendarAgenda({
   onSelectFixedEvent,
   onCompleteSession,
 }: CalendarAgendaProps) {
+  const { t } = useTranslation()
   const days = layouts.filter((layout) => layout.slices.length > 0)
   if (days.length === 0) return null
   return (
@@ -72,7 +75,7 @@ export function CalendarAgenda({
       className="rounded-xl border border-border bg-card p-4 shadow-xs"
     >
       <h2 id="schedule-agenda-title" className="text-sm font-semibold text-foreground">
-        Chi tiết theo ngày
+        {t('schedule.agendaTitle')}
       </h2>
       <div className="mt-3 space-y-4">
         {days.map((layout) => (
@@ -109,7 +112,7 @@ export function CalendarAgenda({
                       >
                         <RowBody row={row} />
                         <span className="mt-1 block text-xs font-medium text-primary">
-                          Bấm để sửa giờ / chọn phương án
+                          {t('schedule.agendaEditHint')}
                         </span>
                       </button>
                     ) : (
@@ -127,7 +130,7 @@ export function CalendarAgenda({
                               onClick={() => onSelectCommittedSession(committed)}
                               className="mt-1 inline-block text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              Đổi giờ / thời lượng
+                              {t('schedule.agendaChangeTime')}
                             </button>
                           ) : fixedEvent && onSelectFixedEvent ? (
                             <button
@@ -135,12 +138,12 @@ export function CalendarAgenda({
                               onClick={() => onSelectFixedEvent(fixedEvent)}
                               className="mt-1 inline-block text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              Xem / sửa sự kiện
+                              {t('schedule.agendaViewEvent')}
                             </button>
                           ) : (
                             !row.completable && (
                               <span className="mt-1 block text-xs text-muted-foreground">
-                                Chỉ đọc
+                                {t('schedule.readOnly')}
                               </span>
                             )
                           )}
@@ -155,7 +158,7 @@ export function CalendarAgenda({
                             onClick={() => onCompleteSession(row.completable!)}
                           >
                             <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
-                            Hoàn thành phiên
+                            {t('schedule.completeSession')}
                           </Button>
                         )}
                       </div>

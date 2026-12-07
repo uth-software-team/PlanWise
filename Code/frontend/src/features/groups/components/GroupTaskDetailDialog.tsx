@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { CalendarClock, Clock, Pencil, RefreshCw, Save, Tag, UserRound } from 'lucide-react'
 
@@ -27,7 +29,7 @@ import {
   assignmentStatusLabel,
   groupTaskErrorOf,
   groupTaskUpdateErrorOf,
-  UNASSIGNED_LABEL,
+  unassignedLabel,
 } from '../groupTaskLabels'
 import {
   closeTaskDetail,
@@ -119,6 +121,7 @@ export function GroupTaskDetailDialog({
   detailNotice,
   footerActions,
 }: Props) {
+  const { t } = useTranslation()
   const task = detail.status === 'ready' ? detail.task : null
   const open = detail.status !== 'closed'
 
@@ -190,7 +193,7 @@ export function GroupTaskDetailDialog({
     try {
       const latest = await onLoadLatest(task.id)
       if (!latest) {
-        setFormError('Không tải được phiên bản mới nhất.')
+        setFormError(t('groupTaskDetailDialog.khongTaiDuocPhienBan'))
         return
       }
       // Keep the user's draft intact and expose the fresh server state for comparison.
@@ -238,7 +241,7 @@ export function GroupTaskDetailDialog({
       setDraft(null)
       setStaleConflict(false)
       setComparedLatest(null)
-      setSaveNotice('Đã lưu cập nhật công việc.')
+      setSaveNotice(t('groupTaskDetailDialog.daLuuCapNhatCong'))
       onTaskUpdated?.(result.task)
       return
     }
@@ -266,17 +269,23 @@ export function GroupTaskDetailDialog({
       onOpenChange={(next) => {
         if (!next) handleClose()
       }}
-      title={task ? (editing ? `Chỉnh sửa: ${task.title}` : task.title) : 'Chi tiết công việc'}
+      title={
+        task
+          ? editing
+            ? t('groupTaskDetailDialog.chinhSuaTasktitle', { taskTitle: task.title })
+            : task.title
+          : t('groupTaskDetailDialog.chiTietCongViec')
+      }
       description={
         task
-          ? `Mã công việc #${task.id}${task.taskVersion !== null ? ` · Phiên bản v${task.taskVersion}` : ''}`
+          ? `${t('groupTaskDetailDialog.taskCode', { id: task.id })}${task.taskVersion !== null ? ` · ${t('groupTaskDetailDialog.version', { version: task.taskVersion })}` : ''}`
           : undefined
       }
       focusFallback={focusFallback}
     >
       {detail.status === 'loading' && (
         <p role="status" className="text-sm text-muted-foreground">
-          Đang tải chi tiết công việc…
+          {t('groupTaskDetailDialog.dangTaiChiTietCong')}
         </p>
       )}
 
@@ -286,7 +295,7 @@ export function GroupTaskDetailDialog({
           {detail.code === 'OTHER' && (
             <Button type="button" variant="outline" className="h-11" onClick={onReload}>
               <RefreshCw aria-hidden="true" />
-              Thử lại
+              {t('groupTaskDetailDialog.thuLai')}
             </Button>
           )}
         </div>
@@ -323,18 +332,18 @@ export function GroupTaskDetailDialog({
 
           <div className="space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Mô tả
+              {t('groupTaskDetailDialog.moTa')}
             </p>
             <p className="whitespace-pre-wrap break-words rounded-md border border-border bg-muted/30 p-3 text-sm text-foreground">
               {task.description && task.description.trim()
                 ? task.description
-                : 'Không có mô tả chi tiết.'}
+                : t('groupTaskDetailDialog.khongCoMoTaChi')}
             </p>
           </div>
 
           <div className="space-y-1.5">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Liên kết tham khảo
+              {t('groupTaskDetailDialog.lienKetThamKhao')}
             </p>
             <div className="rounded-md border border-border bg-muted/20 p-3">
               <ReferenceLinksList links={task.referenceLinks} />
@@ -345,19 +354,33 @@ export function GroupTaskDetailDialog({
             <div className="flex items-start gap-2.5 rounded-md border border-border p-3">
               <CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               <div className="text-sm">
-                <p className="text-xs text-muted-foreground">Hạn chót</p>
-                <p className="font-medium text-foreground">
-                  {formatTaskDateTime(task.deadline, timeZone, 'Không đặt hạn chót')}
+                <p className="text-xs text-muted-foreground">
+                  {t('groupTaskDetailDialog.hanChot')}
                 </p>
-                <p className="text-xs text-muted-foreground">Múi giờ {timeZone}</p>
+                <p className="font-medium text-foreground">
+                  {formatTaskDateTime(
+                    task.deadline,
+                    timeZone,
+                    t('groupTaskDetailDialog.khongDatHanChot'),
+                  )}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t('groupTaskDetailDialog.muiGioTimezone', { timeZone })}
+                </p>
               </div>
             </div>
 
             <div className="flex items-start gap-2.5 rounded-md border border-border p-3">
               <Clock className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
               <div className="text-sm">
-                <p className="text-xs text-muted-foreground">Thời lượng ước tính</p>
-                <p className="font-medium text-foreground">{task.estimatedDurationMinutes} phút</p>
+                <p className="text-xs text-muted-foreground">
+                  {t('groupTaskDetailDialog.thoiLuongUocTinh')}
+                </p>
+                <p className="font-medium text-foreground">
+                  {t('groupTaskDetailDialog.taskestimateddurationminutesPhut', {
+                    taskEstimatedDurationMinutes: task.estimatedDurationMinutes,
+                  })}
+                </p>
               </div>
             </div>
           </div>
@@ -365,7 +388,9 @@ export function GroupTaskDetailDialog({
           <div className="flex items-start gap-2.5 rounded-md border border-border p-3">
             <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <div className="text-sm">
-              <p className="text-xs text-muted-foreground">Người thực hiện</p>
+              <p className="text-xs text-muted-foreground">
+                {t('groupTaskDetailDialog.nguoiThucHien')}
+              </p>
               {task.assignee ? (
                 <p className="font-medium text-foreground">
                   {task.assignee.displayName}{' '}
@@ -374,20 +399,20 @@ export function GroupTaskDetailDialog({
                   </span>
                 </p>
               ) : (
-                <p className="font-medium text-foreground">{UNASSIGNED_LABEL}</p>
+                <p className="font-medium text-foreground">{unassignedLabel()}</p>
               )}
             </div>
           </div>
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button type="button" variant="outline" className="h-11" onClick={handleClose}>
-              Đóng
+              {t('groupTaskDetailDialog.dong')}
             </Button>
             {footerActions?.(task)}
             {editable && (
               <Button type="button" className="h-11" onClick={startEdit}>
                 <Pencil aria-hidden="true" />
-                Chỉnh sửa
+                {t('groupTaskDetailDialog.chinhSua')}
               </Button>
             )}
           </div>
@@ -404,10 +429,7 @@ export function GroupTaskDetailDialog({
                 role="alert"
                 className="space-y-2 rounded-md border border-warning-border bg-warning-soft p-3 text-sm text-warning-soft-foreground"
               >
-                <p>
-                  Bản nháp của bạn vẫn được giữ nguyên. Hãy tải phiên bản mới nhất trên máy chủ để
-                  so sánh trước khi lưu lại.
-                </p>
+                <p>{t('groupTaskDetailDialog.banNhapCuaBanVan')}</p>
                 <Button
                   type="button"
                   variant="outline"
@@ -419,7 +441,9 @@ export function GroupTaskDetailDialog({
                     aria-hidden="true"
                     className={loadingLatest ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'}
                   />
-                  {loadingLatest ? 'Đang tải bản mới nhất…' : 'Tải bản mới nhất để so sánh'}
+                  {loadingLatest
+                    ? t('groupTaskDetailDialog.dangTaiBanMoiNhat')
+                    : t('groupTaskDetailDialog.taiBanMoiNhatDe')}
                 </Button>
               </div>
             )}
@@ -427,12 +451,14 @@ export function GroupTaskDetailDialog({
             {comparedLatest && (
               <div
                 role="region"
-                aria-label="So sánh với phiên bản mới nhất"
+                aria-label={t('groupTaskDetailDialog.soSanhVoiPhienBan')}
                 className="space-y-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-foreground"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">
-                    Bản mới nhất trên máy chủ (v{comparedLatest.taskVersion ?? '—'})
+                    {t('groupTaskDetailDialog.latestOnServer', {
+                      version: comparedLatest.taskVersion ?? '—',
+                    })}
                   </span>
                   <Button
                     type="button"
@@ -444,16 +470,20 @@ export function GroupTaskDetailDialog({
                       setFormError(null)
                     }}
                   >
-                    Áp dụng bản mới nhất vào biểu mẫu
+                    {t('groupTaskDetailDialog.apDungBanMoiNhat')}
                   </Button>
                 </div>
-                <dl className="grid gap-1.5 sm:grid-cols-2">
+                <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   <div>
-                    <dt className="text-muted-foreground">Tiêu đề mới nhất</dt>
+                    <dt className="text-muted-foreground">
+                      {t('groupTaskDetailDialog.tieuDeMoiNhat')}
+                    </dt>
                     <dd className="font-medium break-words">{comparedLatest.title}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Loại &amp; Ưu tiên</dt>
+                    <dt className="text-muted-foreground">
+                      {t('groupTaskDetailDialog.loaiAmpUuTien')}
+                    </dt>
                     <dd className="font-medium">
                       {formatTaskCategory(
                         comparedLatest.category ?? undefined,
@@ -463,22 +493,39 @@ export function GroupTaskDetailDialog({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Hạn chót &amp; Thời lượng</dt>
+                    <dt className="text-muted-foreground">
+                      {t('groupTaskDetailDialog.hanChotAmpThoiLuong')}
+                    </dt>
                     <dd className="font-medium">
-                      {formatTaskDateTime(comparedLatest.deadline, timeZone, 'Không đặt hạn chót')}{' '}
-                      · {comparedLatest.estimatedDurationMinutes} phút
+                      {formatTaskDateTime(
+                        comparedLatest.deadline,
+                        timeZone,
+                        t('groupTaskDetailDialog.khongDatHanChot'),
+                      )}{' '}
+                      {t('groupTaskDetailDialog.comparedlatestestimateddurationminutesPhut', {
+                        comparedLatestEstimatedDurationMinutes:
+                          comparedLatest.estimatedDurationMinutes,
+                      })}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Liên kết tham khảo</dt>
-                    <dd className="font-medium">{comparedLatest.referenceLinks.length} liên kết</dd>
+                    <dt className="text-muted-foreground">
+                      {t('groupTaskDetailDialog.lienKetThamKhao')}
+                    </dt>
+                    <dd className="font-medium">
+                      {t('groupTaskDetailDialog.comparedlatestreferencelinksLienKet', {
+                        comparedLatestReferenceLinks: comparedLatest.referenceLinks.length,
+                      })}
+                    </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-muted-foreground">Mô tả mới nhất</dt>
+                    <dt className="text-muted-foreground">
+                      {t('groupTaskDetailDialog.moTaMoiNhat')}
+                    </dt>
                     <dd className="whitespace-pre-wrap break-words rounded border border-border bg-background p-2">
                       {comparedLatest.description.trim()
                         ? comparedLatest.description
-                        : 'Không có mô tả.'}
+                        : t('groupTaskDetailDialog.khongCoMoTa')}
                     </dd>
                   </div>
                 </dl>
@@ -487,7 +534,7 @@ export function GroupTaskDetailDialog({
 
             <fieldset disabled={submitting} className="m-0 min-w-0 space-y-4 border-0 p-0">
               <div className="space-y-1.5">
-                <Label htmlFor="gt-edit-title">Tiêu đề</Label>
+                <Label htmlFor="gt-edit-title">{t('groupTaskDetailDialog.tieuDe')}</Label>
                 <Input
                   id="gt-edit-title"
                   value={draft.title}
@@ -502,7 +549,7 @@ export function GroupTaskDetailDialog({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="gt-edit-description">Mô tả</Label>
+                  <Label htmlFor="gt-edit-description">{t('groupTaskDetailDialog.moTa')}</Label>
                   <span className="text-xs text-muted-foreground">
                     {codePointCount(draft.description.trim())}/{GROUP_TASK_DESCRIPTION_MAX}
                   </span>
@@ -526,26 +573,22 @@ export function GroupTaskDetailDialog({
                 )}
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="gt-edit-priority">Mức ưu tiên</Label>
-                  <select
+                  <Label htmlFor="gt-edit-priority">{t('groupTaskDetailDialog.mucUuTien')}</Label>
+                  <NativeSelect
                     id="gt-edit-priority"
                     value={draft.priority}
                     onChange={(event) =>
                       setDraft((cur) => (cur ? { ...cur, priority: event.target.value } : cur))
                     }
-                    className={cn(
-                      'h-11 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm outline-none',
-                      'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-                    )}
                   >
                     {TASK_PRIORITIES.map((priority) => (
                       <option key={priority} value={priority}>
                         {PRIORITY_LABELS[priority]}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   {errors.priority && <p className="text-xs text-destructive">{errors.priority}</p>}
                 </div>
 
@@ -572,7 +615,9 @@ export function GroupTaskDetailDialog({
                 />
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="gt-edit-duration">Thời lượng (phút)</Label>
+                  <Label htmlFor="gt-edit-duration">
+                    {t('groupTaskDetailDialog.thoiLuongPhut')}
+                  </Label>
                   <Input
                     id="gt-edit-duration"
                     type="number"
@@ -588,7 +633,9 @@ export function GroupTaskDetailDialog({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="gt-edit-deadline">Hạn chót (tùy chọn)</Label>
+                  <Label htmlFor="gt-edit-deadline">
+                    {t('groupTaskDetailDialog.hanChotTuyChon')}
+                  </Label>
                   <Input
                     id="gt-edit-deadline"
                     type="datetime-local"
@@ -598,7 +645,9 @@ export function GroupTaskDetailDialog({
                       setDraft((cur) => (cur ? { ...cur, deadline: event.target.value } : cur))
                     }
                   />
-                  <p className="text-xs text-muted-foreground">Theo múi giờ {timeZone}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t('groupTaskDetailDialog.theoMuiGioTimezone', { timeZone })}
+                  </p>
                   {errors.deadline && <p className="text-xs text-destructive">{errors.deadline}</p>}
                 </div>
               </div>
@@ -622,7 +671,7 @@ export function GroupTaskDetailDialog({
                 disabled={submitting || loadingLatest}
                 onClick={cancelEdit}
               >
-                Hủy chỉnh sửa
+                {t('groupTaskDetailDialog.huyChinhSua')}
               </Button>
               <Button
                 type="submit"
@@ -630,7 +679,9 @@ export function GroupTaskDetailDialog({
                 disabled={submitting || loadingLatest || staleConflict}
               >
                 <Save aria-hidden="true" />
-                {submitting ? 'Đang lưu…' : 'Lưu thay đổi'}
+                {submitting
+                  ? t('groupTaskDetailDialog.dangLuu')
+                  : t('groupTaskDetailDialog.luuThayDoi')}
               </Button>
             </div>
           </form>

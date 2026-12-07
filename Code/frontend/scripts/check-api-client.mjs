@@ -127,6 +127,12 @@ async function load(server) {
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
+  // UI text comes from the i18next singleton: initialise it once, in Vietnamese (the app default), before any module that translates.
+  if (!globalThis.__planwiseI18nReady) {
+    const i18nModule = await server.ssrLoadModule('/src/i18n/index.ts')
+    await i18nModule.default.changeLanguage('vi')
+    globalThis.__planwiseI18nReady = true
+  }
   const calendarTime = await server.ssrLoadModule('/src/features/schedule/calendarTime.ts')
   const scheduleApi = await server.ssrLoadModule('/src/features/schedule/api/scheduleApi.ts')
   const notifications = await server.ssrLoadModule(
@@ -5338,7 +5344,7 @@ async function unitChecks() {
     await check('T28b', 'group tasks: labels, null assignee text and error messages', async () => {
       reset()
       const { groupTaskLabels, api } = await load(server)
-      expectEqual(groupTaskLabels.UNASSIGNED_LABEL, 'Chưa phân công', 'unassigned')
+      expectEqual(groupTaskLabels.unassignedLabel(), 'Chưa phân công', 'unassigned')
       expectEqual(groupTaskLabels.assignmentStatusLabel('PENDING'), 'Chờ chấp nhận', 'pending')
       expectEqual(groupTaskLabels.assignmentStatusLabel('ACCEPTED'), 'Đã chấp nhận', 'accepted')
       const forbiddenError = new api.ApiError(403, 'FORBIDDEN', 'x')
@@ -11069,6 +11075,79 @@ async function unitChecks() {
           '1000,1500,20,12000',
           'AssistantLimits',
         )
+      },
+    )
+
+    // ---------- T37: shared date-time text (lib/datetime.ts) ----------
+
+    await check(
+      'T37a',
+      'datetime: an instant is shown in the account zone (never the browser zone) and follows the UI language',
+      async () => {
+        const dt = await server.ssrLoadModule('/src/lib/datetime.ts')
+        const iso = '2026-12-03T11:05:00Z'
+        expectEqual(
+          dt.formatInstant(iso, 'Asia/Ho_Chi_Minh', '', 'vi'),
+          '18:05 03/12/2026',
+          'vi, +07',
+        )
+        expectEqual(
+          dt.formatInstant(iso, 'Asia/Ho_Chi_Minh', '', 'en'),
+          '03/12/2026, 18:05',
+          'en, +07',
+        )
+        expectEqual(
+          dt.formatInstant(iso, 'America/New_York', '', 'vi'),
+          '06:05 03/12/2026',
+          'New York, -05',
+        )
+        expectEqual(
+          dt.formatInstant('2026-12-03T17:30:00Z', 'Asia/Ho_Chi_Minh', '', 'vi'),
+          '00:30 04/12/2026',
+          'past midnight',
+        )
+        expectEqual(
+          dt.formatInstant('2026-12-03T17:00:00Z', 'Asia/Ho_Chi_Minh', '', 'vi'),
+          '00:00 04/12/2026',
+          'midnight is 00:00, not 24:00',
+        )
+      },
+    )
+
+    await check('T37b', 'datetime: empty, unreadable and unknown-zone values', async () => {
+      const dt = await server.ssrLoadModule('/src/lib/datetime.ts')
+      expectEqual(dt.formatInstant(null, 'Asia/Ho_Chi_Minh', '—', 'vi'), '—', 'null → empty text')
+      expectEqual(dt.formatInstant(undefined, 'Asia/Ho_Chi_Minh', '', 'vi'), '', 'undefined → ""')
+      expectEqual(
+        dt.formatInstant('not a date', 'Asia/Ho_Chi_Minh', '', 'vi'),
+        'not a date',
+        'unreadable kept',
+      )
+      expectEqual(
+        dt.formatInstant('2026-12-03T11:05:00Z', 'Nowhere/Land', '', 'vi'),
+        '18:05 03/12/2026',
+        'unknown zone falls back to Asia/Ho_Chi_Minh',
+      )
+      expectEqual(dt.resolveZone(''), 'Asia/Ho_Chi_Minh', 'empty zone')
+      expectEqual(dt.resolveZone('Europe/Paris'), 'Europe/Paris', 'valid zone kept')
+    })
+
+    await check(
+      'T37c',
+      'calendar texts follow the UI language (weekday, duration, kind label) and come back to Vietnamese',
+      async () => {
+        const i18n = (await server.ssrLoadModule('/src/i18n/index.ts')).default
+        const ct = await server.ssrLoadModule('/src/features/schedule/calendarTime.ts')
+        try {
+          await i18n.changeLanguage('en')
+          expectEqual(ct.weekdayLabel('2026-12-07'), 'Mon', 'en weekday')
+          expectEqual(ct.durationText(90 * 60_000), '1 h 30 min', 'en duration')
+          expectEqual(ct.KIND_LABELS.proposed, 'Proposed', 'en kind')
+        } finally {
+          await i18n.changeLanguage('vi')
+        }
+        expectEqual(ct.weekdayLabel('2026-12-07'), 'T2', 'vi weekday')
+        expectEqual(ct.durationText(90 * 60_000), '1 giờ 30 phút', 'vi duration')
       },
     )
   } finally {

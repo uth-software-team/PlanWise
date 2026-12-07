@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import { useEffect } from 'react'
 import {
   AlertTriangle,
@@ -21,7 +23,7 @@ import { cn } from '@/lib/utils'
 
 import type { GroupMember } from '../api/groupsApi'
 import {
-  EMPTY_COMPLETION_RATE_LABEL,
+  emptyCompletionRateLabel,
   formatGroupCompletionRate,
   openGroupDashboard,
   reloadGroupDashboard,
@@ -42,7 +44,7 @@ import {
   useGroupDashboardTasks,
   type GroupDashboardCard,
 } from '../groupDashboardTasksStore'
-import { assignmentStatusLabel, groupTaskErrorOf, UNASSIGNED_LABEL } from '../groupTaskLabels'
+import { assignmentStatusLabel, groupTaskErrorOf, unassignedLabel } from '../groupTaskLabels'
 import { GroupTaskDetailDialog } from './GroupTaskDetailDialog'
 
 const HEADING_ID = 'group-dashboard-heading'
@@ -58,19 +60,19 @@ function memberLabel(members: readonly GroupMember[], userId: number): string {
   const found = members.find((member) => member.userId === userId)
   if (found?.fullName?.trim()) return found.fullName.trim()
   if (found?.email?.trim()) return found.email.trim()
-  return `Thành viên #${userId}`
+  return i18n.t('groupDashboardPanel.thanhVienUserid', { userId })
 }
 
 function errorMessageOf(
   error: unknown,
   code: 'FORBIDDEN' | 'RESOURCE_NOT_FOUND' | 'OTHER',
 ): string {
-  if (code === 'FORBIDDEN') return 'Bạn không còn quyền xem tổng quan của nhóm này.'
-  if (code === 'RESOURCE_NOT_FOUND') return 'Nhóm này không còn tồn tại.'
+  if (code === 'FORBIDDEN') return i18n.t('groupDashboardPanel.banKhongConQuyenXem')
+  if (code === 'RESOURCE_NOT_FOUND') return i18n.t('groupDashboardPanel.nhomNayKhongConTon')
   if (error instanceof ApiError) {
-    return `Không tải được tổng quan nhóm (${error.status}). Vui lòng thử lại.`
+    return i18n.t('groupDashboardPanel.khongTaiDuocTongQuan', { errorStatus: error.status })
   }
-  return 'Không thể tải tổng quan nhóm. Vui lòng thử lại.'
+  return i18n.t('groupDashboardPanel.khongTheTaiTongQuan')
 }
 
 /**
@@ -78,6 +80,7 @@ function errorMessageOf(
  * visible to any active group member. All five status cards are keyboard-accessible drill-down controls.
  */
 export function GroupDashboardPanel({ groupId, members, isLeader = false, onTaskUpdated }: Props) {
+  const { t } = useTranslation()
   const state = useGroupDashboard()
   const tasksState = useGroupDashboardTasks()
   const currentUser = useCurrentUser()
@@ -129,10 +132,10 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
             tabIndex={-1}
             className="text-lg font-semibold text-foreground focus-visible:outline-none"
           >
-            Tổng quan nhóm
+            {t('groupDashboardPanel.tongQuanNhom')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Thống kê tiến độ, tỷ lệ hoàn thành và khối lượng công việc của nhóm.
+            {t('groupDashboardPanel.thongKeTienDoTy')}
           </p>
         </div>
         <Button
@@ -146,13 +149,13 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
             aria-hidden="true"
             className={loading || listLoading ? 'animate-spin' : undefined}
           />
-          Tải lại
+          {t('groupDashboardPanel.taiLai')}
         </Button>
       </div>
 
       {loading && !data && (
         <p role="status" className="mt-4 text-sm text-muted-foreground">
-          Đang tải tổng quan nhóm…
+          {t('groupDashboardPanel.dangTaiTongQuanNhom')}
         </p>
       )}
 
@@ -167,7 +170,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
           </div>
           {!forbidden && (
             <Button type="button" variant="outline" className="h-11" onClick={handleReloadAll}>
-              Thử lại
+              {t('groupDashboardPanel.thuLai')}
             </Button>
           )}
         </div>
@@ -175,7 +178,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
 
       {data && (
         <div className="mt-5 space-y-6">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <button
               type="button"
               aria-pressed={tasksState.card === 'TOTAL'}
@@ -187,7 +190,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
               )}
             >
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>Tổng công việc</span>
+                <span>{t('groupDashboardPanel.tongCongViec')}</span>
                 <Layers aria-hidden="true" className="size-4 text-primary" />
               </div>
               <p className="mt-2 text-2xl font-bold text-foreground">{data.totalTasks}</p>
@@ -204,7 +207,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
               )}
             >
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>Cần làm</span>
+                <span>{t('groupDashboardPanel.canLam')}</span>
                 <ListTodo aria-hidden="true" className="size-4 text-muted-foreground" />
               </div>
               <p className="mt-2 text-2xl font-bold text-foreground">{data.todo}</p>
@@ -221,7 +224,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
               )}
             >
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>Đang thực hiện</span>
+                <span>{t('groupDashboardPanel.dangThucHien')}</span>
                 <ListTodo aria-hidden="true" className="size-4 text-primary" />
               </div>
               <p className="mt-2 text-2xl font-bold text-foreground">{data.inProgress}</p>
@@ -238,7 +241,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
               )}
             >
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>Hoàn thành</span>
+                <span>{t('groupDashboardPanel.hoanThanh')}</span>
                 <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
               </div>
               <p className="mt-2 text-2xl font-bold text-success">{data.completed}</p>
@@ -255,11 +258,13 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
               )}
             >
               <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-                <span>Đã hủy</span>
+                <span>{t('groupDashboardPanel.daHuy')}</span>
                 <XCircle aria-hidden="true" className="size-4 text-muted-foreground" />
               </div>
               <p className="mt-2 text-2xl font-bold text-muted-foreground">{data.cancelled}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Tách riêng khỏi tỷ lệ</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('groupDashboardPanel.tachRiengKhoiTyLe')}
+              </p>
             </button>
           </div>
 
@@ -279,8 +284,11 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                   </h3>
                   <p className="mt-0.5 text-xs text-muted-foreground" aria-live="polite">
                     {tasksState.status === 'ready'
-                      ? `${tasksState.totalElements} công việc · Múi giờ ${timeZone}`
-                      : `Múi giờ ${timeZone}`}
+                      ? t('groupDashboardPanel.tasksstatetotalelementsCongViecMuiGio', {
+                          tasksStateTotalElements: tasksState.totalElements,
+                          timeZone,
+                        })
+                      : t('groupDashboardPanel.muiGioTimezone', { timeZone })}
                   </p>
                 </div>
 
@@ -291,13 +299,13 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                   onClick={closeGroupDashboardTasksPanel}
                 >
                   <X aria-hidden="true" className="size-4" />
-                  Đóng
+                  {t('groupDashboardPanel.dong')}
                 </Button>
               </div>
 
               {listLoading && tasksState.tasks.length === 0 && (
                 <p role="status" className="mt-4 text-sm text-muted-foreground">
-                  Đang tải danh sách công việc nhóm…
+                  {t('groupDashboardPanel.dangTaiDanhSachCong')}
                 </p>
               )}
 
@@ -314,7 +322,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                       className="h-10"
                       onClick={reloadGroupDashboardTasks}
                     >
-                      Thử lại
+                      {t('groupDashboardPanel.thuLai')}
                     </Button>
                   )}
                 </div>
@@ -322,7 +330,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
 
               {tasksState.status === 'ready' && tasksState.tasks.length === 0 && (
                 <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                  Không có công việc nào thuộc mục này.
+                  {t('groupDashboardPanel.khongCoCongViecNao')}
                 </p>
               )}
 
@@ -339,11 +347,16 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                           <StatusBadge status={task.status} />
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          Hạn chót:{' '}
-                          {formatTaskDateTime(task.deadline, timeZone, 'Không đặt hạn chót')} ·{' '}
+                          {t('groupDashboardPanel.hanChot')}{' '}
+                          {formatTaskDateTime(
+                            task.deadline,
+                            timeZone,
+                            t('groupDashboardPanel.khongDatHanChot'),
+                          )}{' '}
+                          ·{' '}
                           {task.assignee
                             ? `${task.assignee.displayName} (${assignmentStatusLabel(task.assignee.assignmentStatus)})`
-                            : UNASSIGNED_LABEL}
+                            : unassignedLabel()}
                         </p>
                       </div>
 
@@ -355,7 +368,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                         onClick={() => openDashboardTaskDetail(task.id)}
                       >
                         <Eye aria-hidden="true" className="size-4" />
-                        Xem chi tiết
+                        {t('groupDashboardPanel.xemChiTiet')}
                       </Button>
                     </li>
                   ))}
@@ -364,7 +377,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
 
               {tasksState.totalPages > 1 && (
                 <nav
-                  aria-label="Phân trang công việc theo trạng thái nhóm"
+                  aria-label={t('groupDashboardPanel.phanTrangCongViecTheo')}
                   className="mt-4 flex items-center justify-between gap-3"
                 >
                   <Button
@@ -375,10 +388,13 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                     onClick={() => goToGroupDashboardTasksPage(tasksState.page - 1)}
                   >
                     <ChevronLeft aria-hidden="true" />
-                    Trang trước
+                    {t('groupDashboardPanel.trangTruoc')}
                   </Button>
                   <span className="text-sm text-muted-foreground" aria-live="polite">
-                    Trang {tasksState.page + 1} / {tasksState.totalPages}
+                    {t('common.pageOf', {
+                      page: tasksState.page + 1,
+                      total: tasksState.totalPages,
+                    })}
                   </span>
                   <Button
                     type="button"
@@ -387,7 +403,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                     disabled={listLoading || tasksState.page >= lastPage}
                     onClick={() => goToGroupDashboardTasksPage(tasksState.page + 1)}
                   >
-                    Trang sau
+                    {t('common.nextPage')}
                     <ChevronRight aria-hidden="true" />
                   </Button>
                 </nav>
@@ -398,11 +414,17 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
           <div className="rounded-lg border border-border bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-semibold text-foreground">Tỷ lệ hoàn thành</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('groupDashboardPanel.tyLeHoanThanh')}
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   {data.completionDenominator > 0
-                    ? `${data.completed} / ${data.completionDenominator} công việc (không tính ${data.cancelled} việc đã hủy)`
-                    : 'Không tính công việc đã hủy'}
+                    ? t('groupDashboardPanel.datacompletedDatacompletiondenominatorCongViecKhong', {
+                        dataCompleted: data.completed,
+                        dataCompletionDenominator: data.completionDenominator,
+                        dataCancelled: data.cancelled,
+                      })
+                    : t('groupDashboardPanel.khongTinhCongViecDa')}
                 </p>
               </div>
               <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold text-foreground">
@@ -416,7 +438,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                 aria-valuenow={ratePercent}
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-label="Tỷ lệ hoàn thành công việc nhóm"
+                aria-label={t('groupDashboardPanel.tyLeHoanThanhCong')}
                 className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-muted"
               >
                 <div
@@ -425,16 +447,20 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                 />
               </div>
             ) : (
-              <p className="mt-3 text-sm text-muted-foreground">{EMPTY_COMPLETION_RATE_LABEL}</p>
+              <p className="mt-3 text-sm text-muted-foreground">{emptyCompletionRateLabel()}</p>
             )}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="rounded-lg border border-border bg-background p-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-foreground">Đóng góp hoàn thành</h3>
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t('groupDashboardPanel.dongGopHoanThanh')}
+                </h3>
                 <span className="text-xs font-medium text-muted-foreground">
-                  Tổng hoàn thành: {data.completed}
+                  {t('groupDashboardPanel.tongHoanThanhDatacompleted', {
+                    dataCompleted: data.completed,
+                  })}
                 </span>
               </div>
 
@@ -443,7 +469,7 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
               data.completedByFormerMembers === 0 &&
               data.completedUnattributed === 0 ? (
                 <p className="mt-3 text-sm text-muted-foreground">
-                  Chưa có công việc nào được hoàn thành trong nhóm.
+                  {t('groupDashboardPanel.chuaCoCongViecNao')}
                 </p>
               ) : (
                 <ul className="mt-3 divide-y divide-border text-sm">
@@ -457,7 +483,9 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                   ))}
                   {data.completedByFormerMembers > 0 && (
                     <li className="flex items-center justify-between gap-2 py-2">
-                      <span className="text-muted-foreground">Cựu thành viên</span>
+                      <span className="text-muted-foreground">
+                        {t('groupDashboardPanel.cuuThanhVien')}
+                      </span>
                       <span className="font-semibold text-foreground">
                         {data.completedByFormerMembers}
                       </span>
@@ -465,7 +493,9 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                   )}
                   {data.completedUnattributed > 0 && (
                     <li className="flex items-center justify-between gap-2 py-2">
-                      <span className="text-muted-foreground">Không có dữ liệu</span>
+                      <span className="text-muted-foreground">
+                        {t('groupDashboardPanel.khongCoDuLieu')}
+                      </span>
                       <span className="font-semibold text-foreground">
                         {data.completedUnattributed}
                       </span>
@@ -477,11 +507,11 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
 
             <div className="rounded-lg border border-border bg-background p-4">
               <h3 className="text-sm font-semibold text-foreground">
-                Khối lượng công việc hiện tại
+                {t('groupDashboardPanel.khoiLuongCongViecHien')}
               </h3>
               {data.workloads.length === 0 ? (
                 <p className="mt-3 text-sm text-muted-foreground">
-                  Chưa có thành viên nào đang giữ phân công chờ xử lý hoặc đã nhận.
+                  {t('groupDashboardPanel.chuaCoThanhVienNao')}
                 </p>
               ) : (
                 <ul className="mt-3 divide-y divide-border text-sm">
@@ -494,9 +524,9 @@ export function GroupDashboardPanel({ groupId, members, isLeader = false, onTask
                         {memberLabel(members, item.assigneeUserId)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        Đã nhận:{' '}
+                        {t('groupDashboardPanel.daNhan')}{' '}
                         <strong className="text-foreground">{item.acceptedAssignments}</strong> ·
-                        Chờ phản hồi:{' '}
+                        {t('groupDashboardPanel.choPhanHoi')}{' '}
                         <strong className="text-foreground">{item.pendingAssignments}</strong>
                       </span>
                     </li>

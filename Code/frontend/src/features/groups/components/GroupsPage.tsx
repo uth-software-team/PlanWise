@@ -111,7 +111,7 @@ export function GroupsPage() {
 
       <div className="mt-6" aria-live="polite" aria-busy={view.status === 'loading'}>
         {view.status === 'loading' && (
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {Array.from({ length: 2 }).map((_, idx) => (
               <div key={idx} className="rounded-2xl border border-border bg-card p-5 shadow-2xs">
                 <div className="flex items-center gap-4">
@@ -134,7 +134,7 @@ export function GroupsPage() {
             <p className="text-sm text-destructive">{view.message}</p>
             <Button variant="outline" className="h-11" onClick={retry}>
               <RefreshCw aria-hidden="true" />
-              Thử lại
+              {t('groupsPage.thuLai')}
             </Button>
           </div>
         )}
@@ -148,7 +148,7 @@ export function GroupsPage() {
         )}
 
         {view.status === 'ready' && view.groups.length > 0 && (
-          <ul aria-labelledby="groups-heading" className="grid gap-4 md:grid-cols-2">
+          <ul aria-labelledby="groups-heading" className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {view.groups.map((group) => (
               <li key={group.id}>
                 <Link

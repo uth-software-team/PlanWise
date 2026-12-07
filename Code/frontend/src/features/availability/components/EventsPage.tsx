@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { formatInstant } from '@/lib/datetime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -35,24 +38,12 @@ const DEFAULT_TIME_ZONE = 'Asia/Ho_Chi_Minh'
 
 type EventsTab = 'personal' | 'group'
 
-function formatInstantDisplay(iso: string | null, timeZone: string): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('vi-VN', {
-    timeZone,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 function describeRuleSummary(event: FixedEventResponse): string {
   if (event.recurrenceType === 'ONCE') return ''
   if (event.recurrenceType === 'WEEKLY') {
-    const dayLabel = event.dayOfWeek ? getDayOfWeekLabel(event.dayOfWeek) : 'Hàng tuần'
+    const dayLabel = event.dayOfWeek
+      ? getDayOfWeekLabel(event.dayOfWeek)
+      : i18n.t('eventsPage.hangTuan')
     const range =
       event.startTime && event.endTime
         ? `${event.startTime.slice(0, 5)}–${event.endTime.slice(0, 5)}`
@@ -60,36 +51,49 @@ function describeRuleSummary(event: FixedEventResponse): string {
     return `${dayLabel} · ${range}`
   }
   const rule = event.rule
-  if (!rule) return 'Lặp tùy chỉnh'
-  const unitLabel = rule.unit === 'DAY' ? 'ngày' : rule.unit === 'WEEK' ? 'tuần' : 'tháng'
-  const parts = [`Mỗi ${rule.interval} ${unitLabel}`]
+  if (!rule) return i18n.t('eventsPage.lapTuyChinh')
+  const unitLabel =
+    rule.unit === 'DAY'
+      ? i18n.t('eventsPage.ngay')
+      : rule.unit === 'WEEK'
+        ? i18n.t('eventsPage.tuan')
+        : i18n.t('eventsPage.thang')
+  const parts = [
+    i18n.t('eventsPage.moiRuleintervalUnitlabel', { ruleInterval: rule.interval, unitLabel }),
+  ]
   if (rule.unit === 'WEEK' && rule.weekdays && rule.weekdays.length > 0) {
     parts.push(rule.weekdays.map(getDayOfWeekShortLabel).join(', '))
   }
   if (rule.unit === 'MONTH') {
     if (rule.monthMode === 'NTH_WEEKDAY' && rule.nth && rule.nthWeekday) {
-      const nthText = rule.nth === -1 ? 'cuối' : `thứ ${rule.nth}`
+      const nthText =
+        rule.nth === -1
+          ? i18n.t('eventsPage.cuoi')
+          : i18n.t('eventsPage.thuRulenth', { ruleNth: rule.nth })
       parts.push(`${getDayOfWeekLabel(rule.nthWeekday)} ${nthText}`)
     } else if (rule.monthDay) {
-      parts.push(`ngày ${rule.monthDay}`)
+      parts.push(i18n.t('eventsPage.ngayRulemonthday', { ruleMonthDay: rule.monthDay }))
     }
   }
-  if (rule.endMode === 'UNTIL' && rule.until) parts.push(`đến ${rule.until}`)
-  else if (rule.endMode === 'COUNT' && rule.count) parts.push(`${rule.count} lần`)
+  if (rule.endMode === 'UNTIL' && rule.until)
+    parts.push(i18n.t('eventsPage.denRuleuntil', { ruleUntil: rule.until }))
+  else if (rule.endMode === 'COUNT' && rule.count)
+    parts.push(i18n.t('eventsPage.rulecountLan', { ruleCount: rule.count }))
   return parts.join(' · ')
 }
 
 function formatEventWarning(code: string): string {
   if (code === 'SESSION_AFFECTED') {
-    return 'Một số phiên lịch đã xác nhận bị ảnh hưởng/chồng chéo với sự kiện này.'
+    return i18n.t('eventsPage.motSoPhienLichDa')
   }
   if (code === 'EVENT_OVERLAP') {
-    return 'Sự kiện này trùng giờ với sự kiện cá nhân hoặc sự kiện nhóm đã nhận khác (vẫn được lưu).'
+    return i18n.t('eventsPage.suKienNayTrungGio')
   }
   return code
 }
 
 export function EventsPage() {
+  const { t } = useTranslation()
   const currentUserState = useCurrentUser()
   const rawTimeZone =
     currentUserState.status === 'ready' ? (currentUserState.user.timezone ?? '') : ''
@@ -173,9 +177,9 @@ export function EventsPage() {
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl space-y-6">
       <PageHeader
-        eyebrow="Không gian cá nhân"
-        title="Sự kiện"
-        description="Quản lý sự kiện cá nhân, lịch lặp tùy chỉnh và phản hồi sự kiện nhóm của bạn."
+        eyebrow={t('eventsPage.khongGianCaNhan')}
+        title={t('eventsPage.suKien')}
+        description={t('eventsPage.quanLySuKienCa')}
         actions={
           tab === 'personal' ? (
             <div className="flex flex-wrap gap-2">
@@ -187,7 +191,7 @@ export function EventsPage() {
                 onClick={() => void fetchEvents()}
               >
                 <RefreshCw aria-hidden="true" className="h-4 w-4" />
-                Tải lại
+                {t('eventsPage.taiLai')}
               </Button>
               <Button
                 type="button"
@@ -195,7 +199,7 @@ export function EventsPage() {
                 onClick={() => setDialogState({ open: true, mode: 'create', event: null })}
               >
                 <Plus aria-hidden="true" className="h-4 w-4" />
-                Tạo sự kiện
+                {t('eventsPage.taoSuKien')}
               </Button>
             </div>
           ) : undefined
@@ -217,7 +221,7 @@ export function EventsPage() {
           )}
         >
           <Calendar aria-hidden="true" className="h-4 w-4" />
-          Sự kiện cá nhân
+          {t('eventsPage.suKienCaNhan')}
         </button>
         <button
           type="button"
@@ -232,7 +236,7 @@ export function EventsPage() {
           )}
         >
           <Users aria-hidden="true" className="h-4 w-4" />
-          Sự kiện nhóm của tôi
+          {t('eventsPage.suKienNhomCuaToi')}
         </button>
       </div>
 
@@ -241,7 +245,7 @@ export function EventsPage() {
       ) : (
         <div className="space-y-4">
           <h2 ref={headingRef} className="sr-only">
-            Danh sách sự kiện cá nhân
+            {t('eventsPage.danhSachSuKienCa')}
           </h2>
 
           {saveNotice && (
@@ -251,14 +255,14 @@ export function EventsPage() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold">
-                  Đã lưu sự kiện &quot;{saveNotice.event.title}&quot;.
+                  {t('eventsPage.daLuuSuKienQuot', { eventTitle: saveNotice.event.title })}
                 </span>
                 <button
                   type="button"
                   onClick={() => setSaveNotice(null)}
                   className="text-xs font-medium underline hover:text-foreground"
                 >
-                  Đóng
+                  {t('eventsPage.dong')}
                 </button>
               </div>
 
@@ -275,29 +279,30 @@ export function EventsPage() {
 
               {saveNotice.event.overlapCheck && (
                 <p className="text-xs">
-                  Phạm vi kiểm tra trùng lịch:{' '}
-                  {formatInstantDisplay(saveNotice.event.overlapCheck.checkedFrom, accountTimeZone)}{' '}
-                  →{' '}
-                  {formatInstantDisplay(
-                    saveNotice.event.overlapCheck.checkedUntil,
-                    accountTimeZone,
-                  )}{' '}
-                  ({saveNotice.event.overlapCheck.overlappingOccurrences} lần trùng).
+                  {t('eventsPage.phamViKiemTraTrung')}{' '}
+                  {formatInstant(saveNotice.event.overlapCheck.checkedFrom, accountTimeZone)} →{' '}
+                  {formatInstant(saveNotice.event.overlapCheck.checkedUntil, accountTimeZone)} (
+                  {t('eventsPage.overlapcheckoverlappingoccurrencesLanTrung', {
+                    overlapCheckOverlappingOccurrences:
+                      saveNotice.event.overlapCheck.overlappingOccurrences,
+                  })}
                 </p>
               )}
 
               {(saveNotice.event.droppedExceptions ?? 0) > 0 && (
                 <p className="text-xs">
-                  Đã bỏ {saveNotice.event.droppedExceptions} ngoại lệ đơn lẻ không còn khớp quy tắc
-                  mới.
+                  {t('eventsPage.daBoEventdroppedexceptionsNgoaiLe', {
+                    eventDroppedExceptions: saveNotice.event.droppedExceptions,
+                  })}
                 </p>
               )}
 
               {saveNotice.pastSeriesId !== null && (
                 <p className="flex items-center gap-1.5 text-xs font-medium">
                   <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                  Các lần đã diễn ra được giữ nguyên ở đoạn lịch sử #{saveNotice.pastSeriesId}, tách
-                  biệt với chuỗi sắp tới.
+                  {t('eventsPage.cacLanDaDienRa', {
+                    saveNoticePastSeriesId: saveNotice.pastSeriesId,
+                  })}
                 </p>
               )}
             </div>
@@ -315,14 +320,15 @@ export function EventsPage() {
 
           {isLoading ? (
             <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-              Đang tải danh sách sự kiện…
+              {t('eventsPage.dangTaiDanhSachSu')}
             </p>
           ) : events.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-              <p className="text-sm font-medium text-foreground">Bạn chưa có sự kiện cá nhân nào</p>
+              <p className="text-sm font-medium text-foreground">
+                {t('eventsPage.banChuaCoSuKien')}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Thêm lịch học cố định, cuộc hẹn một lần hoặc chuỗi lặp tùy chỉnh để lịch thông minh
-                tự động tránh các khoảng thời gian này.
+                {t('eventsPage.themLichHocCoDinh')}
               </p>
             </div>
           ) : (
@@ -351,21 +357,23 @@ export function EventsPage() {
                           {isHistorical && (
                             <Badge variant="neutral">
                               <History aria-hidden="true" className="mr-1 h-3 w-3" />
-                              Đoạn lịch sử #{event.id}
+                              {t('eventsPage.doanLichSuEventid', { eventId: event.id })}
                             </Badge>
                           )}
                         </div>
 
                         {event.recurrenceType === 'ONCE' ? (
                           <p className="text-sm text-muted-foreground">
-                            {formatInstantDisplay(event.startAt, zone)} →{' '}
-                            {formatInstantDisplay(event.endAt, zone)} ({zone})
+                            {formatInstant(event.startAt, zone)} →{' '}
+                            {formatInstant(event.endAt, zone)} ({zone})
                           </p>
                         ) : (
                           <p className="text-sm text-muted-foreground">
                             {describeRuleSummary(event)}
                             {event.startAt && event.endAt
-                              ? ` · Bắt đầu ${formatInstantDisplay(event.startAt, zone)}`
+                              ? t('eventsPage.batDauStartatzone', {
+                                  startAtZone: formatInstant(event.startAt, zone),
+                                })
                               : ''}
                             {` (${zone})`}
                           </p>
@@ -403,7 +411,7 @@ export function EventsPage() {
                         onClick={() => setDialogState({ open: true, mode: 'edit', event })}
                       >
                         <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                        Sửa / Xóa
+                        {t('eventsPage.suaXoa')}
                       </Button>
                     </div>
                   </li>

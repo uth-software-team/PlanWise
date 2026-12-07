@@ -1,3 +1,5 @@
+import { networkMessage } from '@/i18n/messages'
+import i18n from 'i18next'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -37,10 +39,6 @@ import {
 import { AcceptedTasksSection } from './AcceptedTasksSection'
 
 const HEADING_ID = 'inbox-heading'
-const GONE_NOTICE = 'Việc này không còn ở trạng thái chờ phản hồi.'
-const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
-const STALE_DETAIL_NOTICE =
-  'Công việc vừa được cập nhật lên phiên bản mới. Vui lòng đọc kỹ nội dung mới nhất bên dưới rồi bấm "Nhận việc" lại nếu bạn đồng ý.'
 
 function headingElement(): HTMLElement | null {
   return document.getElementById(HEADING_ID)
@@ -48,33 +46,37 @@ function headingElement(): HTMLElement | null {
 
 function listErrorText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `Không tải được danh sách việc được giao (${error.status}). Vui lòng thử lại.`
+    return i18n.t('pendingAssignmentsPage.khongTaiDuocDanhSach', { errorStatus: error.status })
   }
-  return error === undefined ? 'Không tải được danh sách việc được giao.' : NETWORK
+  return error === undefined
+    ? i18n.t('pendingAssignmentsPage.khongTaiDuocDanhSach2')
+    : networkMessage()
 }
 
 /** Message for a finished accept/decline: null = success or nothing to say (dropped, ignored). */
 function resultMessage(result: RespondResult): string | null {
   switch (result.status) {
     case 'detail-required':
-      return 'Vui lòng mở và xem chi tiết công việc trước khi bấm "Nhận việc".'
+      return i18n.t('pendingAssignmentsPage.vuiLongMoVaXem')
     case 'invalid':
-      return 'Thiếu phiên bản công việc hiển thị. Hãy bấm "Tải lại" trước khi nhận việc.'
+      return i18n.t('pendingAssignmentsPage.thieuPhienBanCongViec')
     case 'recovered':
-      if (result.outcome === 'gone') return GONE_NOTICE
+      if (result.outcome === 'gone') return i18n.t('pendingAssignmentsPage.goneNotice')
       if (result.outcome === 'pending') {
         if (result.staleVersion) {
           return result.detailRefreshed
-            ? 'Công việc vừa được cập nhật. Chi tiết mới nhất đã được tải lại; hãy xem lại trước khi xác nhận nhận việc.'
-            : 'Công việc vừa được cập nhật nhưng chưa tải được chi tiết mới. Hãy mở lại chi tiết trước khi nhận việc.'
+            ? i18n.t('pendingAssignmentsPage.congViecVuaDuocCap')
+            : i18n.t('pendingAssignmentsPage.congViecVuaDuocCap2')
         }
-        return 'Chưa ghi nhận được phản hồi của bạn; việc này vẫn đang chờ. Bạn có thể thử lại.'
+        return i18n.t('pendingAssignmentsPage.chuaGhiNhanDuocPhan')
       }
-      return 'Chưa xác nhận được trạng thái của việc này. Hãy bấm "Tải lại"; bạn chưa thể thao tác với việc này.'
+      return i18n.t('pendingAssignmentsPage.chuaXacNhanDuocTrang')
     case 'error':
       return result.error instanceof ApiError
-        ? `Không thực hiện được (${result.error.status}). Vui lòng thử lại.`
-        : NETWORK
+        ? i18n.t('pendingAssignmentsPage.khongThucHienDuocErrorstatus', {
+            errorStatus: result.error.status,
+          })
+        : networkMessage()
     default:
       return null
   }
@@ -151,7 +153,7 @@ function PendingInbox() {
     if (result !== 'ok') return
     const { items: after } = getInboxSnapshot()
     if (lockedBefore.some((id) => !after.some((item) => item.id === id))) {
-      showNotice(GONE_NOTICE)
+      showNotice(i18n.t('pendingAssignmentsPage.goneNotice'))
     }
     setDialogError(null)
   }
@@ -169,12 +171,14 @@ function PendingInbox() {
     if (result.status === 'ok') {
       // The accepted item now belongs to "Đã nhận" below (GET only).
       void refreshAccepted()
-      showNotice('Đã nhận việc.')
+      showNotice(t('pendingAssignmentsPage.daNhanViec'))
       headingElement()?.focus()
       return
     }
     if (result.status === 'recovered' && result.staleVersion && result.outcome === 'pending') {
-      setDetailStaleNotice(result.detailRefreshed ? STALE_DETAIL_NOTICE : null)
+      setDetailStaleNotice(
+        result.detailRefreshed ? i18n.t('pendingAssignmentsPage.staleDetailNotice') : null,
+      )
     }
     showNotice(resultMessage(result))
   }
@@ -184,9 +188,9 @@ function PendingInbox() {
     setDialogError(null)
     const result = await declineInboxAssignment(target.id, reason)
     if (result.status === 'invalid') {
-      setDialogError('Vui lòng nhập lý do từ chối.')
+      setDialogError(t('pendingAssignmentsPage.vuiLongNhapLyDo'))
     } else if (result.status === 'ok') {
-      showNotice('Đã từ chối việc được giao.')
+      showNotice(t('pendingAssignmentsPage.daTuChoiViecDuoc'))
     } else if (result.status === 'recovered' && result.outcome === 'gone') {
       // The item left the list, so the dialog closes by itself; the notice stays on the page.
       showNotice(resultMessage(result))
@@ -253,20 +257,20 @@ function PendingInbox() {
             <p>{listErrorText(error)}</p>
             <Button type="button" variant="outline" className="h-11" onClick={() => void reload()}>
               <RefreshCw aria-hidden="true" />
-              Thử lại
+              {t('pendingAssignmentsPage.thuLai')}
             </Button>
           </div>
         )}
 
         {loading && (
           <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-            Đang tải danh sách việc được giao…
+            {t('pendingAssignmentsPage.dangTaiDanhSachViec')}
           </p>
         )}
 
         {status === 'ready' && items.length === 0 && (
           <p className="rounded-xl border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
-            Bạn chưa có việc nào đang chờ phản hồi.
+            {t('pendingAssignmentsPage.banChuaCoViecNao')}
           </p>
         )}
 
@@ -276,7 +280,7 @@ function PendingInbox() {
               const id = item.id as number
               const busy = busyIds.includes(id)
               const locked = lockedIds.includes(id)
-              const title = item.task?.title ?? 'Công việc không có tiêu đề'
+              const title = item.task?.title ?? t('pendingAssignmentsPage.congViecKhongCoTieu')
               const canOpenDetail =
                 isValidAssignmentId(item.task?.groupId) && isValidAssignmentId(item.task?.taskId)
               const viewed = viewedTasks[id]
@@ -295,18 +299,28 @@ function PendingInbox() {
                       <p className="font-medium text-foreground">{title}</p>
                     )}
                     <p className="text-sm text-muted-foreground">
-                      Ưu tiên {labelOf(PRIORITY_LABEL, item.task?.priority)} ·{' '}
-                      {formatTaskDateTime(item.task?.deadline, timeZone, 'Không có hạn chót')}
-                      {viewed ? ` · Đã xem v${viewed.taskVersion}` : ''}
+                      {t('pendingAssignmentsPage.uuTienTaskpriority', {
+                        taskPriority: labelOf(PRIORITY_LABEL, item.task?.priority),
+                      })}{' '}
+                      {formatTaskDateTime(
+                        item.task?.deadline,
+                        timeZone,
+                        t('pendingAssignmentsPage.khongCoHanChot'),
+                      )}
+                      {viewed
+                        ? t('pendingAssignmentsPage.daXemVViewedtaskversion', {
+                            viewedTaskVersion: viewed.taskVersion,
+                          })
+                        : ''}
                     </p>
                     {!viewed && canOpenDetail && (
                       <p className="text-xs text-muted-foreground">
-                        Mở và xem chi tiết công việc trước khi nhận việc.
+                        {t('pendingAssignmentsPage.moVaXemChiTiet')}
                       </p>
                     )}
                     {locked && (
                       <p className="text-sm text-foreground">
-                        Chưa xác nhận được trạng thái. Hãy bấm &quot;Tải lại&quot; để kiểm tra.
+                        {t('pendingAssignmentsPage.chuaXacNhanDuocTrang2')}
                       </p>
                     )}
                   </div>
@@ -317,11 +331,11 @@ function PendingInbox() {
                         variant="outline"
                         className="h-11"
                         disabled={busy}
-                        aria-label={`Xem chi tiết ${title}`}
+                        aria-label={t('pendingAssignmentsPage.xemChiTietTitle', { title })}
                         onClick={() => void openDetail(id)}
                       >
                         <Eye aria-hidden="true" />
-                        Xem chi tiết
+                        {t('pendingAssignmentsPage.xemChiTiet')}
                       </Button>
                     )}
                     <Button
@@ -329,7 +343,7 @@ function PendingInbox() {
                       variant="outline"
                       className="h-11"
                       disabled={busy || locked}
-                      aria-label={`Từ chối việc ${title}`}
+                      aria-label={t('pendingAssignmentsPage.tuChoiViecTitle', { title })}
                       onClick={() => {
                         showNotice(null)
                         setReason('')
@@ -338,7 +352,7 @@ function PendingInbox() {
                       }}
                     >
                       <X aria-hidden="true" />
-                      Từ chối
+                      {t('pendingAssignmentsPage.tuChoi')}
                     </Button>
                   </div>
                 </li>
@@ -376,7 +390,7 @@ function PendingInbox() {
                 className="h-11"
                 disabled={detailBusy || detailLocked}
                 onClick={() => {
-                  const title = task.title || 'Công việc không có tiêu đề'
+                  const title = task.title || t('pendingAssignmentsPage.congViecKhongCoTieu')
                   setDetailStaleNotice(null)
                   closePendingDetail()
                   showNotice(null)
@@ -386,7 +400,7 @@ function PendingInbox() {
                 }}
               >
                 <X aria-hidden="true" />
-                Từ chối
+                {t('pendingAssignmentsPage.tuChoi')}
               </Button>
               <Button
                 type="button"
@@ -395,7 +409,9 @@ function PendingInbox() {
                 onClick={() => void accept(detailAssignmentId)}
               >
                 <Check aria-hidden="true" />
-                {detailBusy ? 'Đang xử lý…' : 'Nhận việc'}
+                {detailBusy
+                  ? t('pendingAssignmentsPage.dangXuLy')
+                  : t('pendingAssignmentsPage.nhanViec')}
               </Button>
             </>
           )
@@ -407,7 +423,7 @@ function PendingInbox() {
         onOpenChange={(open) => {
           if (!open && !targetBusy) setTarget(null)
         }}
-        title="Từ chối việc được giao"
+        title={t('pendingAssignmentsPage.tuChoiViecDuocGiao')}
         description={target?.title}
         focusFallback={headingElement}
       >
@@ -419,7 +435,7 @@ function PendingInbox() {
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor="decline-reason">Lý do từ chối</Label>
+            <Label htmlFor="decline-reason">{t('pendingAssignmentsPage.lyDoTuChoi')}</Label>
             <textarea
               id="decline-reason"
               className={`${CONTROL_CLASS} min-h-24`}
@@ -441,8 +457,8 @@ function PendingInbox() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-muted p-3 text-sm text-foreground"
             >
               <p>
-                Chưa xác nhận được trạng thái của việc này, nên chưa thể gửi lại. Hãy tải lại để
-                kiểm tra.
+                {t('pendingAssignmentsPage.chuaXacNhanDuocTrang3')}
+                {t('pendingAssignmentsPage.kiemTra')}
               </p>
               <Button
                 type="button"
@@ -451,7 +467,7 @@ function PendingInbox() {
                 onClick={() => void reload()}
               >
                 <RefreshCw aria-hidden="true" />
-                Tải lại
+                {t('pendingAssignmentsPage.taiLai')}
               </Button>
             </div>
           )}
@@ -463,10 +479,10 @@ function PendingInbox() {
               disabled={targetBusy}
               onClick={() => setTarget(null)}
             >
-              Huỷ
+              {t('pendingAssignmentsPage.huy')}
             </Button>
             <Button type="submit" className="h-11" disabled={targetBusy || targetLocked}>
-              Từ chối việc
+              {t('pendingAssignmentsPage.tuChoiViec')}
             </Button>
           </div>
         </form>

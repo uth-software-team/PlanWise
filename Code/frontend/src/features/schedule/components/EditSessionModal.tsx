@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useId, useState, type FormEvent } from 'react'
 import { AlertCircle, CalendarClock, Lock, Search, Save, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -52,17 +55,18 @@ interface EditSessionModalProps {
 
 function fieldProblem(input: FormInput, label: string): string | null {
   if (input.kind === 'missing') {
-    return `${label}: giờ này không tồn tại ở múi giờ tài khoản do đổi giờ (DST). Hãy chọn giờ khác.`
+    return i18n.t('editSessionModal.labelGioNayKhongTon', { label })
   }
-  if (input.kind === 'invalid') return `${label}: giờ nhập không hợp lệ.`
+  if (input.kind === 'invalid') return i18n.t('editSessionModal.labelGioNhapKhongHop', { label })
   return null
 }
 
 function RepeatedNote({ input }: { input: FormInput }) {
+  const { t } = useTranslation()
   if (input.kind !== 'repeated') return null
   return (
     <p className="mt-1 text-xs text-warning-soft-foreground">
-      Giờ này xuất hiện hai lần do đổi giờ; đang dùng lần đầu ({input.offsets[0]}).
+      {t('editSessionModal.gioNayXuatHienHai', { inputOffsets: input.offsets[0] })}
     </p>
   )
 }
@@ -85,6 +89,7 @@ export function EditSessionModal({
   onSave,
   onDelete,
 }: EditSessionModalProps) {
+  const { t } = useTranslation()
   // Keep GroupDialog mounted across open/close so Radix runs onCloseAutoFocus and uses focusFallback after delete.
   return (
     <GroupDialog
@@ -92,9 +97,14 @@ export function EditSessionModal({
       onOpenChange={(open) => {
         if (!open && !isBusy) onClose()
       }}
-      title={session?.taskTitle ?? 'Chi tiết phiên'}
+      title={session?.taskTitle ?? t('editSessionModal.chiTietPhien')}
       description={
-        session ? `Công việc #${session.taskId} · Phiên #${session.sessionId}` : undefined
+        session
+          ? t('editSessionModal.congViecSessiontaskidPhienSessionsessionid', {
+              sessionTaskId: session.taskId,
+              sessionSessionId: session.sessionId,
+            })
+          : undefined
       }
       focusFallback={focusFallback}
     >
@@ -151,9 +161,15 @@ interface EditSessionBodyProps {
 }
 
 const NO_SLOT_LABELS: Record<string, string> = {
-  NO_AVAILABILITY_RULE: 'Chưa có quy tắc thời gian rảnh nào để xếp tự động.',
-  DEADLINE_PASSED: 'Hạn chót của công việc đã qua.',
-  NO_FREE_SLOT: 'Không còn khung giờ trống hợp lệ trong khoảng tìm kiếm.',
+  get NO_AVAILABILITY_RULE() {
+    return i18n.t('editSessionModal.chuaCoQuyTacThoi')
+  },
+  get DEADLINE_PASSED() {
+    return i18n.t('editSessionModal.hanChotCuaCongViec')
+  },
+  get NO_FREE_SLOT() {
+    return i18n.t('editSessionModal.khongConKhungGioTrong')
+  },
 }
 
 function EditSessionBody({
@@ -173,6 +189,7 @@ function EditSessionBody({
   onSave,
   onDelete,
 }: EditSessionBodyProps) {
+  const { t } = useTranslation()
   const [startLocal, setStartLocal] = useState(() => toZonedLocalInput(session.startAt, timeZone))
   const [endLocal, setEndLocal] = useState(() => toZonedLocalInput(session.endAt, timeZone))
   const [localError, setLocalError] = useState<string | null>(null)
@@ -196,13 +213,15 @@ function EditSessionBody({
     // A field that still shows its original value keeps its original instant; a changed one must exist.
     const start = resolveFormInput(startLocal, session.startAt, timeZone)
     const end = resolveFormInput(endLocal, session.endAt, timeZone)
-    const problem = fieldProblem(start, 'Giờ bắt đầu') ?? fieldProblem(end, 'Giờ kết thúc')
+    const problem =
+      fieldProblem(start, t('editSessionModal.gioBatDau')) ??
+      fieldProblem(end, t('editSessionModal.gioKetThuc'))
     if (problem || !('iso' in start) || !('iso' in end)) {
-      setLocalError(problem ?? 'Giờ nhập không hợp lệ.')
+      setLocalError(problem ?? t('editSessionModal.gioNhapKhongHopLe'))
       return
     }
     if (Date.parse(start.iso) >= Date.parse(end.iso)) {
-      setLocalError('Giờ kết thúc phải sau giờ bắt đầu.')
+      setLocalError(t('editSessionModal.gioKetThucPhaiSau'))
       return
     }
 
@@ -249,7 +268,9 @@ function EditSessionBody({
     } catch (err) {
       if (getAuthToken() !== token) return
       setAltError(
-        err instanceof ApiError ? `${err.code}: ${err.message}` : 'Không tìm được giờ thay thế.',
+        err instanceof ApiError
+          ? `${err.code}: ${err.message}`
+          : t('editSessionModal.khongTimDuocGioThay'),
       )
     } finally {
       if (getAuthToken() === token) setAltLoading(false)
@@ -261,14 +282,16 @@ function EditSessionBody({
     setLocalError(null)
     const start = resolveFormInput(startLocal, session.startAt, timeZone)
     const end = resolveFormInput(endLocal, session.endAt, timeZone)
-    const problem = fieldProblem(start, 'Giờ bắt đầu') ?? fieldProblem(end, 'Giờ kết thúc')
+    const problem =
+      fieldProblem(start, t('editSessionModal.gioBatDau')) ??
+      fieldProblem(end, t('editSessionModal.gioKetThuc'))
     if (problem || !('iso' in start) || !('iso' in end)) {
-      setLocalError(problem ?? 'Giờ nhập không hợp lệ.')
+      setLocalError(problem ?? t('editSessionModal.gioNhapKhongHopLe'))
       return
     }
     const check = validateManualRange(start.iso, end.iso, timeZone)
     if (!check.ok) {
-      setLocalError(check.message ?? 'Khoảng thời gian thủ công không hợp lệ.')
+      setLocalError(check.message ?? t('editSessionModal.khoangThoiGianThuCong'))
       return
     }
     const res = await onManualPlaceInstead({
@@ -286,7 +309,9 @@ function EditSessionBody({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
-        <span className="text-xs font-medium text-muted-foreground">Trạng thái hiện tại</span>
+        <span className="text-xs font-medium text-muted-foreground">
+          {t('editSessionModal.trangThaiHienTai')}
+        </span>
         <div className="flex items-center gap-2">
           {isProposed && onToggleSelected && (
             <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-foreground">
@@ -296,11 +321,13 @@ function EditSessionBody({
                 onChange={() => onToggleSelected(session.sessionId)}
                 className="h-4 w-4 rounded border-muted-foreground/70 accent-primary"
               />
-              <span>Chọn để xác nhận</span>
+              <span>{t('editSessionModal.chonDeXacNhan')}</span>
             </label>
           )}
           <Badge variant={isProposed ? 'proposed' : 'confirmed'}>
-            {isProposed ? 'ĐỀ XUẤT' : `${session.status} (Đã chốt)`}
+            {isProposed
+              ? t('editSessionModal.deXuat')
+              : t('editSessionModal.sessionstatusDaChot', { sessionStatus: session.status })}
           </Badge>
         </div>
       </div>
@@ -332,7 +359,7 @@ function EditSessionBody({
                 htmlFor={startId}
                 className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
               >
-                Giờ bắt đầu
+                {t('editSessionModal.gioBatDau')}
               </label>
               <input
                 id={startId}
@@ -349,7 +376,7 @@ function EditSessionBody({
                 htmlFor={endId}
                 className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
               >
-                Giờ kết thúc
+                {t('editSessionModal.gioKetThuc')}
               </label>
               <input
                 id={endId}
@@ -362,13 +389,15 @@ function EditSessionBody({
               <RepeatedNote input={endInput} />
             </div>
           </div>
-          <p className="text-xs text-muted-foreground">Múi giờ tài khoản: {timeZone}</p>
+          <p className="text-xs text-muted-foreground">
+            {t('editSessionModal.muiGioTaiKhoanTimezone', { timeZone })}
+          </p>
 
           {/* E2: Find nearby valid slots */}
           <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-foreground">
-                Tìm khung giờ hợp lệ gần nhất
+                {t('editSessionModal.timKhungGioHopLe')}
               </span>
               <Button
                 type="button"
@@ -378,7 +407,7 @@ function EditSessionBody({
                 onClick={() => void handleFindAlternatives()}
               >
                 <Search aria-hidden="true" className="h-3.5 w-3.5" />
-                {altLoading ? 'Đang tìm…' : 'Tìm giờ khác'}
+                {altLoading ? t('editSessionModal.dangTim') : t('editSessionModal.timGioKhac')}
               </Button>
             </div>
             {altError && <p className="text-xs text-destructive">{altError}</p>}
@@ -388,7 +417,7 @@ function EditSessionBody({
                   <p className="text-muted-foreground">
                     {NO_SLOT_LABELS[alternatives.noSlotReason ?? ''] ??
                       alternatives.noSlotReason ??
-                      'Không tìm thấy khung giờ phù hợp.'}{' '}
+                      t('editSessionModal.khongTimThayKhungGio')}{' '}
                     (
                     {formatRangeInZone(
                       alternatives.searchedFrom,
@@ -413,7 +442,9 @@ function EditSessionBody({
                             {formatRangeInZone(alt.startAt, alt.endAt, timeZone)}
                           </span>
                           <span className="text-muted-foreground">
-                            cách {alt.distanceMinutes} phút · Chọn
+                            {t('editSessionModal.cachAltdistanceminutesPhutChon', {
+                              altDistanceMinutes: alt.distanceMinutes,
+                            })}
                           </span>
                         </button>
                       </li>
@@ -428,9 +459,9 @@ function EditSessionBody({
           {futureCommittedForTask.length > 0 && onSetReplacement && (
             <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3">
               <label className="block text-xs font-semibold text-foreground">
-                Thay thế phiên đã chốt của công việc này (tùy chọn)
+                {t('editSessionModal.thayThePhienDaChot')}
               </label>
-              <select
+              <NativeSelect
                 value={replacementTargetId ? String(replacementTargetId) : ''}
                 onChange={(e) => {
                   const raw = e.target.value
@@ -447,16 +478,19 @@ function EditSessionBody({
                   }
                 }}
                 disabled={isBusy}
-                className="flex h-9 w-full rounded-md border border-muted-foreground/70 bg-background px-2.5 text-xs text-foreground"
+                size="sm"
               >
-                <option value="">Không thay thế phiên đã chốt nào</option>
+                <option value="">{t('editSessionModal.khongThayThePhienDa')}</option>
                 {futureCommittedForTask.map((c) => (
                   <option key={c.sessionId} value={String(c.sessionId)}>
-                    Phiên #{c.sessionId} · {formatRangeInZone(c.startAt, c.endAt, timeZone)} (v
-                    {c.version})
+                    {t('editSessionModal.sessionOption', {
+                      id: c.sessionId,
+                      range: formatRangeInZone(c.startAt, c.endAt, timeZone),
+                      version: c.version,
+                    })}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
           )}
 
@@ -471,7 +505,7 @@ function EditSessionBody({
                 className="focus-visible:ring-ring"
               >
                 <Trash2 aria-hidden="true" className="h-4 w-4" />
-                Xoá khỏi nháp
+                {t('editSessionModal.xoaKhoiNhap')}
               </Button>
               {onManualPlaceInstead && (
                 <Button
@@ -482,17 +516,17 @@ function EditSessionBody({
                   disabled={isBusy}
                 >
                   <CalendarClock aria-hidden="true" className="h-4 w-4" />
-                  Đặt thủ công
+                  {t('editSessionModal.datThuCong')}
                 </Button>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="outline" onClick={onClose} disabled={isBusy}>
-                Đóng
+                {t('editSessionModal.dong')}
               </Button>
               <Button type="submit" disabled={isBusy || batchVersion === null}>
                 <Save aria-hidden="true" className="h-4 w-4" />
-                {isBusy ? 'Đang lưu…' : 'Lưu vào nháp'}
+                {isBusy ? t('editSessionModal.dangLuu') : t('editSessionModal.luuVaoNhap')}
               </Button>
             </div>
           </div>
@@ -502,14 +536,14 @@ function EditSessionBody({
           <div className="flex items-start gap-2.5 rounded-lg border border-success-border bg-success-soft p-3 text-sm text-success-soft-foreground">
             <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-success" />
             <div>
-              Phiên đã chốt được bảo vệ trên lịch của bạn (
-              {formatRangeInZone(session.startAt, session.endAt, timeZone)}). Hãy tạo đề xuất mới
-              nếu bạn muốn lên kế hoạch lại cho các công việc còn lại.
+              {t('editSessionModal.phienDaChotDuocBao', {
+                endAtTimeZone: formatRangeInZone(session.startAt, session.endAt, timeZone),
+              })}
             </div>
           </div>
           <div className="flex justify-end">
             <Button type="button" variant="outline" onClick={onClose} disabled={isBusy}>
-              Đóng
+              {t('editSessionModal.dong')}
             </Button>
           </div>
         </div>

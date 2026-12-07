@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -34,6 +35,7 @@ export function ConfirmDialog({
   onConfirm,
   focusFallback,
 }: ConfirmDialogProps) {
+  const { t } = useTranslation()
   const [error, setError] = useState<string | null>(null)
 
   function handleOpenChange(next: boolean) {
@@ -65,7 +67,7 @@ export function ConfirmDialog({
             className="h-11"
             onClick={() => handleOpenChange(false)}
           >
-            Hủy
+            {t('confirmDialog.huy')}
           </Button>
           <Button
             type="button"
@@ -75,7 +77,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={() => void confirm()}
           >
-            {busy ? 'Đang xử lý…' : confirmLabel}
+            {busy ? t('confirmDialog.dangXuLy') : confirmLabel}
           </Button>
         </div>
       </div>

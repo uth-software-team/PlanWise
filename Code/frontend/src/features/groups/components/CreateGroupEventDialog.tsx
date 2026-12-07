@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useId, useState, type FormEvent } from 'react'
 import { AlertTriangle, CalendarPlus, RefreshCw } from 'lucide-react'
 
@@ -58,6 +59,7 @@ export function CreateGroupEventDialog({
   initialSlot,
   onCreated,
 }: CreateGroupEventDialogProps) {
+  const { t } = useTranslation()
   const titleId = useId()
   const descId = useId()
   const urlId = useId()
@@ -86,8 +88,8 @@ export function CreateGroupEventDialog({
 
   function nameOf(userId: number): string {
     const member = members.find((m) => m.userId === userId)
-    const name = memberName(member, 'Thành viên')
-    return userId === myUserId ? `${name} (bạn)` : name
+    const name = memberName(member, t('createGroupEventDialog.thanhVien'))
+    return userId === myUserId ? t('createGroupEventDialog.nameBan', { name }) : name
   }
 
   function toggleInvitee(userId: number) {
@@ -123,14 +125,14 @@ export function CreateGroupEventDialog({
         accountZone,
       )
       if (!fresh) {
-        setConflictBanner('Không thể xác minh trạng thái rảnh cho khung giờ này. Vui lòng thử lại.')
+        setConflictBanner(t('createGroupEventDialog.khongTheXacMinhTrang'))
         return
       }
       setExpectedAvailability(fresh)
       setAvailabilityStale(false)
       setNeedsConfirmPartial(false)
     } catch {
-      setNetworkError('Không kiểm tra được lịch rảnh mới nhất. Vui lòng thử lại.')
+      setNetworkError(t('createGroupEventDialog.khongKiemTraDuocLich'))
     } finally {
       setCheckingAvailability(false)
     }
@@ -139,19 +141,17 @@ export function CreateGroupEventDialog({
   async function submitCreate(confirmPartialFlag: boolean) {
     if (!initialSlot || submitting) return
     const errors: Record<string, string> = {}
-    if (!title.trim()) errors.title = 'Vui lòng nhập tiêu đề sự kiện.'
-    if (inviteeIds.length === 0) errors.inviteeIds = 'Vui lòng chọn ít nhất 1 người tham gia.'
+    if (!title.trim()) errors.title = t('createGroupEventDialog.vuiLongNhapTieuDe')
+    if (inviteeIds.length === 0) errors.inviteeIds = t('createGroupEventDialog.vuiLongChonItNhat')
     if (url.trim() && !isValidHttpUrl(url)) {
-      errors.url = 'Liên kết phải bắt đầu bằng http:// hoặc https://.'
+      errors.url = t('createGroupEventDialog.lienKetPhaiBatDau')
     }
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors)
       return
     }
     if (availabilityStale) {
-      setConflictBanner(
-        'Danh sách người tham gia đã thay đổi. Vui lòng kiểm tra lại lịch rảnh trước khi tạo.',
-      )
+      setConflictBanner(t('createGroupEventDialog.danhSachNguoiThamGia'))
       return
     }
 
@@ -178,9 +178,7 @@ export function CreateGroupEventDialog({
       onOpenChange(false)
     } catch (error) {
       if (!(error instanceof ApiError)) {
-        setNetworkError(
-          'Mất kết nối hoặc chưa nhận được phản hồi từ máy chủ. Nhấn «Thử lại» để gửi lại đúng yêu cầu với cùng khóa idempotency.',
-        )
+        setNetworkError(t('createGroupEventDialog.matKetNoiHoacChua'))
         return
       }
       const reason = conflictReasonOf(error.data)
@@ -191,8 +189,8 @@ export function CreateGroupEventDialog({
         setNeedsConfirmPartial(reason === 'PARTIAL_NOT_CONFIRMED')
         setConflictBanner(
           reason === 'AVAILABILITY_CHANGED'
-            ? 'Trạng thái rảnh của thành viên vừa thay đổi. Đã cập nhật trạng thái mới nhất — vui lòng xác nhận lại trước khi tạo.'
-            : 'Một số thành viên chưa xác nhận rảnh cho khung giờ này. Vui lòng xác nhận nếu bạn vẫn muốn tạo lịch chung.',
+            ? t('createGroupEventDialog.trangThaiRanhCuaThanh')
+            : t('createGroupEventDialog.motSoThanhVienChua'),
         )
         try {
           const latest = await refreshExactSlotAvailability(
@@ -210,17 +208,18 @@ export function CreateGroupEventDialog({
       }
       if (error.status === 409 && reason === 'IDEMPOTENCY_KEY_REUSED') {
         setKeyReusedError(true)
-        setConflictBanner(
-          'Khóa yêu cầu này đã được dùng cho một sự kiện khác. Hệ thống không tự tạo sự kiện mới để tránh trùng lặp.',
-        )
+        setConflictBanner(t('createGroupEventDialog.khoaYeuCauNayDa'))
         return
       }
       if (error.status === 400) {
         setFieldErrors(error.fieldErrors)
-        setConflictBanner(error.message || 'Thông tin sự kiện không hợp lệ.')
+        setConflictBanner(error.message || t('createGroupEventDialog.thongTinSuKienKhong'))
         return
       }
-      setConflictBanner(error.message || `Không tạo được sự kiện (${error.status}).`)
+      setConflictBanner(
+        error.message ||
+          t('createGroupEventDialog.khongTaoDuocSuKien', { errorStatus: error.status }),
+      )
     } finally {
       setSubmitting(false)
     }
@@ -237,19 +236,19 @@ export function CreateGroupEventDialog({
       onOpenChange={(nextOpen) => {
         if (!submitting) onOpenChange(nextOpen)
       }}
-      title="Tạo lịch chung"
+      title={t('createGroupEventDialog.taoLichChung')}
       description={`${formatted.fullLabel} (${accountZone})${initialSlot.label ? ` · ${initialSlot.label}` : ''}`}
     >
       <form onSubmit={handleFormSubmit} noValidate className="space-y-4">
         <div>
           <label htmlFor={titleId} className="block text-sm font-medium text-foreground">
-            Tiêu đề <span className="text-destructive">*</span>
+            {t('createGroupEventDialog.tieuDe')} <span className="text-destructive">*</span>
           </label>
           <Input
             id={titleId}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ví dụ: Họp đồng bộ sprint tuần"
+            placeholder={t('createGroupEventDialog.viDuHopDongBo')}
             aria-invalid={Boolean(fieldErrors.title)}
             className="mt-1.5"
           />
@@ -262,21 +261,21 @@ export function CreateGroupEventDialog({
 
         <div>
           <label htmlFor={descId} className="block text-sm font-medium text-foreground">
-            Mô tả (tùy chọn)
+            {t('createGroupEventDialog.moTaTuyChon')}
           </label>
           <textarea
             id={descId}
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Nội dung trao đổi, ghi chú chuẩn bị…"
+            placeholder={t('createGroupEventDialog.noiDungTraoDoiGhi')}
             className="mt-1.5 w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground hover:border-foreground/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           />
         </div>
 
         <div>
           <label htmlFor={urlId} className="block text-sm font-medium text-foreground">
-            Liên kết họp (HTTP/HTTPS, tùy chọn)
+            {t('createGroupEventDialog.lienKetHopHttpHttps')}
           </label>
           <Input
             id={urlId}
@@ -297,7 +296,10 @@ export function CreateGroupEventDialog({
         <div className="rounded-lg border border-border bg-muted/30 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm font-medium text-foreground">
-              Người được mời ({inviteeIds.length}/{activeMembers.length})
+              {t('createGroupEventDialog.nguoiDuocMoiInviteeidsActivemembers', {
+                inviteeIds: inviteeIds.length,
+                activeMembers: activeMembers.length,
+              })}
             </span>
             {availabilityStale && (
               <Button
@@ -308,12 +310,14 @@ export function CreateGroupEventDialog({
                 onClick={() => void handleRecheckAvailability()}
               >
                 <RefreshCw aria-hidden="true" className="size-3.5" />
-                {checkingAvailability ? 'Đang kiểm tra…' : 'Kiểm tra lại lịch rảnh'}
+                {checkingAvailability
+                  ? t('createGroupEventDialog.dangKiemTra')
+                  : t('createGroupEventDialog.kiemTraLaiLichRanh')}
               </Button>
             )}
           </div>
 
-          <ul className="mt-2 grid max-h-40 gap-1.5 overflow-y-auto sm:grid-cols-2">
+          <ul className="mt-2 grid grid-cols-1 max-h-40 gap-1.5 overflow-y-auto sm:grid-cols-2">
             {activeMembers.map((member) => {
               const uid = member.userId as number
               const checked = inviteeIds.includes(uid)
@@ -368,7 +372,7 @@ export function CreateGroupEventDialog({
                       setConflictBanner(null)
                     }}
                   >
-                    Tạo khóa yêu cầu mới
+                    {t('createGroupEventDialog.taoKhoaYeuCauMoi')}
                   </Button>
                 )}
               </div>
@@ -392,7 +396,7 @@ export function CreateGroupEventDialog({
             disabled={submitting}
             onClick={() => onOpenChange(false)}
           >
-            Hủy
+            {t('createGroupEventDialog.huy')}
           </Button>
           {networkError ? (
             <Button
@@ -401,7 +405,7 @@ export function CreateGroupEventDialog({
               onClick={() => void submitCreate(needsConfirmPartial)}
             >
               <RefreshCw aria-hidden="true" className="size-4" />
-              Thử lại (giữ nguyên khóa)
+              {t('createGroupEventDialog.thuLaiGiuNguyenKhoa')}
             </Button>
           ) : (
             <Button
@@ -410,10 +414,10 @@ export function CreateGroupEventDialog({
             >
               <CalendarPlus aria-hidden="true" className="size-4" />
               {submitting
-                ? 'Đang tạo…'
+                ? t('createGroupEventDialog.dangTao')
                 : needsConfirmPartial
-                  ? 'Xác nhận tạo lịch với trạng thái mới'
-                  : 'Tạo lịch chung'}
+                  ? t('createGroupEventDialog.xacNhanTaoLichVoi')
+                  : t('createGroupEventDialog.taoLichChung')}
             </Button>
           )}
         </div>

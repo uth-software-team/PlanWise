@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Calendar, ChevronLeft, ChevronRight, RefreshCw, XCircle } from 'lucide-react'
@@ -25,6 +26,7 @@ type ManagePanelProps = {
 
 /** Leader-only list of shared group events on Group Detail (never shows description or url). */
 export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePanelProps) {
+  const { t } = useTranslation()
   const state = useGroupEventsManage()
   const current = useCurrentUser()
   const accountZone = resolveTimeZone(
@@ -38,8 +40,10 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
 
   function nameOf(userId: number | undefined): string {
     const member = members.find((m) => m.userId === userId)
-    const name = memberName(member, 'Thành viên')
-    return userId !== undefined && userId === myUserId ? `${name} (bạn)` : name
+    const name = memberName(member, t('groupEventsManagePanel.thanhVien'))
+    return userId !== undefined && userId === myUserId
+      ? t('groupEventsManagePanel.nameBan', { name })
+      : name
   }
 
   async function handleCancel(eventId: number) {
@@ -58,10 +62,10 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="group-events-manage-heading" className="text-lg font-semibold text-foreground">
-            Sự kiện chung của nhóm
+            {t('groupEventsManagePanel.suKienChungCuaNhom')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Quản lý các lịch chung đã tạo và theo dõi phản hồi của thành viên.
+            {t('groupEventsManagePanel.quanLyCacLichChung')}
           </p>
         </div>
         <Button
@@ -72,7 +76,7 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
           onClick={() => refreshGroupEventsManage(state.page)}
         >
           <RefreshCw aria-hidden="true" className="size-4" />
-          Tải lại
+          {t('groupEventsManagePanel.taiLai')}
         </Button>
       </div>
 
@@ -86,7 +90,9 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
       )}
 
       {state.status === 'loading' && state.items.length === 0 && (
-        <p className="mt-4 text-sm text-muted-foreground">Đang tải danh sách sự kiện…</p>
+        <p className="mt-4 text-sm text-muted-foreground">
+          {t('groupEventsManagePanel.dangTaiDanhSachSu')}
+        </p>
       )}
 
       {state.status === 'error' && (
@@ -94,13 +100,13 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
           role="alert"
           className="mt-4 rounded-md border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground"
         >
-          Không tải được danh sách sự kiện của nhóm.
+          {t('groupEventsManagePanel.khongTaiDuocDanhSach')}
         </div>
       )}
 
       {state.status === 'ready' && state.items.length === 0 && (
         <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Nhóm chưa có sự kiện chung nào. Dùng «Tìm giờ chung» ở trên để tạo sự kiện mới.
+          {t('groupEventsManagePanel.nhomChuaCoSuKien')}
         </p>
       )}
 
@@ -128,27 +134,38 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
                           to={`/groups/events/${eventId}`}
                           className="font-semibold text-foreground hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
-                          {item.title ?? 'Sự kiện nhóm'}
+                          {item.title ?? t('groupEventsManagePanel.suKienNhom')}
                         </Link>
                       ) : (
                         <span className="font-semibold text-foreground">
-                          {item.title ?? 'Sự kiện nhóm'}
+                          {item.title ?? t('groupEventsManagePanel.suKienNhom')}
                         </span>
                       )}
                       <Badge variant={isCancelled ? 'danger' : 'confirmed'}>
-                        {item.status ? EVENT_STATUS_LABEL[item.status] : 'Đã lên lịch'}
+                        {item.status
+                          ? EVENT_STATUS_LABEL[item.status]
+                          : t('groupEventsManagePanel.daLenLich')}
                       </Badge>
                     </div>
                     <p className="text-sm text-muted-foreground">
-                      {formatted.fullLabel} ({accountZone}) · {acceptedCount}/{invitees.length} đã
-                      tham gia
+                      {t(
+                        'groupEventsManagePanel.formattedfulllabelAccountzoneAcceptedcountInviteesDa',
+                        {
+                          formattedFullLabel: formatted.fullLabel,
+                          accountZone,
+                          acceptedCount,
+                          invitees: invitees.length,
+                        },
+                      )}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
                     {eventId !== undefined && (
                       <Button asChild variant="outline" size="sm">
-                        <Link to={`/groups/events/${eventId}`}>Xem chi tiết</Link>
+                        <Link to={`/groups/events/${eventId}`}>
+                          {t('groupEventsManagePanel.xemChiTiet')}
+                        </Link>
                       </Button>
                     )}
                     {!isCancelled && eventId !== undefined && (
@@ -161,7 +178,9 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
                         className="text-destructive hover:text-destructive"
                       >
                         <XCircle aria-hidden="true" className="size-4" />
-                        {busy ? 'Đang hủy…' : 'Hủy sự kiện'}
+                        {busy
+                          ? t('groupEventsManagePanel.dangHuy')
+                          : t('groupEventsManagePanel.huySuKien')}
                       </Button>
                     )}
                   </div>
@@ -172,7 +191,9 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
                     {invitees.map((inv, idx) => (
                       <Badge key={inv.userId ?? `inv-${idx}`} variant="neutral">
                         {nameOf(inv.userId)}:{' '}
-                        {inv.response ? INVITEE_RESPONSE_LABEL[inv.response] : 'Chờ phản hồi'}
+                        {inv.response
+                          ? INVITEE_RESPONSE_LABEL[inv.response]
+                          : t('groupEventsManagePanel.choPhanHoi')}
                       </Badge>
                     ))}
                   </div>
@@ -193,10 +214,10 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
             onClick={() => refreshGroupEventsManage(state.page - 1)}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
-            Trang trước
+            {t('groupEventsManagePanel.trangTruoc')}
           </Button>
           <span className="text-muted-foreground">
-            Trang {state.page + 1}/{state.totalPages}
+            {t('common.pageOf', { page: state.page + 1, total: state.totalPages })}
           </span>
           <Button
             type="button"
@@ -205,7 +226,7 @@ export function GroupEventsManagePanel({ groupId, members, myUserId }: ManagePan
             disabled={state.page + 1 >= state.totalPages || state.status === 'loading'}
             onClick={() => refreshGroupEventsManage(state.page + 1)}
           >
-            Trang sau
+            {t('common.nextPage')}
             <ChevronRight aria-hidden="true" className="size-4" />
           </Button>
         </div>

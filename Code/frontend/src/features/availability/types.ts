@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components } from '@/api/schema'
 
 type Schemas = components['schemas']
@@ -11,17 +12,62 @@ export const DAY_OF_WEEK_OPTIONS: ReadonlyArray<{
   label: string
   shortLabel: string
 }> = [
-  { value: 1, label: 'Thứ Hai', shortLabel: 'T2' },
-  { value: 2, label: 'Thứ Ba', shortLabel: 'T3' },
-  { value: 3, label: 'Thứ Tư', shortLabel: 'T4' },
-  { value: 4, label: 'Thứ Năm', shortLabel: 'T5' },
-  { value: 5, label: 'Thứ Sáu', shortLabel: 'T6' },
-  { value: 6, label: 'Thứ Bảy', shortLabel: 'T7' },
-  { value: 7, label: 'Chủ Nhật', shortLabel: 'CN' },
+  {
+    value: 1,
+    get label() {
+      return i18n.t('availabilityTypes.thuHai')
+    },
+    shortLabel: 'T2',
+  },
+  {
+    value: 2,
+    get label() {
+      return i18n.t('availabilityTypes.thuBa')
+    },
+    shortLabel: 'T3',
+  },
+  {
+    value: 3,
+    get label() {
+      return i18n.t('availabilityTypes.thuTu')
+    },
+    shortLabel: 'T4',
+  },
+  {
+    value: 4,
+    get label() {
+      return i18n.t('availabilityTypes.thuNam')
+    },
+    shortLabel: 'T5',
+  },
+  {
+    value: 5,
+    get label() {
+      return i18n.t('availabilityTypes.thuSau')
+    },
+    shortLabel: 'T6',
+  },
+  {
+    value: 6,
+    get label() {
+      return i18n.t('availabilityTypes.thuBay')
+    },
+    shortLabel: 'T7',
+  },
+  {
+    value: 7,
+    get label() {
+      return i18n.t('availabilityTypes.chuNhat')
+    },
+    shortLabel: 'CN',
+  },
 ]
 
 export function getDayOfWeekLabel(dayOfWeek: number): string {
-  return DAY_OF_WEEK_OPTIONS.find((item) => item.value === dayOfWeek)?.label ?? `Ngày ${dayOfWeek}`
+  return (
+    DAY_OF_WEEK_OPTIONS.find((item) => item.value === dayOfWeek)?.label ??
+    i18n.t('availabilityTypes.ngayDayofweek', { dayOfWeek })
+  )
 }
 
 export function getDayOfWeekShortLabel(dayOfWeek: number): string {
@@ -31,9 +77,15 @@ export function getDayOfWeekShortLabel(dayOfWeek: number): string {
 }
 
 export const RECURRENCE_LABELS: Record<RecurrenceType, string> = {
-  WEEKLY: 'Hàng tuần',
-  ONCE: 'Một lần',
-  CUSTOM: 'Tùy chỉnh',
+  get WEEKLY() {
+    return i18n.t('availabilityTypes.hangTuan')
+  },
+  get ONCE() {
+    return i18n.t('availabilityTypes.motLan')
+  },
+  get CUSTOM() {
+    return i18n.t('availabilityTypes.tuyChinh')
+  },
 }
 
 export type RecurrenceUnit = NonNullable<Schemas['RecurrenceRule']['unit']>

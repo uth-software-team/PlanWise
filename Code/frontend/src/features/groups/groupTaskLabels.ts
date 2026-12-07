@@ -1,12 +1,19 @@
+import i18n from 'i18next'
 import { ApiError } from '@/lib/apiClient'
 
 import type { GroupTaskAssignmentStatus } from './api/groupTasksApi'
 
-export const UNASSIGNED_LABEL = 'Chưa phân công'
+export function unassignedLabel(): string {
+  return i18n.t('groupTaskLabels.unassigned')
+}
 
 const ASSIGNMENT_STATUS_LABEL: Record<GroupTaskAssignmentStatus, string> = {
-  PENDING: 'Chờ chấp nhận',
-  ACCEPTED: 'Đã chấp nhận',
+  get PENDING() {
+    return i18n.t('groupTaskLabels.choChapNhan')
+  },
+  get ACCEPTED() {
+    return i18n.t('groupTaskLabels.daChapNhan')
+  },
 }
 
 export function assignmentStatusLabel(status: GroupTaskAssignmentStatus): string {
@@ -15,36 +22,37 @@ export function assignmentStatusLabel(status: GroupTaskAssignmentStatus): string
 
 /** Vietnamese message of a failed group task GET (`list` or `detail`). */
 export function groupTaskErrorOf(error: unknown, kind: 'list' | 'detail'): string {
-  if (!(error instanceof ApiError)) return 'Không kết nối được máy chủ. Vui lòng thử lại.'
+  if (!(error instanceof ApiError)) return i18n.t('groupTaskLabels.khongKetNoiDuocMay')
   if (error.code === 'FORBIDDEN' || error.status === 403) {
-    return 'Bạn không phải thành viên của nhóm này.'
+    return i18n.t('groupTaskLabels.banKhongPhaiThanhVien')
   }
   if (error.code === 'RESOURCE_NOT_FOUND' || error.status === 404) {
-    return kind === 'detail' ? 'Không tìm thấy công việc này trong nhóm.' : 'Không tìm thấy nhóm.'
+    return kind === 'detail'
+      ? i18n.t('groupTaskLabels.khongTimThayCongViec')
+      : i18n.t('groupTaskLabels.khongTimThayNhom')
   }
   return kind === 'detail'
-    ? `Không tải được chi tiết công việc (${error.status}). Vui lòng thử lại.`
-    : `Không tải được công việc của nhóm (${error.status}). Vui lòng thử lại.`
+    ? i18n.t('groupTaskLabels.khongTaiDuocChiTiet', { errorStatus: error.status })
+    : i18n.t('groupTaskLabels.khongTaiDuocCongViec', { errorStatus: error.status })
 }
 
 /** Vietnamese message of a failed group task PUT (`update`). */
 export function groupTaskUpdateErrorOf(error: unknown): string {
-  if (!(error instanceof ApiError))
-    return 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+  if (!(error instanceof ApiError)) return i18n.t('groupTaskLabels.khongKetNoiDuocMay2')
   if (error.code === 'STALE_VERSION') {
-    return 'Công việc đã được cập nhật ở nơi khác. Hãy tải bản mới nhất để so sánh trước khi lưu lại.'
+    return i18n.t('groupTaskLabels.congViecDaDuocCap')
   }
   if (error.code === 'DATA_CONFLICT') {
-    return 'Không thể chỉnh sửa công việc đã hoàn thành hoặc đã hủy.'
+    return i18n.t('groupTaskLabels.khongTheChinhSuaCong')
   }
   if (error.code === 'FORBIDDEN' || error.status === 403) {
-    return 'Chỉ trưởng nhóm hiện tại mới được chỉnh sửa công việc này.'
+    return i18n.t('groupTaskLabels.chiTruongNhomHienTai')
   }
   if (error.code === 'RESOURCE_NOT_FOUND' || error.status === 404) {
-    return 'Không tìm thấy công việc hoặc nhóm này.'
+    return i18n.t('groupTaskLabels.khongTimThayCongViec2')
   }
   if (error.code === 'INVALID_INPUT' || error.status === 400) {
-    return 'Dữ liệu chưa hợp lệ. Hãy kiểm tra các trường được đánh dấu.'
+    return i18n.t('groupTaskLabels.duLieuChuaHopLe')
   }
-  return `Không lưu được thay đổi (${error.status}). Vui lòng thử lại.`
+  return i18n.t('groupTaskLabels.khongLuuDuocThayDoi', { errorStatus: error.status })
 }

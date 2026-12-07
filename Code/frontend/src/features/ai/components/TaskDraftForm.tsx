@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import type { FormEvent } from 'react'
 import { Save, X } from 'lucide-react'
 
@@ -34,6 +36,7 @@ export function TaskDraftForm({
   onSubmit,
   onCancel,
 }: TaskDraftFormProps) {
+  const { t } = useTranslation()
   function set<K extends keyof DraftForm>(key: K, value: DraftForm[K]) {
     onChange({ ...form, [key]: value })
   }
@@ -43,27 +46,27 @@ export function TaskDraftForm({
     onSubmit()
   }
 
-  const durationHint = form.durationGuessed
-    ? 'AI ước lượng thời lượng này vì câu của bạn không nêu rõ. Hãy kiểm tra lại.'
-    : undefined
-  const deadlineHint = `Theo múi giờ tài khoản: ${timeZone}. Để trống nếu không có hạn.`
+  const durationHint = form.durationGuessed ? t('taskDraftForm.aiUocLuongThoiLuong') : undefined
+  const deadlineHint = t('taskDraftForm.theoMuiGioTaiKhoan', { timeZone })
 
   return (
     <form noValidate onSubmit={submit} aria-labelledby="draft-heading" className="space-y-5">
       <div>
         <h2 id="draft-heading" className="text-lg font-semibold text-foreground">
-          {source === 'ai' ? 'Bản nháp từ AI' : 'Nhập công việc thủ công'}
+          {source === 'ai'
+            ? t('taskDraftForm.banNhapTuAi')
+            : t('taskDraftForm.nhapCongViecThuCong')}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {source === 'ai'
-            ? 'Đây chỉ là gợi ý, chưa được lưu. Xem lại và sửa trước khi lưu.'
-            : 'Điền thông tin công việc rồi lưu.'}
+            ? t('taskDraftForm.dayChiLaGoiY')
+            : t('taskDraftForm.dienThongTinCongViec')}
         </p>
       </div>
 
       <FormAlert message={formError} />
 
-      <Field id="draft-title" label="Tiêu đề" error={errors.title}>
+      <Field id="draft-title" label={t('taskDraftForm.tieuDe')} error={errors.title}>
         <Input
           id="draft-title"
           className="h-11"
@@ -75,10 +78,10 @@ export function TaskDraftForm({
         />
       </Field>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Field
           id="draft-duration"
-          label="Thời lượng (phút)"
+          label={t('taskDraftForm.thoiLuongPhut')}
           hint={durationHint}
           error={errors.durationMinutes}
         >
@@ -98,7 +101,12 @@ export function TaskDraftForm({
           />
         </Field>
 
-        <Field id="draft-deadline" label="Hạn chót" hint={deadlineHint} error={errors.deadline}>
+        <Field
+          id="draft-deadline"
+          label={t('taskDraftForm.hanChot')}
+          hint={deadlineHint}
+          error={errors.deadline}
+        >
           <Input
             id="draft-deadline"
             className="h-11"
@@ -110,44 +118,46 @@ export function TaskDraftForm({
           />
         </Field>
 
-        <Field id="draft-priority" label="Mức ưu tiên" error={errors.priority}>
-          <select
+        <Field id="draft-priority" label={t('taskDraftForm.mucUuTien')} error={errors.priority}>
+          <NativeSelect
             id="draft-priority"
-            className={`${CONTROL_CLASS} h-11`}
             value={form.priority}
             aria-invalid={errors.priority ? true : undefined}
             aria-describedby={describedBy('draft-priority', undefined, errors.priority)}
             onChange={(event) => set('priority', event.target.value as DraftForm['priority'])}
           >
-            <option value="">Chọn mức ưu tiên</option>
+            <option value="">{t('taskDraftForm.chonMucUuTien')}</option>
             {PRIORITY_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
 
-        <Field id="draft-category" label="Loại công việc" error={errors.category}>
-          <select
+        <Field id="draft-category" label={t('taskDraftForm.loaiCongViec')} error={errors.category}>
+          <NativeSelect
             id="draft-category"
-            className={`${CONTROL_CLASS} h-11`}
             value={form.category}
             aria-invalid={errors.category ? true : undefined}
             aria-describedby={describedBy('draft-category', undefined, errors.category)}
             onChange={(event) => set('category', event.target.value as DraftForm['category'])}
           >
-            <option value="">Chọn loại công việc</option>
+            <option value="">{t('taskDraftForm.chonLoaiCongViec')}</option>
             {CATEGORY_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
 
-      <Field id="draft-description" label="Mô tả (không bắt buộc)" error={errors.description}>
+      <Field
+        id="draft-description"
+        label={t('taskDraftForm.moTaKhongBatBuoc')}
+        error={errors.description}
+      >
         <textarea
           id="draft-description"
           className={`${CONTROL_CLASS} min-h-24`}
@@ -167,11 +177,11 @@ export function TaskDraftForm({
           disabled={saving}
         >
           <X aria-hidden="true" />
-          Huỷ
+          {t('taskDraftForm.huy')}
         </Button>
         <Button type="submit" className="h-11" disabled={saving}>
           <Save aria-hidden="true" />
-          {saving ? 'Đang lưu…' : 'Lưu công việc'}
+          {saving ? t('taskDraftForm.dangLuu') : t('taskDraftForm.luuCongViec')}
         </Button>
       </div>
     </form>

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, ExternalLink, Link2, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -20,8 +21,13 @@ type ReferenceLinksListProps = {
 
 /** Ordered clickable reference links for Group Task detail. Only safe http(s) URLs are rendered as links. */
 export function ReferenceLinksList({ links }: ReferenceLinksListProps) {
+  const { t } = useTranslation()
   if (links.length === 0) {
-    return <p className="text-sm text-muted-foreground">Không có liên kết tham khảo.</p>
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t('referenceLinksEditor.khongCoLienKetTham')}
+      </p>
+    )
   }
   return (
     <ol className="space-y-1.5">
@@ -67,6 +73,7 @@ export function ReferenceLinksEditor({
   listError,
   disabled = false,
 }: ReferenceLinksEditorProps) {
+  const { t } = useTranslation()
   function addRow() {
     if (links.length >= GROUP_TASK_LINKS_MAX) return
     onChange([...links, { url: '', label: '' }])
@@ -93,7 +100,10 @@ export function ReferenceLinksEditor({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Label>
-          Liên kết tham khảo ({links.length}/{GROUP_TASK_LINKS_MAX})
+          {t('referenceLinksEditor.lienKetThamKhaoLinks', {
+            links: links.length,
+            GROUP_TASK_LINKS_MAX,
+          })}
         </Label>
         <Button
           type="button"
@@ -103,7 +113,7 @@ export function ReferenceLinksEditor({
           onClick={addRow}
         >
           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          Thêm liên kết
+          {t('referenceLinksEditor.themLienKet')}
         </Button>
       </div>
 
@@ -115,8 +125,7 @@ export function ReferenceLinksEditor({
 
       {links.length === 0 ? (
         <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-          Chưa có liên kết nào. Bấm &quot;Thêm liên kết&quot; để gắn tài liệu tham khảo (tối đa{' '}
-          {GROUP_TASK_LINKS_MAX}).
+          {t('referenceLinksEditor.chuaCoLienKetNao')} {GROUP_TASK_LINKS_MAX}).
         </p>
       ) : (
         <div className="space-y-2.5">
@@ -131,7 +140,7 @@ export function ReferenceLinksEditor({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
-                    Liên kết #{index + 1}
+                    {t('referenceLinksEditor.lienKetIndex', { index: index + 1 })}
                   </span>
                   <div className="flex items-center gap-1">
                     <Button
@@ -140,7 +149,9 @@ export function ReferenceLinksEditor({
                       size="icon"
                       className="h-8 w-8"
                       disabled={disabled || index === 0}
-                      aria-label={`Đưa liên kết ${index + 1} lên`}
+                      aria-label={t('referenceLinksEditor.duaLienKetIndexLen', {
+                        index: index + 1,
+                      })}
                       onClick={() => moveRow(index, -1)}
                     >
                       <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
@@ -151,7 +162,9 @@ export function ReferenceLinksEditor({
                       size="icon"
                       className="h-8 w-8"
                       disabled={disabled || index === links.length - 1}
-                      aria-label={`Đưa liên kết ${index + 1} xuống`}
+                      aria-label={t('referenceLinksEditor.duaLienKetIndexXuong', {
+                        index: index + 1,
+                      })}
                       onClick={() => moveRow(index, 1)}
                     >
                       <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
@@ -162,14 +175,14 @@ export function ReferenceLinksEditor({
                       size="icon"
                       className="h-8 w-8 text-destructive hover:text-destructive"
                       disabled={disabled}
-                      aria-label={`Xóa liên kết ${index + 1}`}
+                      aria-label={t('referenceLinksEditor.xoaLienKetIndex', { index: index + 1 })}
                       onClick={() => removeRow(index)}
                     >
                       <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor={urlId} className="text-xs">
                       URL (http/https)
@@ -180,7 +193,7 @@ export function ReferenceLinksEditor({
                       value={row.url}
                       disabled={disabled}
                       maxLength={GROUP_TASK_URL_MAX}
-                      placeholder="https://example.com/tai-lieu"
+                      placeholder="https://example.com/document"
                       aria-invalid={err?.url ? true : undefined}
                       onChange={(event) => updateRow(index, { url: event.target.value })}
                     />
@@ -188,14 +201,14 @@ export function ReferenceLinksEditor({
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor={labelId} className="text-xs">
-                      Nhãn hiển thị (tùy chọn)
+                      {t('referenceLinksEditor.nhanHienThiTuyChon')}
                     </Label>
                     <Input
                       id={labelId}
                       value={row.label}
                       disabled={disabled}
                       maxLength={GROUP_TASK_LINK_LABEL_MAX}
-                      placeholder="Ví dụ: Tài liệu đặc tả"
+                      placeholder={t('referenceLinksEditor.viDuTaiLieuDac')}
                       aria-invalid={err?.label ? true : undefined}
                       onChange={(event) => updateRow(index, { label: event.target.value })}
                     />

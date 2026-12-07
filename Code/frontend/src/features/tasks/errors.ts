@@ -1,14 +1,31 @@
+import i18n from 'i18next'
 import { ApiError } from '@/lib/apiClient'
 
 const FIELD_MESSAGES: Record<string, string> = {
-  title: 'Tiêu đề không được để trống (tối đa 255 ký tự).',
-  description: 'Mô tả không hợp lệ.',
-  deadline: 'Hạn chót không đúng định dạng ngày giờ.',
-  priority: 'Vui lòng chọn mức độ ưu tiên hợp lệ.',
-  category: 'Vui lòng chọn danh mục hợp lệ.',
-  estimatedDurationMinutes: 'Thời lượng ước tính phải lớn hơn 0 phút.',
-  actualDurationMinutes: 'Thời lượng thực tế phải lớn hơn hoặc bằng 0 phút.',
-  version: 'Phiên bản dữ liệu không hợp lệ.',
+  get title() {
+    return i18n.t('tasksErrors.tieuDeKhongDuocDe')
+  },
+  get description() {
+    return i18n.t('tasksErrors.moTaKhongHopLe')
+  },
+  get deadline() {
+    return i18n.t('tasksErrors.hanChotKhongDungDinh')
+  },
+  get priority() {
+    return i18n.t('tasksErrors.vuiLongChonMucDo')
+  },
+  get category() {
+    return i18n.t('tasksErrors.vuiLongChonDanhMuc')
+  },
+  get estimatedDurationMinutes() {
+    return i18n.t('tasksErrors.thoiLuongUocTinhPhai')
+  },
+  get actualDurationMinutes() {
+    return i18n.t('tasksErrors.thoiLuongThucTePhai')
+  },
+  get version() {
+    return i18n.t('tasksErrors.phienBanDuLieuKhong')
+  },
 }
 
 export function taskFieldErrorsOf(error: unknown): Record<string, string> {
@@ -26,22 +43,22 @@ export function isStaleVersionError(error: unknown): boolean {
 
 export function taskErrorMessageOf(error: unknown): string {
   if (!(error instanceof ApiError)) {
-    return 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+    return i18n.t('tasksErrors.khongKetNoiDuocMay')
   }
   switch (error.code) {
     case 'STALE_VERSION':
-      return 'Dữ liệu công việc đã thay đổi ở phiên khác. Vui lòng tải lại bản mới nhất trước khi lưu.'
+      return i18n.t('tasksErrors.duLieuCongViecDa')
     case 'RESOURCE_NOT_FOUND':
-      return 'Không tìm thấy công việc hoặc công việc đã bị xóa.'
+      return i18n.t('tasksErrors.khongTimThayCongViec')
     case 'INVALID_INPUT':
-      return 'Vui lòng kiểm tra lại các trường thông tin được đánh dấu.'
+      return i18n.t('tasksErrors.vuiLongKiemTraLai')
     case 'INVALID_TIME_RANGE':
-      return 'Mốc hạn chót bắt đầu phải trước mốc kết thúc.'
+      return i18n.t('tasksErrors.mocHanChotBatDau')
     case 'UNAUTHENTICATED':
-      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+      return i18n.t('tasksErrors.phienDangNhapDaHet')
     default:
       return error.status === 409
-        ? 'Dữ liệu công việc đã thay đổi ở phiên khác. Vui lòng tải lại bản mới nhất.'
-        : `Đã có lỗi xảy ra (${error.status}). Vui lòng thử lại.`
+        ? i18n.t('tasksErrors.duLieuCongViecDa2')
+        : i18n.t('tasksErrors.daCoLoiXayRa', { errorStatus: error.status })
   }
 }

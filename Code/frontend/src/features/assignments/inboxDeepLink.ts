@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { isValidAssignmentId, type Assignment } from './api/assignmentsApi'
 
 export type ListStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -14,11 +15,6 @@ export type DeepLinkOutcome =
   | { action: 'open-accepted'; assignmentId: number; clearParam: true; notice: null }
   | { action: 'retry-on-reload'; clearParam: false; notice: string }
   | { action: 'unavailable'; clearParam: true; notice: string }
-
-export const DEEP_LINK_LOAD_ERROR_NOTICE =
-  'Không thể tải danh sách để mở công việc từ thông báo. Bạn có thể bấm "Tải lại".'
-export const DEEP_LINK_UNAVAILABLE_NOTICE =
-  'Công việc được giao từ thông báo này không còn khả dụng hoặc không thuộc tài khoản hiện tại.'
 
 /** Parses `?assignmentId=` into a positive safe integer, or returns null when absent/invalid. */
 export function parseAssignmentReferenceParam(raw: string | null | undefined): number | null {
@@ -101,12 +97,12 @@ export function evaluateAssignmentDeepLink(
     return {
       action: 'retry-on-reload',
       clearParam: false,
-      notice: DEEP_LINK_LOAD_ERROR_NOTICE,
+      notice: i18n.t('inboxDeepLink.loadError'),
     }
   }
   return {
     action: 'unavailable',
     clearParam: true,
-    notice: DEEP_LINK_UNAVAILABLE_NOTICE,
+    notice: i18n.t('inboxDeepLink.unavailable'),
   }
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Calendar, Check, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react'
@@ -18,6 +19,7 @@ import {
 
 /** Invitee's inbox of shared group event invitations (/groups/events, or embedded in /events). */
 export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean }) {
+  const { t } = useTranslation()
   const state = useGroupEventInbox()
   const current = useCurrentUser()
   const accountZone = resolveTimeZone(
@@ -38,7 +40,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
   return (
     <section
       aria-labelledby={embedded ? undefined : 'page-title'}
-      aria-label={embedded ? 'Sự kiện nhóm của tôi' : undefined}
+      aria-label={embedded ? t('groupEventsInboxPage.suKienNhomCuaToi') : undefined}
       className={embedded ? 'w-full' : 'mx-auto w-full max-w-6xl'}
     >
       {!embedded && (
@@ -48,14 +50,14 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
             className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
-            Tất cả nhóm
+            {t('groupEventsInboxPage.tatCaNhom')}
           </Link>
 
           <PageHeader
             className="mt-2"
-            eyebrow="Không gian cộng tác"
-            title="Lịch chung của tôi"
-            description="Phản hồi lời mời tham gia các sự kiện chung từ nhóm của bạn."
+            eyebrow={t('groupEventsInboxPage.khongGianCongTac')}
+            title={t('groupEventsInboxPage.lichChungCuaToi')}
+            description={t('groupEventsInboxPage.phanHoiLoiMoiTham')}
             actions={
               <Button
                 type="button"
@@ -65,7 +67,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
                 onClick={() => loadGroupEventInboxPage(state.page)}
               >
                 <RefreshCw aria-hidden="true" />
-                Tải lại
+                {t('groupEventsInboxPage.taiLai')}
               </Button>
             }
           />
@@ -75,7 +77,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
       {embedded && (
         <div className="flex items-center justify-between gap-3">
           <p className="text-sm text-muted-foreground">
-            Phản hồi lời mời tham gia các sự kiện chung từ nhóm của bạn.
+            {t('groupEventsInboxPage.phanHoiLoiMoiTham')}
           </p>
           <Button
             type="button"
@@ -85,7 +87,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
             onClick={() => loadGroupEventInboxPage(state.page)}
           >
             <RefreshCw aria-hidden="true" className="size-4" />
-            Tải lại
+            {t('groupEventsInboxPage.taiLai')}
           </Button>
         </div>
       )}
@@ -101,7 +103,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
 
       {state.status === 'loading' && state.items.length === 0 && (
         <p className="mt-6 rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Đang tải danh sách lịch chung…
+          {t('groupEventsInboxPage.dangTaiDanhSachLich')}
         </p>
       )}
 
@@ -110,13 +112,13 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
           role="alert"
           className="mt-6 rounded-xl border border-destructive-border bg-destructive-soft p-6 text-sm text-destructive-soft-foreground"
         >
-          Không tải được danh sách lịch chung. Vui lòng thử lại.
+          {t('groupEventsInboxPage.khongTaiDuocDanhSach')}
         </div>
       )}
 
       {state.status === 'ready' && state.items.length === 0 && (
         <p className="mt-6 rounded-xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Bạn chưa có lời mời sự kiện chung nào.
+          {t('groupEventsInboxPage.banChuaCoLoiMoi')}
         </p>
       )}
 
@@ -144,15 +146,17 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
                           to={`/groups/events/${eventId}`}
                           className="text-base font-semibold text-foreground hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                         >
-                          {item.title ?? 'Sự kiện nhóm'}
+                          {item.title ?? t('groupEventsInboxPage.suKienNhom')}
                         </Link>
                       ) : (
                         <span className="text-base font-semibold text-foreground">
-                          {item.title ?? 'Sự kiện nhóm'}
+                          {item.title ?? t('groupEventsInboxPage.suKienNhom')}
                         </span>
                       )}
                       <Badge variant={isCancelled ? 'danger' : 'confirmed'}>
-                        {item.status ? EVENT_STATUS_LABEL[item.status] : 'Đã lên lịch'}
+                        {item.status
+                          ? EVENT_STATUS_LABEL[item.status]
+                          : t('groupEventsInboxPage.daLenLich')}
                       </Badge>
                       {item.myResponse && (
                         <Badge
@@ -176,7 +180,9 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
                   <div className="flex flex-wrap gap-2">
                     {eventId !== undefined && (
                       <Button asChild variant="outline" size="sm">
-                        <Link to={`/groups/events/${eventId}`}>Chi tiết</Link>
+                        <Link to={`/groups/events/${eventId}`}>
+                          {t('groupEventsInboxPage.chiTiet')}
+                        </Link>
                       </Button>
                     )}
                     {canRespond && item.myResponse !== 'ACCEPTED' && (
@@ -187,7 +193,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
                         onClick={() => void handleRespond(eventId, 'ACCEPT')}
                       >
                         <Check aria-hidden="true" className="size-4" />
-                        Tham gia
+                        {t('common.join')}
                       </Button>
                     )}
                     {canRespond && item.myResponse !== 'DECLINED' && (
@@ -199,7 +205,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
                         onClick={() => void handleRespond(eventId, 'DECLINE')}
                       >
                         <X aria-hidden="true" className="size-4" />
-                        Từ chối
+                        {t('groupEventsInboxPage.tuChoi')}
                       </Button>
                     )}
                   </div>
@@ -220,10 +226,10 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
             onClick={() => loadGroupEventInboxPage(state.page - 1)}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
-            Trang trước
+            {t('groupEventsInboxPage.trangTruoc')}
           </Button>
           <span className="text-muted-foreground">
-            Trang {state.page + 1}/{state.totalPages}
+            {t('common.pageOf', { page: state.page + 1, total: state.totalPages })}
           </span>
           <Button
             type="button"
@@ -232,7 +238,7 @@ export function GroupEventsInboxPage({ embedded = false }: { embedded?: boolean 
             disabled={state.page + 1 >= state.totalPages || state.status === 'loading'}
             onClick={() => loadGroupEventInboxPage(state.page + 1)}
           >
-            Trang sau
+            {t('common.nextPage')}
             <ChevronRight aria-hidden="true" className="size-4" />
           </Button>
         </div>

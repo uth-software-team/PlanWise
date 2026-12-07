@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -19,6 +20,7 @@ type CreateGroupDialogProps = {
 
 /** "Tạo nhóm": the caller becomes the group's only LEADER; on success the new group's page opens. */
 export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [groupName, setGroupName] = useState('')
   const [description, setDescription] = useState('')
@@ -49,7 +51,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
     if (submitting) return
     const name = groupName.trim()
     if (!name || name.length > GROUP_NAME_MAX) {
-      setFieldErrors({ groupName: 'Tên nhóm không được để trống (tối đa 100 ký tự).' })
+      setFieldErrors({ groupName: t('createGroupDialog.tenNhomKhongDuocDe') })
       setFormError(null)
       return
     }
@@ -76,14 +78,14 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
     <GroupDialog
       open={open}
       onOpenChange={handleOpenChange}
-      title="Tạo nhóm"
-      description="Bạn sẽ là trưởng nhóm và có thể thêm thành viên bằng email."
+      title={t('createGroupDialog.taoNhom')}
+      description={t('createGroupDialog.banSeLaTruongNhom')}
     >
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
         <FormAlert message={formError} />
         <FormField
           id="group-name"
-          label="Tên nhóm"
+          label={t('createGroupDialog.tenNhom')}
           value={groupName}
           onChange={(event) => setGroupName(event.target.value)}
           maxLength={GROUP_NAME_MAX}
@@ -93,7 +95,7 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
         />
         <FormField
           id="group-description"
-          label="Mô tả (không bắt buộc)"
+          label={t('createGroupDialog.moTaKhongBatBuoc')}
           value={description}
           onChange={(event) => setDescription(event.target.value)}
           autoComplete="off"
@@ -106,10 +108,10 @@ export function CreateGroupDialog({ open, onOpenChange }: CreateGroupDialogProps
             className="h-11"
             onClick={() => handleOpenChange(false)}
           >
-            Hủy
+            {t('createGroupDialog.huy')}
           </Button>
           <Button type="submit" className="h-11" disabled={submitting}>
-            {submitting ? 'Đang tạo…' : 'Tạo nhóm'}
+            {submitting ? t('createGroupDialog.dangTao') : t('createGroupDialog.taoNhom')}
           </Button>
         </div>
       </form>

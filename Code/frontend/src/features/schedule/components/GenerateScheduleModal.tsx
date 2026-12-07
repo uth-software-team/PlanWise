@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import { useId, useState, type FormEvent } from 'react'
 import { Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -19,17 +21,19 @@ interface GenerateScheduleModalProps {
 
 function fieldProblem(input: FormInput, label: string): string | null {
   if (input.kind === 'missing') {
-    return `${label}: giờ này không tồn tại ở múi giờ tài khoản do đổi giờ (DST). Hãy chọn giờ khác.`
+    return i18n.t('generateScheduleModal.labelGioNayKhongTon', { label })
   }
-  if (input.kind === 'invalid') return `${label}: giờ nhập không hợp lệ.`
+  if (input.kind === 'invalid')
+    return i18n.t('generateScheduleModal.labelGioNhapKhongHop', { label })
   return null
 }
 
 function RepeatedNote({ input }: { input: FormInput }) {
+  const { t } = useTranslation()
   if (input.kind !== 'repeated') return null
   return (
     <p className="mt-1 text-xs text-warning-soft-foreground">
-      Giờ này xuất hiện hai lần do đổi giờ; đang dùng lần đầu ({input.offsets[0]}).
+      {t('generateScheduleModal.gioNayXuatHienHai', { inputOffsets: input.offsets[0] })}
     </p>
   )
 }
@@ -43,6 +47,7 @@ export function GenerateScheduleModal({
   focusFallback,
   onSubmit,
 }: GenerateScheduleModalProps) {
+  const { t } = useTranslation()
   // Defaults are instants (next full local hour, then 7 civil days later); a field left unchanged sends its instant.
   const [defaults] = useState(() => defaultGenerateWindow(Date.now(), timeZone))
   const [windowStart, setWindowStart] = useState<string>(() =>
@@ -66,16 +71,17 @@ export function GenerateScheduleModal({
     const start = resolveFormInput(windowStart, defaults.startIso, timeZone)
     const end = resolveFormInput(windowEnd, defaults.endIso, timeZone)
     const problem =
-      fieldProblem(start, 'Thời điểm bắt đầu') ?? fieldProblem(end, 'Thời điểm kết thúc')
+      fieldProblem(start, t('generateScheduleModal.thoiDiemBatDau')) ??
+      fieldProblem(end, t('generateScheduleModal.thoiDiemKetThuc'))
     if (problem || !('iso' in start) || !('iso' in end)) {
-      setLocalError(problem ?? 'Giờ nhập không hợp lệ.')
+      setLocalError(problem ?? t('generateScheduleModal.gioNhapKhongHopLe'))
       return
     }
     const startIso = start.iso
     const endIso = end.iso
 
     if (Date.parse(startIso) >= Date.parse(endIso)) {
-      setLocalError('Thời điểm kết thúc phải sau thời điểm bắt đầu.')
+      setLocalError(t('generateScheduleModal.thoiDiemKetThucPhai'))
       return
     }
 
@@ -100,8 +106,8 @@ export function GenerateScheduleModal({
         if (!nextOpen && isSubmitting) return
         onOpenChange(nextOpen)
       }}
-      title="Lập lịch thông minh"
-      description="Tự động xếp các công việc đủ điều kiện vào khung giờ rảnh, tôn trọng sự kiện cố định và hạn chót."
+      title={t('generateScheduleModal.lapLichThongMinh')}
+      description={t('generateScheduleModal.tuDongXepCacCong')}
       focusFallback={focusFallback}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -121,7 +127,7 @@ export function GenerateScheduleModal({
               htmlFor={startId}
               className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
             >
-              Thời điểm bắt đầu
+              {t('generateScheduleModal.thoiDiemBatDau')}
             </label>
             <input
               id={startId}
@@ -139,7 +145,7 @@ export function GenerateScheduleModal({
               htmlFor={endId}
               className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
             >
-              Thời điểm kết thúc
+              {t('generateScheduleModal.thoiDiemKetThuc')}
             </label>
             <input
               id={endId}
@@ -152,19 +158,21 @@ export function GenerateScheduleModal({
             <RepeatedNote input={resolveFormInput(windowEnd, defaults.endIso, timeZone)} />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">Múi giờ tài khoản: {timeZone}</p>
+        <p className="text-xs text-muted-foreground">
+          {t('generateScheduleModal.muiGioTaiKhoanTimezone', { timeZone })}
+        </p>
 
         <div>
           <label
             htmlFor={taskFilterId}
             className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
           >
-            ID công việc cụ thể (tuỳ chọn)
+            {t('generateScheduleModal.idCongViecCuThe')}
           </label>
           <input
             id={taskFilterId}
             type="text"
-            placeholder="Ví dụ: 12, 15, 20 (để trống để xếp tất cả công việc đủ điều kiện)"
+            placeholder={t('generateScheduleModal.viDu121520')}
             value={taskFilterRaw}
             onChange={(e) => setTaskFilterRaw(e.target.value)}
             className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
@@ -178,11 +186,13 @@ export function GenerateScheduleModal({
             onClick={() => onOpenChange(false)}
             disabled={isSubmitting}
           >
-            Huỷ
+            {t('generateScheduleModal.huy')}
           </Button>
           <Button type="submit" disabled={isSubmitting}>
             <Sparkles aria-hidden="true" className="h-4 w-4" />
-            {isSubmitting ? 'Đang tạo lịch…' : 'Tạo lịch thông minh'}
+            {isSubmitting
+              ? t('generateScheduleModal.dangTaoLich')
+              : t('generateScheduleModal.taoLichThongMinh')}
           </Button>
         </div>
       </form>

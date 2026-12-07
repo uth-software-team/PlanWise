@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import {
   useEffect,
   useId,
@@ -90,38 +92,38 @@ type PlannerMode = 'common' | 'person'
 function personErrorText(state: AvailabilityState): string {
   switch (state.errorCode) {
     case 'FORBIDDEN':
-      return 'Bạn không còn là thành viên của nhóm này nên không xem được lịch bận/rảnh.'
+      return i18n.t('groupAvailabilityPanel.banKhongConLaThanh')
     case 'RESOURCE_NOT_FOUND':
-      return 'Không tìm thấy nhóm.'
+      return i18n.t('groupAvailabilityPanel.khongTimThayNhom')
     case 'INVALID_TIME_RANGE':
-      return 'Khoảng thời gian không hợp lệ (tối đa 366 ngày).'
+      return i18n.t('groupAvailabilityPanel.khoangThoiGianKhongHop')
     default:
       return state.error instanceof ApiError
-        ? `Không tải được lịch bận/rảnh (${state.error.status}). Vui lòng thử lại.`
-        : 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+        ? i18n.t('groupAvailabilityPanel.khongTaiDuocLichBan', { errorStatus: state.error.status })
+        : i18n.t('groupAvailabilityPanel.khongKetNoiDuocMay')
   }
 }
 
 function commonErrorText(state: CommonTimesState): string {
   switch (state.errorCode) {
     case 'FORBIDDEN':
-      return 'Bạn không còn là thành viên đang hoạt động của nhóm này.'
+      return i18n.t('groupAvailabilityPanel.banKhongConLaThanh2')
     case 'RESOURCE_NOT_FOUND':
-      return 'Không tìm thấy nhóm hoặc danh sách thành viên đã thay đổi.'
+      return i18n.t('groupAvailabilityPanel.khongTimThayNhomHoac')
     case 'INVALID_TIME_RANGE':
-      return `Khoảng ngày không hợp lệ (tối đa ${MAX_COMMON_DAYS} ngày liên tiếp).`
+      return i18n.t('groupAvailabilityPanel.khoangNgayKhongHopLe', { MAX_COMMON_DAYS })
     case 'INVALID_INPUT':
       return (
         state.fieldErrors.participantIds ??
         state.fieldErrors.durationMinutes ??
         state.fieldErrors.startDate ??
         state.fieldErrors.endDate ??
-        'Thông tin tìm kiếm hoặc danh sách thành viên không hợp lệ. Vui lòng kiểm tra lại.'
+        i18n.t('groupAvailabilityPanel.thongTinTimKiemHoac')
       )
     default:
       return state.error instanceof ApiError
-        ? `Không tìm được giờ chung (${state.error.status}). Vui lòng thử lại.`
-        : 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+        ? i18n.t('groupAvailabilityPanel.khongTimDuocGioChung', { errorStatus: state.error.status })
+        : i18n.t('groupAvailabilityPanel.khongKetNoiDuocMay')
   }
 }
 
@@ -155,6 +157,7 @@ export function GroupAvailabilityPanel({
   myUserId,
   isLeader = false,
 }: PanelProps) {
+  const { t } = useTranslation()
   const personState = useGroupAvailability()
   const commonState = useCommonTimes()
   const current = useCurrentUser()
@@ -350,8 +353,10 @@ export function GroupAvailabilityPanel({
 
   function nameOf(userId: number | undefined): string {
     const member = members.find((item) => item.userId === userId)
-    const name = memberName(member, 'Thành viên')
-    return userId !== undefined && userId === myUserId ? `${name} (bạn)` : name
+    const name = memberName(member, t('groupAvailabilityPanel.thanhVien'))
+    return userId !== undefined && userId === myUserId
+      ? t('groupAvailabilityPanel.nameBan', { name })
+      : name
   }
 
   // By-person derived data
@@ -392,16 +397,17 @@ export function GroupAvailabilityPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id={HEADING_ID} className="text-lg font-semibold text-foreground">
-            Lịch rảnh & tìm giờ chung
+            {t('groupAvailabilityPanel.lichRanhTimGioChung')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Múi giờ tài khoản: <span className="font-medium text-foreground">{accountZone}</span>
+            {t('groupAvailabilityPanel.muiGioTaiKhoan')}{' '}
+            <span className="font-medium text-foreground">{accountZone}</span>
           </p>
         </div>
 
         <div
           role="tablist"
-          aria-label="Chế độ xem lịch nhóm"
+          aria-label={t('groupAvailabilityPanel.cheDoXemLichNhom')}
           className="inline-flex rounded-lg border border-border bg-muted p-1"
         >
           <button
@@ -421,7 +427,7 @@ export function GroupAvailabilityPanel({
             )}
           >
             <CalendarClock aria-hidden="true" className="size-4" />
-            Tìm giờ chung
+            {t('groupAvailabilityPanel.timGioChung')}
           </button>
           <button
             id={tabPersonId}
@@ -440,7 +446,7 @@ export function GroupAvailabilityPanel({
             )}
           >
             <Users aria-hidden="true" className="size-4" />
-            Theo từng người
+            {t('groupAvailabilityPanel.theoTungNguoi')}
           </button>
         </div>
       </div>
@@ -465,10 +471,10 @@ export function GroupAvailabilityPanel({
             noValidate
             className="space-y-4 rounded-lg border border-border bg-muted/30 p-4"
           >
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label htmlFor={startDateId} className="block text-sm font-medium text-foreground">
-                  Từ ngày
+                  {t('groupAvailabilityPanel.tuNgay')}
                 </label>
                 <Input
                   id={startDateId}
@@ -491,7 +497,7 @@ export function GroupAvailabilityPanel({
 
               <div>
                 <label htmlFor={endDateId} className="block text-sm font-medium text-foreground">
-                  Đến ngày (tối đa {MAX_COMMON_DAYS} ngày)
+                  {t('groupAvailabilityPanel.denNgayToiDaMax', { MAX_COMMON_DAYS })}
                 </label>
                 <Input
                   id={endDateId}
@@ -513,7 +519,7 @@ export function GroupAvailabilityPanel({
 
               <div>
                 <label htmlFor={durationId} className="block text-sm font-medium text-foreground">
-                  Thời lượng (phút)
+                  {t('groupAvailabilityPanel.thoiLuongPhut')}
                 </label>
                 <div className="mt-1.5 flex items-center gap-2">
                   <Input
@@ -544,7 +550,7 @@ export function GroupAvailabilityPanel({
                         }}
                         className="h-9"
                       >
-                        {preset} phút
+                        {t('groupAvailabilityPanel.presetPhut', { preset })}
                       </Button>
                     ))}
                   </div>
@@ -563,18 +569,20 @@ export function GroupAvailabilityPanel({
                   className="h-10 w-full"
                 >
                   <Search aria-hidden="true" className="size-4" />
-                  {commonLoading ? 'Đang tìm…' : 'Tìm giờ chung'}
+                  {commonLoading
+                    ? t('groupAvailabilityPanel.dangTim')
+                    : t('groupAvailabilityPanel.timGioChung')}
                 </Button>
               </div>
             </div>
 
-            <div className="grid gap-4 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 border-t border-border pt-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label
                   htmlFor={preferredDateId}
                   className="block text-xs font-medium text-muted-foreground"
                 >
-                  Ngày ưu tiên (tùy chọn)
+                  {t('groupAvailabilityPanel.ngayUuTienTuyChon')}
                 </label>
                 <Input
                   id={preferredDateId}
@@ -599,7 +607,7 @@ export function GroupAvailabilityPanel({
                   htmlFor={preferredTimeId}
                   className="block text-xs font-medium text-muted-foreground"
                 >
-                  Giờ ưu tiên (tùy chọn, kiểm tra đúng giờ)
+                  {t('groupAvailabilityPanel.gioUuTienTuyChon')}
                 </label>
                 <Input
                   id={preferredTimeId}
@@ -621,12 +629,14 @@ export function GroupAvailabilityPanel({
 
               <div className="flex flex-col justify-between">
                 <span className="text-xs font-medium text-muted-foreground">
-                  Khung giờ hằng ngày ({dailyWindows.length})
+                  {t('groupAvailabilityPanel.khungGioHangNgayDailywindows', {
+                    dailyWindows: dailyWindows.length,
+                  })}
                 </span>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={addDailyWindow}>
                     <Plus aria-hidden="true" className="size-3.5" />
-                    Thêm khung giờ
+                    {t('groupAvailabilityPanel.themKhungGio')}
                   </Button>
                   {includeOutsideWindows && (
                     <Button
@@ -638,7 +648,7 @@ export function GroupAvailabilityPanel({
                         handleFieldEdit('includeOutsideWindows')
                       }}
                     >
-                      Thu hẹp về khung giờ đã chọn
+                      {t('groupAvailabilityPanel.thuHepVeKhungGio')}
                     </Button>
                   )}
                 </div>
@@ -649,18 +659,22 @@ export function GroupAvailabilityPanel({
               <div className="space-y-2">
                 {dailyWindows.map((w, idx) => (
                   <div key={idx} className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground">Khung #{idx + 1}:</span>
+                    <span className="text-xs text-muted-foreground">
+                      {t('groupAvailabilityPanel.windowN', { n: idx + 1 })}
+                    </span>
                     <Input
                       type="time"
-                      aria-label={`Giờ bắt đầu khung ${idx + 1}`}
+                      aria-label={t('groupAvailabilityPanel.gioBatDauKhungIdx', { idx: idx + 1 })}
                       value={w.start}
                       onChange={(e) => updateDailyWindow(idx, { start: e.target.value })}
                       className="w-32"
                     />
-                    <span className="text-xs text-muted-foreground">đến</span>
+                    <span className="text-xs text-muted-foreground">
+                      {t('groupAvailabilityPanel.den')}
+                    </span>
                     <Input
                       type="time"
-                      aria-label={`Giờ kết thúc khung ${idx + 1}`}
+                      aria-label={t('groupAvailabilityPanel.gioKetThucKhungIdx', { idx: idx + 1 })}
                       value={w.end}
                       onChange={(e) => updateDailyWindow(idx, { end: e.target.value })}
                       className="w-32"
@@ -669,7 +683,7 @@ export function GroupAvailabilityPanel({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      aria-label={`Xóa khung giờ ${idx + 1}`}
+                      aria-label={t('groupAvailabilityPanel.xoaKhungGioIdx', { idx: idx + 1 })}
                       onClick={() => removeDailyWindow(idx)}
                     >
                       <Trash2 aria-hidden="true" className="size-4 text-destructive" />
@@ -709,7 +723,7 @@ export function GroupAvailabilityPanel({
                     onClick={() => void reloadGroup()}
                   >
                     <RefreshCw aria-hidden="true" className="size-4" />
-                    Tải lại danh sách thành viên
+                    {t('groupAvailabilityPanel.taiLaiDanhSachThanh')}
                   </Button>
                 )}
                 {commonState.searchedParams && commonState.errorCode !== 'FORBIDDEN' && (
@@ -724,7 +738,7 @@ export function GroupAvailabilityPanel({
                     }}
                   >
                     <RefreshCw aria-hidden="true" className="size-4" />
-                    Thử lại
+                    {t('groupAvailabilityPanel.thuLai')}
                   </Button>
                 )}
               </div>
@@ -733,15 +747,18 @@ export function GroupAvailabilityPanel({
 
           {commonState.status === 'idle' && (
             <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              Chọn thành viên, khoảng ngày (mặc định 7 ngày, tối đa {MAX_COMMON_DAYS} ngày) và thời
-              lượng, sau đó nhấn{' '}
-              <strong className="font-medium text-foreground">Tìm giờ chung</strong>.
+              {t('groupAvailabilityPanel.chonThanhVienKhoangNgay', { MAX_COMMON_DAYS })}
+              {t('groupAvailabilityPanel.luongSauDoNhan')}{' '}
+              <strong className="font-medium text-foreground">
+                {t('groupAvailabilityPanel.timGioChung')}
+              </strong>
+              .
             </p>
           )}
 
           {commonLoading && (
             <p className="mt-4 rounded-md border border-border p-6 text-center text-sm text-muted-foreground">
-              Đang tìm khung giờ chung phù hợp…
+              {t('groupAvailabilityPanel.dangTimKhungGioChung')}
             </p>
           )}
 
@@ -749,10 +766,11 @@ export function GroupAvailabilityPanel({
             <div className="mt-5 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
-                  Múi giờ kết quả: <strong className="text-foreground">{responseZone}</strong>
+                  {t('groupAvailabilityPanel.muiGioKetQua')}{' '}
+                  <strong className="text-foreground">{responseZone}</strong>
                 </span>
                 {includeOutsideWindows && (
-                  <Badge variant="proposed">Đang mở rộng tìm ngoài khung giờ hằng ngày</Badge>
+                  <Badge variant="proposed">{t('groupAvailabilityPanel.dangMoRongTimNgoai')}</Badge>
                 )}
               </div>
 
@@ -761,7 +779,10 @@ export function GroupAvailabilityPanel({
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-base font-semibold text-foreground">
-                      Giờ bạn chọn ({exactResults.length}/{commonData.exactTotal})
+                      {t('groupAvailabilityPanel.gioBanChonExactresultsCommondataexacttotal', {
+                        exactResults: exactResults.length,
+                        commonDataExactTotal: commonData.exactTotal,
+                      })}
                     </h3>
                   </div>
 
@@ -796,31 +817,38 @@ export function GroupAvailabilityPanel({
                                   {exact.localTime ?? '—'}
                                 </span>
                                 {isAmbiguous && (
-                                  <Badge variant="proposed">Giờ lặp lại (chọn lần xuất hiện)</Badge>
+                                  <Badge variant="proposed">
+                                    {t('groupAvailabilityPanel.gioLapLaiChonLan')}
+                                  </Badge>
                                 )}
                               </div>
 
                               {status === 'NONEXISTENT' && (
                                 <p className="flex items-center gap-1.5 text-xs text-destructive">
                                   <AlertCircle aria-hidden="true" className="size-3.5" />
-                                  Giờ này không tồn tại ngày này (bước nhảy DST). Không thể chọn.
+                                  {t('groupAvailabilityPanel.gioNayKhongTonTai')}
                                 </p>
                               )}
                               {status === 'EXCEEDS_RANGE' && (
                                 <p className="flex items-center gap-1.5 text-xs text-destructive">
                                   <AlertCircle aria-hidden="true" className="size-3.5" />
-                                  Khung giờ vượt quá cuối khoảng tìm kiếm. Không thể chọn.
+                                  {t('groupAvailabilityPanel.khungGioVuotQuaCuoi')}
                                 </p>
                               )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge variant={availCount > 0 ? 'confirmed' : 'neutral'}>
-                                {availCount}/{totalParticipants} có thể tham gia
+                                {t('groupAvailabilityPanel.availcountTotalparticipantsCoTheTham', {
+                                  availCount,
+                                  totalParticipants,
+                                })}
                               </Badge>
                               {hasRequired && (
                                 <Badge variant={satisfiesReq ? 'confirmed' : 'proposed'}>
-                                  {satisfiesReq ? 'Đủ người bắt buộc' : 'Thiếu người bắt buộc'}
+                                  {satisfiesReq
+                                    ? t('groupAvailabilityPanel.duNguoiBatBuoc')
+                                    : t('groupAvailabilityPanel.thieuNguoiBatBuoc')}
                                 </Badge>
                               )}
                               {!isInvalidTime &&
@@ -847,7 +875,7 @@ export function GroupAvailabilityPanel({
                                     }
                                   >
                                     <CalendarPlus aria-hidden="true" className="size-4" />
-                                    Tạo lịch chung
+                                    {t('groupAvailabilityPanel.taoLichChung')}
                                   </Button>
                                 )}
                               {!isInvalidTime && participants.length > 0 && (
@@ -863,7 +891,7 @@ export function GroupAvailabilityPanel({
                                   ) : (
                                     <ChevronDown aria-hidden="true" className="size-4" />
                                   )}
-                                  Chi tiết
+                                  {t('groupAvailabilityPanel.chiTiet')}
                                 </Button>
                               )}
                             </div>
@@ -906,7 +934,7 @@ export function GroupAvailabilityPanel({
                           )}
 
                           {expanded && !isInvalidTime && (
-                            <ul className="mt-3 grid gap-2 border-t border-border pt-3 sm:grid-cols-2">
+                            <ul className="mt-3 grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-2">
                               {participants.map((p, pIdx) => (
                                 <li
                                   key={p.userId ?? `ep-${pIdx}`}
@@ -934,7 +962,9 @@ export function GroupAvailabilityPanel({
                       disabled={commonState.loadingMore !== null}
                       onClick={() => void loadMoreCommonTimes('exact')}
                     >
-                      {commonState.loadingMore === 'exact' ? 'Đang tải…' : 'Xem thêm'}
+                      {commonState.loadingMore === 'exact'
+                        ? t('groupAvailabilityPanel.dangTai')
+                        : t('groupAvailabilityPanel.xemThem')}
                     </Button>
                   )}
                 </div>
@@ -944,7 +974,13 @@ export function GroupAvailabilityPanel({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-base font-semibold text-foreground">
-                    Giờ thay thế ({alternativeClusters.length}/{commonData.alternativeTotal})
+                    {t(
+                      'groupAvailabilityPanel.gioThayTheAlternativeclustersCommondataalternativetotal',
+                      {
+                        alternativeClusters: alternativeClusters.length,
+                        commonDataAlternativeTotal: commonData.alternativeTotal,
+                      },
+                    )}
                   </h3>
                   {!includeOutsideWindows && (
                     <Button
@@ -953,14 +989,14 @@ export function GroupAvailabilityPanel({
                       size="sm"
                       onClick={handleExpandOutsideWindows}
                     >
-                      Xem các giờ gần đó
+                      {t('groupAvailabilityPanel.xemCacGioGanDo')}
                     </Button>
                   )}
                 </div>
 
                 {alternativeClusters.length === 0 ? (
                   <p className="rounded-md border border-dashed border-border p-5 text-center text-sm text-muted-foreground">
-                    Không có khung giờ thay thế phù hợp trong bộ lọc hiện tại.
+                    {t('groupAvailabilityPanel.khongCoKhungGioThay')}
                   </p>
                 ) : (
                   <ul className="space-y-3">
@@ -996,15 +1032,18 @@ export function GroupAvailabilityPanel({
 
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge variant={availCount > 0 ? 'confirmed' : 'neutral'}>
-                                {availCount}/{totalParticipants} có thể tham gia
+                                {t('groupAvailabilityPanel.availcountTotalparticipantsCoTheTham', {
+                                  availCount,
+                                  totalParticipants,
+                                })}
                               </Badge>
                               {hasRequired && (
                                 <Badge
                                   variant={cluster.satisfiesRequired ? 'confirmed' : 'proposed'}
                                 >
                                   {cluster.satisfiesRequired
-                                    ? 'Đủ người bắt buộc'
-                                    : 'Thiếu người bắt buộc'}
+                                    ? t('groupAvailabilityPanel.duNguoiBatBuoc')
+                                    : t('groupAvailabilityPanel.thieuNguoiBatBuoc')}
                                 </Badge>
                               )}
                               {isLeader && cluster.startAt && cluster.endAt && (
@@ -1021,7 +1060,7 @@ export function GroupAvailabilityPanel({
                                   }
                                 >
                                   <CalendarPlus aria-hidden="true" className="size-4" />
-                                  Tạo lịch chung
+                                  {t('groupAvailabilityPanel.taoLichChung')}
                                 </Button>
                               )}
                               <Button
@@ -1036,7 +1075,7 @@ export function GroupAvailabilityPanel({
                                 ) : (
                                   <ChevronDown aria-hidden="true" className="size-4" />
                                 )}
-                                Chi tiết
+                                {t('groupAvailabilityPanel.chiTiet')}
                               </Button>
                             </div>
                           </div>
@@ -1046,7 +1085,9 @@ export function GroupAvailabilityPanel({
                               {times.length > 0 && (
                                 <div>
                                   <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                                    Các mốc giờ trong cụm ({times.length}):
+                                    {t('groupAvailabilityPanel.cacMocGioTrongCum', {
+                                      times: times.length,
+                                    })}
                                   </p>
                                   <div className="flex flex-wrap gap-1.5">
                                     {times.map((t, tIdx) => {
@@ -1080,7 +1121,7 @@ export function GroupAvailabilityPanel({
                                 </div>
                               )}
 
-                              <ul className="grid gap-2 sm:grid-cols-2">
+                              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                                 {participants.map((p, pIdx) => (
                                   <li
                                     key={p.userId ?? `ap-${pIdx}`}
@@ -1110,7 +1151,9 @@ export function GroupAvailabilityPanel({
                     disabled={commonState.loadingMore !== null}
                     onClick={() => void loadMoreCommonTimes('alternative')}
                   >
-                    {commonState.loadingMore === 'alternative' ? 'Đang tải…' : 'Xem thêm'}
+                    {commonState.loadingMore === 'alternative'
+                      ? t('groupAvailabilityPanel.dangTai')
+                      : t('groupAvailabilityPanel.xemThem')}
                   </Button>
                 )}
               </div>
@@ -1121,21 +1164,24 @@ export function GroupAvailabilityPanel({
         <div id={panelPersonId} role="tabpanel" aria-labelledby={tabPersonId} className="mt-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground" aria-live="polite">
-              Tuần {hasWeek ? weekLabel(weekStart) : '…'} · Múi giờ {timeZone}
+              {t('groupAvailabilityPanel.weekLine', {
+                week: hasWeek ? weekLabel(weekStart) : '…',
+                timeZone,
+              })}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 variant="outline"
                 className="h-10"
-                aria-label="Tuần trước"
+                aria-label={t('groupAvailabilityPanel.tuanTruoc')}
                 onClick={() => {
                   setSelectedDay(null)
                   moveWeek(-1)
                 }}
               >
                 <ChevronLeft aria-hidden="true" />
-                <span className="hidden sm:inline">Tuần trước</span>
+                <span className="hidden sm:inline">{t('groupAvailabilityPanel.tuanTruoc')}</span>
               </Button>
               <Button
                 type="button"
@@ -1146,19 +1192,19 @@ export function GroupAvailabilityPanel({
                   showWeekOf(new Date())
                 }}
               >
-                Tuần này
+                {t('groupAvailabilityPanel.tuanNay')}
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 className="h-10"
-                aria-label="Tuần sau"
+                aria-label={t('groupAvailabilityPanel.tuanSau')}
                 onClick={() => {
                   setSelectedDay(null)
                   moveWeek(1)
                 }}
               >
-                <span className="hidden sm:inline">Tuần sau</span>
+                <span className="hidden sm:inline">{t('groupAvailabilityPanel.tuanSau')}</span>
                 <ChevronRight aria-hidden="true" />
               </Button>
               <Button
@@ -1169,7 +1215,7 @@ export function GroupAvailabilityPanel({
                 onClick={reloadAvailability}
               >
                 <RefreshCw aria-hidden="true" />
-                Tải lại
+                {t('groupAvailabilityPanel.taiLai')}
               </Button>
             </div>
           </div>
@@ -1188,7 +1234,7 @@ export function GroupAvailabilityPanel({
                   onClick={reloadAvailability}
                 >
                   <RefreshCw aria-hidden="true" />
-                  Thử lại
+                  {t('groupAvailabilityPanel.thuLai')}
                 </Button>
               )}
             </div>
@@ -1196,15 +1242,15 @@ export function GroupAvailabilityPanel({
 
           {selectedIds.length === 0 ? (
             <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              Vui lòng chọn ít nhất 1 thành viên để xem lịch bận theo từng người.
+              {t('groupAvailabilityPanel.vuiLongChonItNhat')}
             </p>
           ) : personLoading && !showGrid ? (
             <p className="mt-4 rounded-md border border-border p-6 text-center text-sm text-muted-foreground">
-              Đang tải lịch bận/rảnh…
+              {t('groupAvailabilityPanel.dangTaiLichBanRanh')}
             </p>
           ) : personState.status === 'ready' && visiblePersonMembers.length === 0 ? (
             <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              Không có dữ liệu lịch bận cho các thành viên đã chọn.
+              {t('groupAvailabilityPanel.khongCoDuLieuLich')}
             </p>
           ) : null}
 
@@ -1212,7 +1258,7 @@ export function GroupAvailabilityPanel({
             <>
               <div className="mt-4 rounded-lg border border-border bg-muted/30 p-3">
                 <p className="mb-2 text-xs font-medium text-muted-foreground">
-                  Tổng quan tuần — chọn một ngày để xem giờ bận chi tiết:
+                  {t('groupAvailabilityPanel.tongQuanTuanChonMot')}
                 </p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
                   {days.map((day, dayIndex) => {
@@ -1239,8 +1285,10 @@ export function GroupAvailabilityPanel({
                         <span className="font-semibold">{dayLabel(day)}</span>
                         <span className="mt-0.5 text-muted-foreground">
                           {busyMemberCount > 0
-                            ? `${busyMemberCount} người bận`
-                            : 'Chưa có lịch bận'}
+                            ? t('groupAvailabilityPanel.busymembercountNguoiBan', {
+                                busyMemberCount,
+                              })
+                            : t('groupAvailabilityPanel.chuaCoLichBan')}
                         </span>
                       </button>
                     )
@@ -1250,12 +1298,14 @@ export function GroupAvailabilityPanel({
 
               <div className="mt-4 hidden overflow-x-auto md:block">
                 <div className="mb-1 flex items-center justify-end gap-4 text-xs text-muted-foreground">
-                  <span>Trục giờ mỗi ô ngày: 00:00 · 06:00 · 12:00 · 18:00 · 24:00</span>
+                  <span>{t('groupAvailabilityPanel.trucGioMoiONgay')}</span>
                 </div>
                 <table className="w-full min-w-[44rem] border-separate border-spacing-y-2 text-sm">
                   <caption className="sr-only">
-                    Lịch bận theo từng thành viên, tuần {weekLabel(weekStart)}, múi giờ {timeZone}.
-                    Mỗi ô là một ngày từ 00:00 đến 24:00.
+                    {t('groupAvailabilityPanel.lichBanTheoTungThanh', {
+                      weekLabelWeekStart: weekLabel(weekStart),
+                      timeZone,
+                    })}
                   </caption>
                   <thead>
                     <tr>
@@ -1263,7 +1313,7 @@ export function GroupAvailabilityPanel({
                         scope="col"
                         className="w-44 pr-3 text-left font-medium text-muted-foreground"
                       >
-                        Thành viên
+                        {t('groupAvailabilityPanel.thanhVien')}
                       </th>
                       {days.map((day) => (
                         <th
@@ -1289,7 +1339,7 @@ export function GroupAvailabilityPanel({
                             <span className="block truncate">{nameOf(member.userId)}</span>
                             {!hasAnyBusy && (
                               <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-                                Không có lịch bận được ghi nhận
+                                {t('groupAvailabilityPanel.khongCoLichBanDuoc')}
                               </span>
                             )}
                           </th>
@@ -1306,7 +1356,14 @@ export function GroupAvailabilityPanel({
                                 <button
                                   type="button"
                                   title={`${nameOf(member.userId)} · ${dayName(day)}: ${text}`}
-                                  aria-label={`${nameOf(member.userId)}, ${dayName(day)}: ${text}. Nhấn để xem chi tiết.`}
+                                  aria-label={t(
+                                    'groupAvailabilityPanel.memberuseridDaynamedayTextNhanDe',
+                                    {
+                                      memberUserId: nameOf(member.userId),
+                                      dayNameDay: dayName(day),
+                                      text,
+                                    },
+                                  )}
                                   aria-pressed={isDaySelected}
                                   onClick={() => setSelectedDay(isDaySelected ? null : day)}
                                   className={cn(
@@ -1359,7 +1416,7 @@ export function GroupAvailabilityPanel({
                       <h3 className="font-medium text-foreground">{nameOf(member.userId)}</h3>
                       {busyDays.length === 0 ? (
                         <p className="mt-2 text-sm text-muted-foreground">
-                          Không có lịch bận được ghi nhận
+                          {t('groupAvailabilityPanel.khongCoLichBanDuoc')}
                         </p>
                       ) : (
                         <ul className="mt-2 space-y-1.5 text-sm">
@@ -1387,23 +1444,28 @@ export function GroupAvailabilityPanel({
               {selectedDay && days.includes(selectedDay) && (
                 <div
                   role="region"
-                  aria-label={`Chi tiết lịch bận ngày ${dayName(selectedDay)}`}
+                  aria-label={t('groupAvailabilityPanel.chiTietLichBanNgay', {
+                    dayNameSelectedDay: dayName(selectedDay),
+                  })}
                   className="mt-4 rounded-lg border border-primary/40 bg-accent/30 p-4"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">
-                      Lịch bận ngày {dayName(selectedDay)} ({timeZone})
+                      {t('groupAvailabilityPanel.lichBanNgayDaynameselecteddayTimezone', {
+                        dayNameSelectedDay: dayName(selectedDay),
+                        timeZone,
+                      })}
                     </h3>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      aria-label="Đóng chi tiết ngày"
+                      aria-label={t('groupAvailabilityPanel.dongChiTietNgay')}
                       onClick={() => setSelectedDay(null)}
                       className="h-8 px-2"
                     >
                       <X aria-hidden="true" className="size-4" />
-                      Đóng
+                      {t('groupAvailabilityPanel.dong')}
                     </Button>
                   </div>
                   <ul className="mt-3 space-y-2 text-sm">
@@ -1424,7 +1486,7 @@ export function GroupAvailabilityPanel({
                           <span className="text-muted-foreground">
                             {ranges.length > 0
                               ? ranges.join(', ')
-                              : 'Không có lịch bận được ghi nhận'}
+                              : t('groupAvailabilityPanel.khongCoLichBanDuoc')}
                           </span>
                         </li>
                       )
@@ -1442,21 +1504,20 @@ export function GroupAvailabilityPanel({
           <>
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden="true" className="inline-block size-3 rounded-sm bg-primary" />
-              Đã ghi nhận bận
+              {t('groupAvailabilityPanel.daGhiNhanBan')}
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
                 className="inline-block size-3 rounded-sm border border-border bg-background"
               />
-              Chưa ghi nhận bận
+              {t('groupAvailabilityPanel.chuaGhiNhanBan')}
             </span>
           </>
         )}
         <span className="inline-flex items-center gap-1.5">
           <Lock aria-hidden="true" className="size-3.5 shrink-0" />
-          Chỉ hiển thị trạng thái công khai, không chia sẻ tiêu đề, ghi chú hay chi tiết lịch cá
-          nhân.
+          {t('groupAvailabilityPanel.chiHienThiTrangThai')}
         </span>
       </div>
 
@@ -1470,7 +1531,11 @@ export function GroupAvailabilityPanel({
         accountZone={accountZone}
         initialSlot={createSlot}
         onCreated={(event) => {
-          setCreatedBanner(`Đã tạo lịch chung «${event.title ?? 'Sự kiện nhóm'}».`)
+          setCreatedBanner(
+            t('groupAvailabilityPanel.createdBanner', {
+              title: event.title ?? t('groupAvailabilityPanel.groupEventFallback'),
+            }),
+          )
         }}
       />
     </section>

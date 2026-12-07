@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components } from '@/api/schema'
 import { getAssignmentDestination } from '@/features/assignments/api/assignmentsApi'
 import { scheduleApi } from '@/features/schedule/api/scheduleApi'
@@ -120,27 +121,63 @@ export function notificationLink(
 }
 
 export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
-  DEADLINE_REMINDER: 'Nhắc hạn chót',
-  TASK_OVERDUE: 'Công việc quá hạn',
-  GROUP_EVENT_INVITED: 'Lời mời sự kiện nhóm',
-  GROUP_EVENT_RESPONDED: 'Phản hồi sự kiện nhóm',
-  GROUP_EVENT_CANCELLED: 'Hủy sự kiện nhóm',
+  get DEADLINE_REMINDER() {
+    return i18n.t('notificationsApi.nhacHanChot')
+  },
+  get TASK_OVERDUE() {
+    return i18n.t('notificationsApi.congViecQuaHan')
+  },
+  get GROUP_EVENT_INVITED() {
+    return i18n.t('notificationsApi.loiMoiSuKienNhom')
+  },
+  get GROUP_EVENT_RESPONDED() {
+    return i18n.t('notificationsApi.phanHoiSuKienNhom')
+  },
+  get GROUP_EVENT_CANCELLED() {
+    return i18n.t('notificationsApi.huySuKienNhom')
+  },
 }
 
 export const NOTIFICATION_LINK_LABEL: Record<string, string> = {
-  TASK_ASSIGNED: 'Mở việc được giao',
-  TASK_REOPENED: 'Mở việc được giao',
-  TASK_UPDATED: 'Mở hộp thư việc được giao',
-  DEADLINE_REMINDER: 'Xem công việc sắp đến hạn',
-  TASK_OVERDUE: 'Xem công việc quá hạn',
-  SCHEDULE_PROPOSAL_READY: 'Mở lịch đề xuất',
-  GROUP_EVENT_INVITED: 'Xem sự kiện chung',
-  GROUP_EVENT_RESPONDED: 'Xem sự kiện chung',
-  GROUP_EVENT_CANCELLED: 'Xem sự kiện chung',
-  GROUP_INVITED: 'Xem lời mời',
-  GROUP_INVITE_REVOKED: 'Xem lời mời',
-  GROUP_INVITE_ACCEPTED: 'Xem lời mời đã được chấp nhận',
-  GROUP_INVITE_DECLINED: 'Xem lời mời đã bị từ chối',
+  get TASK_ASSIGNED() {
+    return i18n.t('notificationsApi.moViecDuocGiao')
+  },
+  get TASK_REOPENED() {
+    return i18n.t('notificationsApi.moViecDuocGiao')
+  },
+  get TASK_UPDATED() {
+    return i18n.t('notificationsApi.moHopThuViecDuoc')
+  },
+  get DEADLINE_REMINDER() {
+    return i18n.t('notificationsApi.xemCongViecSapDen')
+  },
+  get TASK_OVERDUE() {
+    return i18n.t('notificationsApi.xemCongViecQuaHan')
+  },
+  get SCHEDULE_PROPOSAL_READY() {
+    return i18n.t('notificationsApi.moLichDeXuat')
+  },
+  get GROUP_EVENT_INVITED() {
+    return i18n.t('notificationsApi.xemSuKienChung')
+  },
+  get GROUP_EVENT_RESPONDED() {
+    return i18n.t('notificationsApi.xemSuKienChung')
+  },
+  get GROUP_EVENT_CANCELLED() {
+    return i18n.t('notificationsApi.xemSuKienChung')
+  },
+  get GROUP_INVITED() {
+    return i18n.t('notificationsApi.xemLoiMoi')
+  },
+  get GROUP_INVITE_REVOKED() {
+    return i18n.t('notificationsApi.xemLoiMoi')
+  },
+  get GROUP_INVITE_ACCEPTED() {
+    return i18n.t('notificationsApi.xemLoiMoiDaDuoc')
+  },
+  get GROUP_INVITE_DECLINED() {
+    return i18n.t('notificationsApi.xemLoiMoiDaBi')
+  },
 }
 
 /**

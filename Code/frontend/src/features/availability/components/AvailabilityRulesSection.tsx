@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertCircle, Clock, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 
@@ -32,6 +33,7 @@ function normalizeTimePayload(timeInput: string): string {
 }
 
 export function AvailabilityRulesSection() {
+  const { t } = useTranslation()
   const [rules, setRules] = useState<AvailabilityRuleResponse[]>([])
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -110,12 +112,12 @@ export function AvailabilityRulesSection() {
   function validateForm(): boolean {
     const errors: Record<string, string> = {}
     if (selectedDays.length === 0) {
-      errors.dayOfWeek = 'Vui lòng chọn ít nhất một ngày trong tuần.'
+      errors.dayOfWeek = t('availabilityRulesSection.vuiLongChonItNhat')
     }
     if (!startTime || !endTime) {
-      errors.timeRange = 'Vui lòng nhập đầy đủ giờ bắt đầu và giờ kết thúc.'
+      errors.timeRange = t('availabilityRulesSection.vuiLongNhapDayDu')
     } else if (startTime >= endTime) {
-      errors.timeRange = 'Giờ kết thúc phải sau giờ bắt đầu (trong cùng một ngày).'
+      errors.timeRange = t('availabilityRulesSection.gioKetThucPhaiSau')
     }
     setFormErrors(errors)
     return Object.keys(errors).length === 0
@@ -167,7 +169,7 @@ export function AvailabilityRulesSection() {
         const savedLabels = createdList.map((r) => getDayOfWeekShortLabel(r.dayOfWeek)).join(', ')
         setSelectedDays((prev) => prev.filter((d) => !createdDays.has(d)))
         setFormSubmitError(
-          `Đã lưu quy tắc cho ${savedLabels}, nhưng gặp lỗi ở các ngày còn lại: ${baseMessage} Bạn có thể thử lưu lại các ngày đang chọn.`,
+          t('availabilityRulesSection.daLuuQuyTacCho', { savedLabels, baseMessage }),
         )
       } else {
         setFormSubmitError(baseMessage)
@@ -231,17 +233,16 @@ export function AvailabilityRulesSection() {
             tabIndex={-1}
             className="text-lg font-semibold text-foreground focus:outline-none"
           >
-            Quy tắc thời gian rảnh hàng tuần
+            {t('availabilityRulesSection.quyTacThoiGianRanh')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Xác định các khung giờ bạn có thể học tập hoặc làm việc mỗi tuần. Hệ thống chỉ xếp lịch
-            trong các quy tắc đang bật.
+            {t('availabilityRulesSection.xacDinhCacKhungGio')}
           </p>
         </div>
 
         <Button type="button" size="sm" onClick={openCreateModal}>
           <Plus className="h-4 w-4" />
-          Thêm khung giờ rảnh
+          {t('availabilityRulesSection.themKhungGioRanh')}
         </Button>
       </div>
 
@@ -262,7 +263,7 @@ export function AvailabilityRulesSection() {
             className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground"
           >
             <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-            <span>Đang tải quy tắc thời gian rảnh...</span>
+            <span>{t('availabilityRulesSection.dangTaiQuyTacThoi')}</span>
           </div>
         ) : loadError ? (
           <div
@@ -272,17 +273,16 @@ export function AvailabilityRulesSection() {
             <span className="text-destructive">{loadError}</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void fetchRules()}>
               <RefreshCw className="h-3.5 w-3.5" />
-              Thử lại
+              {t('availabilityRulesSection.thuLai')}
             </Button>
           </div>
         ) : rules.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center">
             <p className="text-sm font-medium text-foreground">
-              Chưa có quy tắc thời gian rảnh nào
+              {t('availabilityRulesSection.chuaCoQuyTacThoi')}
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Thêm khung giờ rảnh (ví dụ Thứ Hai – Thứ Sáu, 08:00 – 17:00) để tính năng tạo lịch
-              thông minh có thể sắp xếp công việc.
+              {t('availabilityRulesSection.themKhungGioRanhVi')}
             </p>
             <Button
               type="button"
@@ -292,7 +292,7 @@ export function AvailabilityRulesSection() {
               onClick={openCreateModal}
             >
               <Plus className="h-3.5 w-3.5" />
-              Tạo quy tắc đầu tiên
+              {t('availabilityRulesSection.taoQuyTacDauTien')}
             </Button>
           </div>
         ) : (
@@ -316,7 +316,9 @@ export function AvailabilityRulesSection() {
                       {formatTimeDisplay(rule.startTime)} – {formatTimeDisplay(rule.endTime)}
                     </span>
                     <Badge variant={rule.active ? 'confirmed' : 'neutral'}>
-                      {rule.active ? 'Đang bật' : 'Đang tắt'}
+                      {rule.active
+                        ? t('availabilityRulesSection.dangBat')
+                        : t('availabilityRulesSection.dangTat')}
                     </Badge>
                   </div>
 
@@ -328,7 +330,9 @@ export function AvailabilityRulesSection() {
                       disabled={isBusy}
                       onClick={() => void handleToggleActive(rule)}
                     >
-                      {rule.active ? 'Tắt' : 'Bật'}
+                      {rule.active
+                        ? t('availabilityRulesSection.tat')
+                        : t('availabilityRulesSection.bat')}
                     </Button>
                     <Button
                       type="button"
@@ -338,7 +342,7 @@ export function AvailabilityRulesSection() {
                       onClick={() => openEditModal(rule)}
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      Sửa
+                      {t('availabilityRulesSection.sua')}
                     </Button>
                     <Button
                       type="button"
@@ -352,7 +356,7 @@ export function AvailabilityRulesSection() {
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      Xóa
+                      {t('availabilityRulesSection.xoa')}
                     </Button>
                   </div>
                 </div>
@@ -368,11 +372,15 @@ export function AvailabilityRulesSection() {
         onOpenChange={(open) => {
           if (!open && !isSubmitting) setModalOpen(false)
         }}
-        title={editingRule ? 'Chỉnh sửa quy tắc thời gian rảnh' : 'Thêm quy tắc thời gian rảnh'}
+        title={
+          editingRule
+            ? t('availabilityRulesSection.chinhSuaQuyTacThoi')
+            : t('availabilityRulesSection.themQuyTacThoiGian')
+        }
         description={
           editingRule
-            ? 'Cập nhật ngày trong tuần và khung giờ rảnh theo múi giờ của bạn.'
-            : 'Chọn một hoặc nhiều ngày trong tuần để áp dụng cùng khung giờ rảnh.'
+            ? t('availabilityRulesSection.capNhatNgayTrongTuan')
+            : t('availabilityRulesSection.chonMotHoacNhieuNgay')
         }
         focusFallback={() => headingRef.current}
       >
@@ -389,7 +397,8 @@ export function AvailabilityRulesSection() {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>
-                Ngày trong tuần <span className="text-destructive">*</span>
+                {t('availabilityRulesSection.ngayTrongTuan')}{' '}
+                <span className="text-destructive">*</span>
               </Label>
               {editingRule === null && (
                 <div className="flex gap-2 text-xs">
@@ -406,7 +415,7 @@ export function AvailabilityRulesSection() {
                     onClick={() => setSelectedDays([1, 2, 3, 4, 5, 6, 7])}
                     className="font-medium text-primary hover:underline"
                   >
-                    Cả tuần
+                    {t('availabilityRulesSection.caTuan')}
                   </button>
                 </div>
               )}
@@ -441,7 +450,8 @@ export function AvailabilityRulesSection() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="avail-rule-start">
-                Giờ bắt đầu <span className="text-destructive">*</span>
+                {t('availabilityRulesSection.gioBatDau')}{' '}
+                <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="avail-rule-start"
@@ -453,7 +463,8 @@ export function AvailabilityRulesSection() {
 
             <div className="space-y-1.5">
               <Label htmlFor="avail-rule-end">
-                Giờ kết thúc <span className="text-destructive">*</span>
+                {t('availabilityRulesSection.gioKetThuc')}{' '}
+                <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="avail-rule-end"
@@ -477,7 +488,7 @@ export function AvailabilityRulesSection() {
               onChange={(e) => setActive(e.target.checked)}
               className="h-4 w-4 rounded border-muted-foreground text-primary focus:ring-ring"
             />
-            <span>Kích hoạt ngay sau khi lưu</span>
+            <span>{t('availabilityRulesSection.kichHoatNgaySauKhi')}</span>
           </label>
 
           <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -487,10 +498,14 @@ export function AvailabilityRulesSection() {
               disabled={isSubmitting}
               onClick={() => setModalOpen(false)}
             >
-              Hủy
+              {t('availabilityRulesSection.huy')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? 'Đang lưu...' : editingRule ? 'Lưu thay đổi' : 'Thêm quy tắc'}
+              {isSubmitting
+                ? t('availabilityRulesSection.dangLuu')
+                : editingRule
+                  ? t('availabilityRulesSection.luuThayDoi')
+                  : t('availabilityRulesSection.themQuyTac')}
             </Button>
           </div>
         </form>
@@ -502,10 +517,14 @@ export function AvailabilityRulesSection() {
         onOpenChange={(open) => {
           if (!open && !isDeleting) setDeleteTarget(null)
         }}
-        title="Xóa quy tắc thời gian rảnh"
+        title={t('availabilityRulesSection.xoaQuyTacThoiGian')}
         description={
           deleteTarget
-            ? `Bạn có chắc muốn xóa khung giờ rảnh ${getDayOfWeekLabel(deleteTarget.dayOfWeek)} (${formatTimeDisplay(deleteTarget.startTime)} – ${formatTimeDisplay(deleteTarget.endTime)})?`
+            ? t('availabilityRulesSection.banCoChacMuonXoa', {
+                deleteTargetDayOfWeek: getDayOfWeekLabel(deleteTarget.dayOfWeek),
+                deleteTargetStartTime: formatTimeDisplay(deleteTarget.startTime),
+                deleteTargetEndTime: formatTimeDisplay(deleteTarget.endTime),
+              })
             : undefined
         }
         focusFallback={() => headingRef.current}
@@ -526,7 +545,7 @@ export function AvailabilityRulesSection() {
               disabled={isDeleting}
               onClick={() => setDeleteTarget(null)}
             >
-              Hủy
+              {t('availabilityRulesSection.huy')}
             </Button>
             <Button
               type="button"
@@ -535,7 +554,9 @@ export function AvailabilityRulesSection() {
               disabled={isDeleting}
               onClick={() => void handleConfirmDelete()}
             >
-              {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+              {isDeleting
+                ? t('availabilityRulesSection.dangXoa')
+                : t('availabilityRulesSection.xacNhanXoa')}
             </Button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { CurrentUserState } from '@/features/auth/session'
 import {
   DEFAULT_TIME_ZONE,
@@ -104,10 +105,8 @@ export function visibleWindow(
   }
 }
 
-const WEEKDAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
-
 export function weekdayLabel(day: CivilDate): string {
-  return WEEKDAY_LABELS[weekdayOf(day)]
+  return i18n.t(`schedule.weekday.${weekdayOf(day)}`)
 }
 
 /** `dd/MM/yyyy` of a civil day. */
@@ -158,14 +157,14 @@ function clock(minutes: number): string {
   return `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`
 }
 
-/** Elapsed time, e.g. `2 giờ`, `20 phút`, `1 giờ 30 phút`. */
+/** Elapsed time, e.g. `2 giờ`, `20 phút`, `1 giờ 30 phút` (`2 h`, `20 min` in English). */
 export function durationText(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / MINUTE_MS))
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
   const parts: string[] = []
-  if (hours > 0) parts.push(`${hours} giờ`)
-  if (rest > 0 || hours === 0) parts.push(`${rest} phút`)
+  if (hours > 0) parts.push(i18n.t('schedule.hoursCount', { count: hours }))
+  if (rest > 0 || hours === 0) parts.push(i18n.t('schedule.minutesCount', { count: rest }))
   return parts.join(' ')
 }
 
@@ -269,17 +268,20 @@ export function buildDayFrame(day: CivilDate, zone: string): DayFrame {
 /** Text of the day indicator ("Đổi giờ …"), or null for an ordinary day. */
 export function describeFrame(frame: DayFrame): string | null {
   if (!frame.flagged) return null
-  const hours = String(Number((frame.lengthMin / 60).toFixed(2))).replace('.', ',')
+  const raw = String(Number((frame.lengthMin / 60).toFixed(2)))
+  const hours = i18n.language?.startsWith('en') ? raw : raw.replace('.', ',')
   const head =
     frame.changes.length > 0
-      ? `Đổi giờ: ${frame.changes
-          .map(
-            (change) =>
-              `${clock(change.wallBefore)} ${formatOffset(change.fromOffset)} → ${clock(change.wallAfter)} ${formatOffset(change.toOffset)}`,
-          )
-          .join('; ')}`
-      : 'Đổi giờ vào nửa đêm'
-  return `${head} (ngày dài ${hours} giờ)`
+      ? i18n.t('schedule.dst.change', {
+          changes: frame.changes
+            .map(
+              (change) =>
+                `${clock(change.wallBefore)} ${formatOffset(change.fromOffset)} → ${clock(change.wallAfter)} ${formatOffset(change.toOffset)}`,
+            )
+            .join('; '),
+        })
+      : i18n.t('schedule.dst.midnight')
+  return i18n.t('schedule.dst.summary', { head, hours })
 }
 
 /**
@@ -317,11 +319,20 @@ function gridStartMs(frame: DayFrame, zone: string): number {
 
 export type ItemKind = 'fixed' | 'groupEvent' | 'proposed' | 'committed'
 
+/** Getters, so the text follows the UI language at the time it is read. */
 export const KIND_LABELS: Record<ItemKind, string> = {
-  fixed: 'Sự kiện cố định',
-  groupEvent: 'Sự kiện nhóm',
-  proposed: 'Đề xuất',
-  committed: 'Đã chốt',
+  get fixed() {
+    return i18n.t('schedule.kind.fixed')
+  },
+  get groupEvent() {
+    return i18n.t('schedule.kind.groupEvent')
+  },
+  get proposed() {
+    return i18n.t('schedule.kind.proposed')
+  },
+  get committed() {
+    return i18n.t('schedule.kind.committed')
+  },
 }
 
 export interface ScheduleItem {
@@ -379,10 +390,10 @@ export function buildItems(
       endMs,
       tag:
         event.recurrenceType === 'WEEKLY'
-          ? 'Hằng tuần'
+          ? i18n.t('schedule.tag.weekly')
           : event.recurrenceType === 'CUSTOM'
-            ? 'Tùy chỉnh'
-            : 'Một lần',
+            ? i18n.t('schedule.tag.custom')
+            : i18n.t('schedule.tag.once'),
       proposed: null,
       committed: null,
       fixedEvent: event,
@@ -400,7 +411,7 @@ export function buildItems(
       title: ge.title,
       startMs,
       endMs,
-      tag: 'Lịch chung',
+      tag: i18n.t('schedule.tag.shared'),
       proposed: null,
       committed: null,
       fixedEvent: null,
@@ -419,7 +430,7 @@ export function buildItems(
       title: session.taskTitle,
       startMs,
       endMs,
-      tag: session.status === 'COMPLETED' ? 'Đã hoàn thành' : '',
+      tag: session.status === 'COMPLETED' ? i18n.t('schedule.tag.completed') : '',
       proposed: proposed ? session : null,
       committed: proposed ? null : (session as CommittedSession),
       fixedEvent: null,
@@ -731,22 +742,21 @@ export function validateManualRange(
     return {
       ok: false,
       issue: 'reversed',
-      message: 'Giờ kết thúc phải sau giờ bắt đầu.',
+      message: i18n.t('schedule.manual.reversed'),
     }
   }
   if (startMs < nowMs) {
     return {
       ok: false,
       issue: 'past',
-      message: 'Không thể đặt lịch thủ công trong quá khứ. Hãy chọn thời điểm từ hiện tại trở đi.',
+      message: i18n.t('schedule.manual.past'),
     }
   }
   if (civilDateOf(startMs, zone) !== civilDateOf(endMs - 1, zone)) {
     return {
       ok: false,
       issue: 'cross-day',
-      message:
-        'Phiên thủ công phải nằm trọn trong một ngày theo múi giờ tài khoản (không vắt qua nửa đêm).',
+      message: i18n.t('schedule.manual.crossDay'),
     }
   }
   return { ok: true, issue: null, message: null }

@@ -1,3 +1,7 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { useAccountZone } from '@/features/auth/session'
+import { formatInstant } from '@/lib/datetime'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RefreshCw, Undo2 } from 'lucide-react'
@@ -16,14 +20,12 @@ import {
 import { invitationStatusLabel, invitationStatusVariant } from '../labels'
 import { InviteMemberForm } from './InviteMemberForm'
 
-function formatTime(iso: string | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('vi-VN')
-}
-
 function recipientName(invitation: GroupInvitation): string {
-  return invitation.recipientFullName || invitation.recipientEmail || 'Người được mời'
+  return (
+    invitation.recipientFullName ||
+    invitation.recipientEmail ||
+    i18n.t('groupInvitationsPanel.nguoiDuocMoi')
+  )
 }
 
 /**
@@ -31,6 +33,8 @@ function recipientName(invitation: GroupInvitation): string {
  * "Thu hồi". The store follows rules B2, so a late result of another group or account is never shown.
  */
 export function GroupInvitationsPanel({ groupId }: { groupId: number }) {
+  const { t } = useTranslation()
+  const zone = useAccountZone()
   const { status, items, error, inviting, busyIds } = useGroupInvitations()
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -46,13 +50,15 @@ export function GroupInvitationsPanel({ groupId }: { groupId: number }) {
 
   return (
     <div className="rounded-xl border border-border bg-card p-6">
-      <h2 className="text-lg font-semibold text-foreground">Mời thành viên</h2>
+      <h2 className="text-lg font-semibold text-foreground">
+        {t('groupInvitationsPanel.moiThanhVien')}
+      </h2>
       <div className="mt-4">
         <InviteMemberForm inviting={inviting} />
       </div>
 
       <h3 id="pending-invitations-heading" className="mt-6 text-base font-semibold text-foreground">
-        Lời mời đang chờ
+        {t('groupInvitationsPanel.loiMoiDangCho')}
         {status === 'ready' && (
           <span className="ml-1 font-normal text-muted-foreground">({items.length})</span>
         )}
@@ -64,13 +70,13 @@ export function GroupInvitationsPanel({ groupId }: { groupId: number }) {
 
       {loading && (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
-          Đang tải lời mời…
+          {t('groupInvitationsPanel.dangTaiLoiMoi')}
         </p>
       )}
 
       {status === 'forbidden' && (
         <p role="alert" className="mt-2 text-sm text-muted-foreground">
-          Bạn không còn quyền xem lời mời của nhóm này.
+          {t('groupInvitationsPanel.banKhongConQuyenXem')}
         </p>
       )}
 
@@ -82,14 +88,14 @@ export function GroupInvitationsPanel({ groupId }: { groupId: number }) {
           <span>{invitationLoadErrorOf(error)}</span>
           <Button type="button" variant="outline" className="h-11" onClick={reloadGroupInvitations}>
             <RefreshCw aria-hidden="true" />
-            Thử lại
+            {t('groupInvitationsPanel.thuLai')}
           </Button>
         </div>
       )}
 
       {status === 'ready' && items.length === 0 && (
         <p className="mt-2 rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-          Chưa có lời mời nào đang chờ.
+          {t('groupInvitationsPanel.chuaCoLoiMoiNao')}
         </p>
       )}
 
@@ -111,7 +117,7 @@ export function GroupInvitationsPanel({ groupId }: { groupId: number }) {
                     </p>
                   )}
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {formatTime(invitation.createdAt)}
+                    {formatInstant(invitation.createdAt, zone)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -122,20 +128,20 @@ export function GroupInvitationsPanel({ groupId }: { groupId: number }) {
                     asChild
                     variant="ghost"
                     className="h-11 text-primary"
-                    aria-label={`Xem lời mời gửi tới ${name}`}
+                    aria-label={t('groupInvitationsPanel.xemLoiMoiGuiToi', { name })}
                   >
-                    <Link to={`/groups/invitations/${id}`}>Xem</Link>
+                    <Link to={`/groups/invitations/${id}`}>{t('common.view')}</Link>
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
                     className="h-11"
                     disabled={busyIds.includes(id) || !isValidId(id)}
-                    aria-label={`Thu hồi lời mời gửi tới ${name}`}
+                    aria-label={t('groupInvitationsPanel.thuHoiLoiMoiGui', { name })}
                     onClick={() => void revoke({ ...invitation, id })}
                   >
                     <Undo2 aria-hidden="true" />
-                    Thu hồi
+                    {t('groupInvitationsPanel.thuHoi')}
                   </Button>
                 </div>
               </li>

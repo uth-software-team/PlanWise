@@ -1,3 +1,5 @@
+import i18n from 'i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -124,7 +126,7 @@ export function TasksPage() {
     const to = deadlineFromInput(deadlineToLocal, timeZone)
     if (from !== null && to !== null && Date.parse(from) > Date.parse(to)) {
       setIsLoading(false)
-      setLoadError('Mốc hạn chót bắt đầu phải trước hoặc bằng mốc kết thúc.')
+      setLoadError(i18n.t('tasksPage.mocHanChotBatDau'))
       return
     }
 
@@ -199,12 +201,12 @@ export function TasksPage() {
         if (isUnavailable) {
           clearRequestedTaskId()
           setDeepLinkNotice({
-            message: 'Công việc này không còn khả dụng hoặc không thuộc tài khoản hiện tại.',
+            message: i18n.t('tasksPage.congViecNayKhongCon'),
             retryable: false,
           })
         } else {
           setDeepLinkNotice({
-            message: 'Không thể mở công việc từ thông báo lúc này. Vui lòng thử lại.',
+            message: i18n.t('tasksPage.khongTheMoCongViec'),
             retryable: true,
           })
         }
@@ -450,7 +452,7 @@ export function TasksPage() {
       {/* Filters */}
       {deepLinkLoading && (
         <p role="status" className="text-sm text-muted-foreground">
-          Đang mở chi tiết công việc từ thông báo…
+          {t('tasksPage.dangMoChiTietCong')}
         </p>
       )}
 
@@ -461,9 +463,11 @@ export function TasksPage() {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">
-              Đã tạo &quot;{scheduleFeedback.title}&quot; và xếp lịch thủ công.{' '}
+              {t('tasksPage.daTaoQuotSchedulefeedbacktitleQuot', {
+                scheduleFeedbackTitle: scheduleFeedback.title,
+              })}{' '}
               <Link to="/schedule" className="underline hover:text-foreground">
-                Xem trên Lịch biểu
+                {t('tasksPage.xemTrenLichBieu')}
               </Link>
             </span>
             <button
@@ -471,7 +475,7 @@ export function TasksPage() {
               onClick={() => setScheduleFeedback(null)}
               className="text-xs font-medium underline hover:text-foreground"
             >
-              Đóng
+              {t('tasksPage.dong')}
             </button>
           </div>
           {scheduleFeedback.warnings.length > 0 && (
@@ -500,27 +504,26 @@ export function TasksPage() {
               size="sm"
               onClick={() => void openTaskById(requestedTaskId)}
             >
-              Thử lại
+              {t('tasksPage.thuLai')}
             </Button>
           )}
         </div>
       )}
 
       <section
-        aria-label="Bộ lọc công việc"
+        aria-label={t('tasksPage.boLocCongViec')}
         className="rounded-2xl border border-border bg-card p-5 shadow-xs"
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label htmlFor="filter-task-status">{t('tasks.filterStatus')}</Label>
-            <select
+            <NativeSelect
               id="filter-task-status"
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value as TaskStatus | '')
                 setPage(0)
               }}
-              className="h-10 w-full rounded-xl border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">{t('tasks.allStatuses')}</option>
               {TASK_STATUSES.map((status) => (
@@ -528,19 +531,18 @@ export function TasksPage() {
                   {STATUS_LABELS[status]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
 
           <div className="space-y-1.5">
             <Label htmlFor="filter-task-priority">{t('tasks.filterPriority')}</Label>
-            <select
+            <NativeSelect
               id="filter-task-priority"
               value={priorityFilter}
               onChange={(e) => {
                 setPriorityFilter(e.target.value as TaskPriority | '')
                 setPage(0)
               }}
-              className="h-10 w-full rounded-xl border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="">{t('tasks.allPriorities')}</option>
               {TASK_PRIORITIES.map((priority) => (
@@ -548,11 +550,11 @@ export function TasksPage() {
                   {PRIORITY_LABELS[priority]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="filter-deadline-from">Hạn chót từ</Label>
+            <Label htmlFor="filter-deadline-from">{t('tasksPage.hanChotTu')}</Label>
             <Input
               id="filter-deadline-from"
               type="datetime-local"
@@ -565,7 +567,7 @@ export function TasksPage() {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="filter-deadline-to">Hạn chót đến</Label>
+            <Label htmlFor="filter-deadline-to">{t('tasksPage.hanChotDen')}</Label>
             <Input
               id="filter-deadline-to"
               type="datetime-local"
@@ -581,13 +583,13 @@ export function TasksPage() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
           <span>
             {pageData
-              ? `Hiển thị ${tasks.length} / ${totalElements} công việc`
-              : 'Đang chuẩn bị danh sách...'}
+              ? t('tasksPage.hienThiTasksTotalelementsCong', { tasks: tasks.length, totalElements })
+              : t('tasksPage.dangChuanBiDanhSach')}
           </span>
           {hasActiveFilters && (
             <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
               <FilterX className="h-3.5 w-3.5" />
-              Đặt lại bộ lọc
+              {t('tasksPage.datLaiBoLoc')}
             </Button>
           )}
         </div>
@@ -613,7 +615,7 @@ export function TasksPage() {
             }}
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Tải lại danh sách
+            {t('tasksPage.taiLaiDanhSach')}
           </Button>
         </div>
       )}
@@ -623,7 +625,7 @@ export function TasksPage() {
         <div className="flex h-64 flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-6 text-center">
           <RefreshCw className="h-6 w-6 animate-spin text-primary" />
           <p className="text-sm font-medium text-muted-foreground">
-            Đang tải danh sách công việc...
+            {t('tasksPage.dangTaiDanhSachCong')}
           </p>
         </div>
       ) : loadError ? (
@@ -633,12 +635,12 @@ export function TasksPage() {
         >
           <AlertCircle className="h-8 w-8 text-destructive" />
           <div className="space-y-1">
-            <p className="font-semibold text-destructive">Không thể tải danh sách công việc</p>
+            <p className="font-semibold text-destructive">{t('tasksPage.khongTheTaiDanhSach')}</p>
             <p className="text-sm text-muted-foreground">{loadError}</p>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={() => void fetchTasks()}>
             <RefreshCw className="h-4 w-4" />
-            Thử lại
+            {t('tasksPage.thuLai')}
           </Button>
         </div>
       ) : tasks.length === 0 ? (
@@ -649,24 +651,24 @@ export function TasksPage() {
           <div className="space-y-1">
             <h2 className="text-base font-semibold text-foreground">
               {hasActiveFilters
-                ? 'Không có công việc phù hợp với bộ lọc'
-                : 'Bạn chưa có công việc cá nhân nào'}
+                ? t('tasksPage.khongCoCongViecPhu')
+                : t('tasksPage.banChuaCoCongViec')}
             </h2>
             <p className="max-w-md text-sm text-muted-foreground">
               {hasActiveFilters
-                ? 'Thử thay đổi điều kiện lọc hoặc đặt lại bộ lọc để xem tất cả công việc.'
-                : 'Tạo công việc đầu tiên cùng thời lượng ước tính và hạn chót để hệ thống sắp xếp lịch hợp lý.'}
+                ? t('tasksPage.thuThayDoiDieuKien')
+                : t('tasksPage.taoCongViecDauTien')}
             </p>
           </div>
           {hasActiveFilters ? (
             <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
               <FilterX className="h-4 w-4" />
-              Đặt lại bộ lọc
+              {t('tasksPage.datLaiBoLoc')}
             </Button>
           ) : (
             <Button type="button" size="sm" onClick={openCreateModal}>
               <Plus className="h-4 w-4" />
-              Tạo công việc đầu tiên
+              {t('tasksPage.taoCongViecDauTien2')}
             </Button>
           )}
         </div>
@@ -712,21 +714,27 @@ export function TasksPage() {
                         )}
                       >
                         <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                        Hạn chót: {formatTaskDateTime(task.deadline, timeZone)}
+                        {t('tasksPage.hanChotDeadlinetimezone', {
+                          deadlineTimeZone: formatTaskDateTime(task.deadline, timeZone),
+                        })}
                       </span>
 
                       <span className="inline-flex items-center gap-1.5">
                         <Clock className="h-3.5 w-3.5 shrink-0" />
-                        Ước tính: {task.estimatedDurationMinutes} phút
+                        {t('tasksPage.uocTinhTaskestimateddurationminutesPhut', {
+                          taskEstimatedDurationMinutes: task.estimatedDurationMinutes,
+                        })}
                         {task.actualDurationMinutes !== null &&
-                          ` • Thực tế: ${task.actualDurationMinutes} phút`}
+                          t('tasksPage.thucTeTaskactualdurationminutesPhut', {
+                            taskActualDurationMinutes: task.actualDurationMinutes,
+                          })}
                       </span>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
-                    <select
-                      aria-label={`Trạng thái của ${task.title}`}
+                    <NativeSelect
+                      aria-label={t('tasksPage.trangThaiCuaTasktitle', { taskTitle: task.title })}
                       value={task.status}
                       disabled={isTaskBusy}
                       onChange={(e) => {
@@ -735,14 +743,14 @@ export function TasksPage() {
                           void handleQuickStatusChange(task, next)
                         }
                       }}
-                      className="h-9 rounded-md border border-muted-foreground/70 bg-background px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                      size="sm"
                     >
                       {TASK_STATUSES.map((status) => (
                         <option key={status} value={status}>
                           {STATUS_LABELS[status]}
                         </option>
                       ))}
-                    </select>
+                    </NativeSelect>
 
                     <Button
                       type="button"
@@ -752,7 +760,7 @@ export function TasksPage() {
                       onClick={() => setDetailTask(task)}
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      Chi tiết
+                      {t('tasksPage.chiTiet')}
                     </Button>
 
                     <Button
@@ -763,7 +771,7 @@ export function TasksPage() {
                       onClick={() => openEditModal(task)}
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      Sửa
+                      {t('tasksPage.sua')}
                     </Button>
 
                     <Button
@@ -778,7 +786,7 @@ export function TasksPage() {
                       className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      Xóa
+                      {t('tasksPage.xoa')}
                     </Button>
                   </div>
                 </div>
@@ -789,8 +797,7 @@ export function TasksPage() {
           {totalPages > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm">
               <span className="text-muted-foreground">
-                Trang <span className="font-semibold text-foreground">{page + 1}</span> /{' '}
-                {totalPages}
+                {t('common.pageOf', { page: page + 1, total: totalPages })}
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -801,7 +808,7 @@ export function TasksPage() {
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                 >
                   <ChevronLeft className="h-4 w-4" />
-                  Trang trước
+                  {t('tasksPage.trangTruoc')}
                 </Button>
                 <Button
                   type="button"
@@ -810,7 +817,7 @@ export function TasksPage() {
                   disabled={page >= totalPages - 1 || isLoading}
                   onClick={() => setPage((p) => p + 1)}
                 >
-                  Trang sau
+                  {t('common.nextPage')}
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>

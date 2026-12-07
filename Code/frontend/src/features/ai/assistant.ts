@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components } from '@/api/schema'
 
 import { codePointLength } from './draft'
@@ -30,8 +31,9 @@ export type ChatEntry =
 
 /** Error shown before sending, or null when the question can be sent. */
 export function questionError(text: string): string | null {
-  if (text.trim() === '') return 'Hãy nhập câu hỏi.'
-  if (codePointLength(text) > USER_TEXT_MAX) return `Tối đa ${USER_TEXT_MAX} ký tự.`
+  if (text.trim() === '') return i18n.t('assistant.hayNhapCauHoi')
+  if (codePointLength(text) > USER_TEXT_MAX)
+    return i18n.t('assistant.toiDaUserTextMax', { USER_TEXT_MAX })
   return null
 }
 

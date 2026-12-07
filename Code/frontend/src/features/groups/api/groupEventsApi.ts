@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components } from '@/api/schema'
 import { apiRequest } from '@/lib/apiClient'
 
@@ -100,13 +101,25 @@ export function createIdempotencyKey(): string {
 }
 
 export const EVENT_STATUS_LABEL: Record<GroupEventStatus, string> = {
-  SCHEDULED: 'Đã lên lịch',
-  CANCELLED: 'Đã hủy',
+  get SCHEDULED() {
+    return i18n.t('groupEventsApi.daLenLich')
+  },
+  get CANCELLED() {
+    return i18n.t('groupEventsApi.daHuy')
+  },
 }
 
 export const INVITEE_RESPONSE_LABEL: Record<GroupEventResponseStatus, string> = {
-  PENDING: 'Chờ phản hồi',
-  ACCEPTED: 'Đã tham gia',
-  DECLINED: 'Đã từ chối',
-  WITHDRAWN: 'Đã rời nhóm',
+  get PENDING() {
+    return i18n.t('groupEventsApi.choPhanHoi')
+  },
+  get ACCEPTED() {
+    return i18n.t('groupEventsApi.daThamGia')
+  },
+  get DECLINED() {
+    return i18n.t('groupEventsApi.daTuChoi')
+  },
+  get WITHDRAWN() {
+    return i18n.t('groupEventsApi.daRoiNhom')
+  },
 }

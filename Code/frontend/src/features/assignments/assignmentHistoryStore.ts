@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { useSyncExternalStore } from 'react'
 
 import { ApiError } from '@/lib/apiClient'
@@ -11,8 +12,6 @@ import {
   type AssignmentHistoryItem,
   type AssignmentHistoryPage,
 } from './api/assignmentsApi'
-
-export const HISTORY_MISSING_SNAPSHOT_LABEL = 'Không có dữ liệu'
 
 export type HistoryErrorCode = 'FORBIDDEN' | 'RESOURCE_NOT_FOUND' | 'OTHER'
 
@@ -283,35 +282,75 @@ export function useGroupHistory(): HistoryState {
 // ---------- Pure display helpers ----------
 
 export const HISTORY_EVENT_LABEL: Record<string, string> = {
-  CREATED: 'Giao việc',
-  ACCEPTED: 'Đã nhận việc',
-  DECLINED: 'Từ chối việc',
-  REVOKED: 'Thu hồi phân công',
-  TASK_COMPLETED: 'Hoàn thành công việc',
-  TASK_REOPENED: 'Mở lại công việc',
-  TASK_CANCELLED: 'Hủy công việc',
-  SESSION_COMPLETED: 'Hoàn thành phiên làm việc',
-  MEMBERSHIP_ENDED: 'Kết thúc tư cách thành viên',
+  get CREATED() {
+    return i18n.t('assignmentHistoryStore.giaoViec')
+  },
+  get ACCEPTED() {
+    return i18n.t('assignmentHistoryStore.daNhanViec')
+  },
+  get DECLINED() {
+    return i18n.t('assignmentHistoryStore.tuChoiViec')
+  },
+  get REVOKED() {
+    return i18n.t('assignmentHistoryStore.thuHoiPhanCong')
+  },
+  get TASK_COMPLETED() {
+    return i18n.t('assignmentHistoryStore.hoanThanhCongViec')
+  },
+  get TASK_REOPENED() {
+    return i18n.t('assignmentHistoryStore.moLaiCongViec')
+  },
+  get TASK_CANCELLED() {
+    return i18n.t('assignmentHistoryStore.huyCongViec')
+  },
+  get SESSION_COMPLETED() {
+    return i18n.t('assignmentHistoryStore.hoanThanhPhienLamViec')
+  },
+  get MEMBERSHIP_ENDED() {
+    return i18n.t('assignmentHistoryStore.ketThucTuCachThanh')
+  },
 }
 
 export const HISTORY_REASON_LABEL: Record<string, string> = {
-  LEADER_REVOKED: 'Trưởng nhóm thu hồi',
-  MEMBERSHIP_ENDED: 'Rời hoặc bị xóa khỏi nhóm',
-  TASK_CANCELLED: 'Công việc bị hủy',
-  TASK_REOPENED: 'Công việc được mở lại',
-  LEGACY_INELIGIBLE: 'Dữ liệu cũ không đủ điều kiện',
-  DECLINED: 'Người được giao từ chối',
+  get LEADER_REVOKED() {
+    return i18n.t('assignmentHistoryStore.truongNhomThuHoi')
+  },
+  get MEMBERSHIP_ENDED() {
+    return i18n.t('assignmentHistoryStore.roiHoacBiXoaKhoi')
+  },
+  get TASK_CANCELLED() {
+    return i18n.t('assignmentHistoryStore.congViecBiHuy')
+  },
+  get TASK_REOPENED() {
+    return i18n.t('assignmentHistoryStore.congViecDuocMoLai')
+  },
+  get LEGACY_INELIGIBLE() {
+    return i18n.t('assignmentHistoryStore.duLieuCuKhongDu')
+  },
+  get DECLINED() {
+    return i18n.t('assignmentHistoryStore.nguoiDuocGiaoTuChoi')
+  },
 }
 
 export const HISTORY_ACTOR_LABEL: Record<string, string> = {
-  LEADER: 'Trưởng nhóm',
-  ASSIGNEE: 'Người được giao',
-  SYSTEM: 'Hệ thống',
-  UNKNOWN: 'Không rõ',
+  get LEADER() {
+    return i18n.t('assignmentHistoryStore.truongNhom')
+  },
+  get ASSIGNEE() {
+    return i18n.t('assignmentHistoryStore.nguoiDuocGiao')
+  },
+  get SYSTEM() {
+    return i18n.t('assignmentHistoryStore.heThong')
+  },
+  get UNKNOWN() {
+    return i18n.t('assignmentHistoryStore.khongRo')
+  },
 }
 
 export function historyEventLabel(eventType: string | undefined): string {
-  return HISTORY_EVENT_LABEL[eventType ?? ''] ?? eventType ?? 'Sự kiện'
+  return (
+    HISTORY_EVENT_LABEL[eventType ?? ''] ?? eventType ?? i18n.t('assignmentHistoryStore.suKien')
+  )
 }
 
 export function historyReasonLabel(reasonCode: string | undefined): string | null {
@@ -320,23 +359,25 @@ export function historyReasonLabel(reasonCode: string | undefined): string | nul
 }
 
 export function historyActorLabel(actorType: string | undefined): string {
-  return HISTORY_ACTOR_LABEL[actorType ?? ''] ?? actorType ?? 'Không rõ'
+  return (
+    HISTORY_ACTOR_LABEL[actorType ?? ''] ?? actorType ?? i18n.t('assignmentHistoryStore.khongRo')
+  )
 }
 
 export function historyTaskTitleOf(
   item: Pick<AssignmentHistoryItem, 'snapshotAvailable' | 'taskTitle'>,
 ): string {
-  if (item.snapshotAvailable === false) return HISTORY_MISSING_SNAPSHOT_LABEL
+  if (item.snapshotAvailable === false) return i18n.t('assignmentHistoryStore.missingSnapshot')
   const title = item.taskTitle?.trim()
-  return title ? title : HISTORY_MISSING_SNAPSHOT_LABEL
+  return title ? title : i18n.t('assignmentHistoryStore.missingSnapshot')
 }
 
 export function historyGroupNameOf(
   item: Pick<AssignmentHistoryItem, 'snapshotAvailable' | 'groupName'>,
 ): string {
-  if (item.snapshotAvailable === false) return HISTORY_MISSING_SNAPSHOT_LABEL
+  if (item.snapshotAvailable === false) return i18n.t('assignmentHistoryStore.missingSnapshot')
   const name = item.groupName?.trim()
-  return name ? name : HISTORY_MISSING_SNAPSHOT_LABEL
+  return name ? name : i18n.t('assignmentHistoryStore.missingSnapshot')
 }
 
 /**
