@@ -147,6 +147,19 @@ public class AssignmentController {
     }
 
     /**
+     * Audit TGE-04 (TV1 2026-12-08): ACTIVE LEADER of the task's actual group; COMPLETED -> TODO with a nonblank
+     * reason ({@code version} = task version) when no eligible assignment is in effect, e.g. after the assignee left.
+     * The task is then unassigned and can be reassigned. 404 for a personal, deleted or missing task; 403 for anyone
+     * but the current LEADER; 409 DATA_CONFLICT when the task is not COMPLETED or an eligible assignment is in effect
+     * (use POST /{id}/reopen); 409 STALE_VERSION.
+     */
+    @PostMapping("/tasks/{taskId}/reopen")
+    public ApiResponse<AssignmentTaskSummary> reopenGroupTask(@PathVariable Long taskId,
+                                                              @Valid @RequestBody AssignmentReopenRequest request) {
+        return ApiResponse.ok(assignmentService.reopenTask(SecurityUtils.requireCurrentUserId(), taskId, request));
+    }
+
+    /**
      * AS-03 (D17, changed by WP-4): the assignee of an ACCEPTED, eligible assignment, still an ACTIVE member of the
      * group, sets the task's status to TODO or IN_PROGRESS, or completes it (COMPLETED); the assignment stays
      * ACCEPTED (BR-15). Completing cancels the owner's sessions that have not ended. A COMPLETED task is reopened

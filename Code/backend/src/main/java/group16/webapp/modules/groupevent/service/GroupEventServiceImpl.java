@@ -156,8 +156,12 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
         requests.setEvent(groupId, key, event.getId());
         for (Long id : inviteeIds) {
             if (!id.equals(callerId)) {
-                notificationApi.notifyEvent(id, NotificationType.GROUP_EVENT_INVITED, "Group event invitation",
-                        "\"" + title + "\" from " + start + " to " + end, REFERENCE_TYPE, event.getId(),
+                // TGE-07: Vietnamese like the other notifications; no raw UTC instants (the event page shows the
+                // times in the account timezone).
+                notificationApi.notifyEvent(id, NotificationType.GROUP_EVENT_INVITED,
+                        "Bạn được mời tham gia sự kiện nhóm",
+                        "Trưởng nhóm vừa mời bạn tham gia một sự kiện nhóm. Hãy mở sự kiện để xem thời gian và phản hồi.",
+                        REFERENCE_TYPE, event.getId(),
                         "GROUP_EVENT_INVITED:" + event.getId());
             }
         }
@@ -208,7 +212,10 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
     @Transactional(readOnly = true)
     public GroupEventDetailResponse get(Long callerId, Long eventId) {
         requireActiveCaller(callerId);
-        GroupEvent event = events.findById(eventId).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        GroupEvent event = events.findById(eventId)
+                // TGE-06: a caller without access to the event's group cannot tell an existing id from a missing one.
+                .filter(e -> groupAccessApi.isActiveMember(e.getGroupId(), callerId))
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
         return detail(event, callerId);
     }
 
@@ -234,6 +241,10 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
         if (mine.getResponse() == target) {
             return detail(event, callerId);
         }
+        if (target == InviteeStatus.ACCEPTED && !event.getStartAt().isAfter(now())) {
+            // TGE-11 (TV1 2026-12-08): ACCEPT only before the start; DECLINE stays possible until the end.
+            throw conflict("EVENT_STARTED", null);
+        }
         if (target == InviteeStatus.ACCEPTED) {
             CalendarApi calendarApi = calendarApiProvider.getIfAvailable();
             if (calendarApi == null) {
@@ -249,9 +260,10 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
         mine.respond(target, now);
         invitees.saveAndFlush(mine);
         groupAccessApi.activeLeaderId(groupId).filter(leader -> !leader.equals(callerId)).ifPresent(leader ->
-                notificationApi.notifyEvent(leader, NotificationType.GROUP_EVENT_RESPONDED, "Group event response",
-                        "A member " + (target == InviteeStatus.ACCEPTED ? "accepted" : "declined") + " \""
-                                + event.getTitle() + "\"", REFERENCE_TYPE, eventId,
+                notificationApi.notifyEvent(leader, NotificationType.GROUP_EVENT_RESPONDED,
+                        "Có phản hồi sự kiện nhóm",
+                        "Một thành viên đã " + (target == InviteeStatus.ACCEPTED ? "chấp nhận" : "từ chối")
+                                + " lời mời tham gia sự kiện nhóm.", REFERENCE_TYPE, eventId,
                         "GROUP_EVENT_RESPONDED:" + eventId + ":" + callerId + ":" + target + ":"
                                 + now.toEpochMilli()));
         return detail(event, callerId);
@@ -285,8 +297,8 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
             boolean live = row.getResponse() == InviteeStatus.PENDING || row.getResponse() == InviteeStatus.ACCEPTED;
             if (live && !row.getUserId().equals(callerId)) {
                 notificationApi.notifyEvent(row.getUserId(), NotificationType.GROUP_EVENT_CANCELLED,
-                        "Group event cancelled", "\"" + event.getTitle() + "\" was cancelled", REFERENCE_TYPE,
-                        eventId, "GROUP_EVENT_CANCELLED:" + eventId);
+                        "Sự kiện nhóm đã bị hủy", "Một sự kiện nhóm bạn được mời đã bị trưởng nhóm hủy.",
+                        REFERENCE_TYPE, eventId, "GROUP_EVENT_CANCELLED:" + eventId);
             }
         }
         return detail(event, callerId);
@@ -325,15 +337,26 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
      * The member's PENDING and ACCEPTED invitations to events of the group that are still ahead become WITHDRAWN
      * (their time is released); past and cancelled events are kept. The group is locked FOR UPDATE by the caller,
      * which excludes every event command (they all take the group FOR SHARE first), so no further lock is needed.
+     * When the last member leaves ({@code leaderAfterUserId == null}, audit TGE-03) the group's events that have not
+     * ended are also cancelled, without notifications (nobody is left to notify).
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onMembershipEnding(Long groupId, Long userId, Kind kind, Long actorUserId) {
-        for (GroupEventInvitee row : invitees.findWithdrawable(groupId, userId, now())) {
+    public void onMembershipEnding(Long groupId, Long userId, Kind kind, Long actorUserId, Long leaderAfterUserId) {
+        Instant now = now();
+        for (GroupEventInvitee row : invitees.findWithdrawable(groupId, userId, now)) {
             row.withdraw();
             invitees.save(row);
         }
         invitees.flush();
+        if (leaderAfterUserId == null) {
+            // TGE-03: the last member left, so nobody can manage or attend the group's events any more.
+            for (GroupEvent event : events.findOpenForUpdate(groupId, now)) {
+                event.cancel(now);
+                events.save(event);
+            }
+            events.flush();
+        }
     }
 
     // ---------- helpers ----------

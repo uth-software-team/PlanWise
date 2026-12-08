@@ -19,7 +19,11 @@ public interface GroupMembershipEndListener {
     /**
      * Called with the group locked FOR UPDATE, inside the caller's transaction.
      *
-     * @param actorUserId the user who performed the leave/removal
+     * @param actorUserId        the user who performed the leave/removal
+     * @param leaderAfterUserId  the ACTIVE LEADER once this membership has ended: the current LEADER for a removal or
+     *                           a MEMBER leaving, the successor when the LEADER leaves (audit TGE-05); {@code null}
+     *                           only when the leaving LEADER was the group's last ACTIVE member (audit TGE-03), so the
+     *                           group has no member afterwards
      */
-    void onMembershipEnding(Long groupId, Long userId, Kind kind, Long actorUserId);
+    void onMembershipEnding(Long groupId, Long userId, Kind kind, Long actorUserId, Long leaderAfterUserId);
 }

@@ -51,4 +51,11 @@ public interface AssignmentService {
      * assignment, if any. Returns the task as it is afterwards.
      */
     AssignmentTaskSummary cancelTask(Long callerId, Long taskId, AssignmentReopenRequest request);
+
+    /**
+     * Audit TGE-04 (TV1 2026-12-08), LEADER of the task's actual group: COMPLETED -> TODO with a nonblank reason when
+     * no eligible assignment is in effect (for example the assignee left after completing it). The task is then
+     * unassigned and can be reassigned. Returns the task as it is afterwards.
+     */
+    AssignmentTaskSummary reopenTask(Long callerId, Long taskId, AssignmentReopenRequest request);
 }
