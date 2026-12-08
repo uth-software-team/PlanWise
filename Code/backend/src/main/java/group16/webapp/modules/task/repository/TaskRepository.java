@@ -88,4 +88,85 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     @Query("select t.status, count(t) from TaskEntity t where t.groupId = :groupId and t.deletedAt is null "
             + "group by t.status")
     List<Object[]> countByStatusForGroup(@Param("groupId") Long groupId);
+
+    // ------------------------------------------------------------------------------------ task hierarchy (V24)
+
+    /**
+     * Non-deleted direct children of one task: a task is a parent while this is above zero (Q10). Written in JPQL on
+     * purpose: a derived query would turn a null argument into {@code parent_task_id IS NULL} and count every live root
+     * task; here {@code = null} matches nothing, so null gives 0.
+     */
+    @Query("select count(t) from TaskEntity t where t.parentTaskId = :parentTaskId and t.deletedAt is null")
+    long countLiveChildren(@Param("parentTaskId") Long parentTaskId);
+
+    /**
+     * Non-deleted direct children of each given parent, counted in one query: all of them, the COMPLETED ones and the
+     * CANCELLED ones. Parents without a live child are absent. Progress and completion eligibility are derived from
+     * these numbers at read time (never stored). Every id becomes one bind parameter of a single statement, and the
+     * PostgreSQL driver rejects a statement above 65535 parameters (protocol limit): pass a bounded list (e.g. one page of tasks),
+     * never every task of a user or group.
+     */
+    @Query("""
+            select t.parentTaskId as parentTaskId,
+                   count(t) as total,
+                   sum(case when t.status = group16.webapp.modules.task.api.TaskStatus.COMPLETED then 1 else 0 end)
+                       as completed,
+                   sum(case when t.status = group16.webapp.modules.task.api.TaskStatus.CANCELLED then 1 else 0 end)
+                       as cancelled
+            from TaskEntity t
+            where t.parentTaskId in :parentIds and t.deletedAt is null
+            group by t.parentTaskId
+            """)
+    List<ChildStats> childStats(@Param("parentIds") Collection<Long> parentIds);
+
+    /** One row of {@link #childStats}. */
+    interface ChildStats {
+        Long getParentTaskId();
+
+        Long getTotal();
+
+        Long getCompleted();
+
+        Long getCancelled();
+    }
+
+    /**
+     * Ancestor ids of a task, nearest first, following {@code parent_task_id} at most {@code maxSteps} times. Deleted
+     * ancestors are included (the caller decides). Bounded, so it stops even on cyclic data: a caller that needs the
+     * full chain passes one step more than the depth limit and treats a result of that length as a broken invariant,
+     * never as a truncated chain. Below that length the chain is complete, but it can still be too deep: the caller
+     * checks the depth itself (level = ancestors + 1, at most {@code TaskLimits.HIERARCHY_MAX_DEPTH}; e.g. a 65-level
+     * chain returns 64 ancestors). Empty for a root or a missing task; the task itself may be deleted.
+     */
+    @Query(nativeQuery = true, value = """
+            WITH RECURSIVE chain (id, parent_task_id, steps) AS (
+                SELECT t.id, t.parent_task_id, 0 FROM tasks t WHERE t.id = :taskId
+                UNION ALL
+                SELECT p.id, p.parent_task_id, c.steps + 1
+                FROM tasks p JOIN chain c ON p.id = c.parent_task_id
+                WHERE c.steps < :maxSteps
+            )
+            SELECT id FROM chain WHERE steps > 0 ORDER BY steps
+            """)
+    List<Long> findAncestorIds(@Param("taskId") Long taskId, @Param("maxSteps") int maxSteps);
+
+    /**
+     * Height of the live subtree below a task: 0 for a task without non-deleted children, 1 with children only, and
+     * so on, counting at most {@code maxSteps} levels (bounded like {@link #findAncestorIds}). Deleted children and
+     * everything below them are left out. Null only for a task id that does not exist: the given task itself is not
+     * checked for {@code deleted_at}, so a soft-deleted task still gets a height; the caller checks deletion. As with
+     * {@link #findAncestorIds}, the caller checks the depth limit itself (level of the task + height at most
+     * {@code TaskLimits.HIERARCHY_MAX_DEPTH}); a result equal to {@code maxSteps} means a too deep or cyclic subtree.
+     */
+    @Query(nativeQuery = true, value = """
+            WITH RECURSIVE subtree (id, steps) AS (
+                SELECT t.id, 0 FROM tasks t WHERE t.id = :taskId
+                UNION ALL
+                SELECT c.id, s.steps + 1
+                FROM tasks c JOIN subtree s ON c.parent_task_id = s.id
+                WHERE c.deleted_at IS NULL AND s.steps < :maxSteps
+            )
+            SELECT MAX(steps) FROM subtree
+            """)
+    Integer findSubtreeHeight(@Param("taskId") Long taskId, @Param("maxSteps") int maxSteps);
 }
