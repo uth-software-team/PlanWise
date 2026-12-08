@@ -670,21 +670,27 @@ class GroupControllerTests extends AuthenticatedMvcTest {
 		assertThat(activeLeaderIds(group)).containsExactly(b.getId());
 	}
 
-	/** B11 and D9: a LEADER without any member to hand over to cannot leave. */
+	/**
+	 * Audit TGE-03 (TV1 2026-12-08, replaces B11/D9): a LEADER who is the only ACTIVE member leaves without a
+	 * successor; naming one is stale. The group is left with no ACTIVE member.
+	 */
 	@Test
-	void soleLeaderCannotLeaveWithOrWithoutQuery() throws Exception {
+	void soleLeaderLeavesWithoutQueryAndTheGroupHasNoMemberLeft() throws Exception {
 		User a = caller();
 		TeamGroup group = seedGroup(a, "Team");
 		GroupSnapshot before = snapshot(row(group, a));
 
 		callAuthenticated(HttpMethod.GET, "/v1/groups/" + group.getId(), null)
 				.andExpect(jsonPath("$.data.successorUserId").value(nullValue()));
-		callAuthenticated(HttpMethod.DELETE, memberUri(group, a), null)
-				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
 		callAuthenticated(HttpMethod.DELETE, memberUri(group, a) + "?expectedSuccessorUserId=1", null)
-				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DATA_CONFLICT"));
-
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
 		assertThat(snapshot(row(group, a))).isEqualTo(before);
+
+		callAuthenticated(HttpMethod.DELETE, memberUri(group, a), null).andExpect(status().isNoContent());
+
+		assertThat(row(group, a).getStatus()).isEqualTo(MembershipStatus.INACTIVE);
+		assertThat(activeLeaderIds(group)).isEmpty();
+		callAuthenticated(HttpMethod.GET, "/v1/groups/" + group.getId(), null).andExpect(status().isForbidden());
 	}
 
 	/** B14 and B15: members with an inactive account are skipped as successors. */

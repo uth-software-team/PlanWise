@@ -1,6 +1,7 @@
 package group16.webapp.modules.ai.client;
 
 import group16.webapp.modules.task.api.TaskCategory;
+import group16.webapp.modules.task.api.TaskLimits;
 import group16.webapp.modules.task.api.TaskPriority;
 
 import java.util.Arrays;
@@ -11,10 +12,11 @@ import java.util.Map;
 
 /**
  * JSON schema sent to Gemini as {@code generationConfig.responseJsonSchema} for task parsing. Mirrors the six
- * optional fields of {@link group16.webapp.modules.ai.dto.TaskDraftResponse} (no {@code required}). Two
- * constraints exist only in this provider schema: {@code minimum: 1} (V4 {@code ck_tasks_estimated_duration_positive})
- * and {@code additionalProperties: false}. The provider may ignore schema keywords, so
- * {@link group16.webapp.modules.ai.service.TaskDraftValidator} still validates every field.
+ * optional fields of {@link group16.webapp.modules.ai.dto.TaskDraftResponse} (no {@code required}). Constraints that
+ * exist only in this provider schema: {@code minimum: 1} (V4 {@code ck_tasks_estimated_duration_positive}),
+ * {@code maximum: 1440} ({@link TaskLimits}, TGE-10) and {@code additionalProperties: false}. The provider may
+ * ignore schema keywords, so {@link group16.webapp.modules.ai.service.TaskDraftValidator} still validates every
+ * field.
  */
 public final class TaskDraftJsonSchema {
 
@@ -29,7 +31,8 @@ public final class TaskDraftJsonSchema {
         properties.put("deadline", Map.of("type", "string", "format", "date-time"));
         properties.put("priority", Map.of("type", "string", "enum", names(TaskPriority.values())));
         properties.put("category", Map.of("type", "string", "enum", names(TaskCategory.values())));
-        properties.put("estimatedDurationMinutes", Map.of("type", "integer", "minimum", 1));
+        properties.put("estimatedDurationMinutes", Map.of("type", "integer", "minimum", 1,
+                "maximum", TaskLimits.ESTIMATED_DURATION_MAX_MINUTES));
         properties.put("estimatedDurationGuessed", Map.of("type", "boolean"));
 
         Map<String, Object> schema = new LinkedHashMap<>();

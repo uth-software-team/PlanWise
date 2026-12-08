@@ -101,6 +101,17 @@ class AssignmentControllerTests extends AuthenticatedMvcTest {
 
 	// ---------- POST /v1/assignments (AS-01) ----------
 
+	/** Audit TGE-10: a new group task's estimate is at most 1440; nothing is created. */
+	@Test
+	void newTaskEstimateOver1440Is400() throws Exception {
+		callAuthenticated(HttpMethod.POST, "/v1/assignments",
+				newTaskBody(group.getId(), memberC.getId()).replace("\"estimatedDurationMinutes\":90",
+						"\"estimatedDurationMinutes\":1441"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tasks", Long.class)).isZero();
+	}
+
 	@Test
 	void leaderCreatesGroupTaskAndPendingAssignment() throws Exception {
 		callAuthenticated(HttpMethod.POST, "/v1/assignments", newTaskBody(group.getId(), memberC.getId()))

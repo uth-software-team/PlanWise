@@ -43,6 +43,23 @@ export function successorNameOf(group: {
   return memberName(member, i18n.t('labels.motThanhVienKhac'))
 }
 
+export type LeaveVariant = 'member' | 'leader' | 'leader-last' | 'leader-alone'
+
+/**
+ * Which "Rời nhóm" dialog the caller gets (D16, audit TGE-03), from the loaded group only (never computed
+ * successors): MEMBER; LEADER with `successorUserId`; LEADER who is the only ACTIVE member (can leave, the group
+ * is left with nobody); LEADER without a successor while other members remain (cannot leave).
+ */
+export function leaveVariantOf(
+  group: { successorUserId?: number | null; members?: { userId?: number; role?: string }[] },
+  myUserId: number,
+): LeaveVariant {
+  const members = group.members ?? []
+  if (members.find((member) => member.userId === myUserId)?.role !== 'LEADER') return 'member'
+  if (group.successorUserId !== undefined && group.successorUserId !== null) return 'leader'
+  return members.length === 1 ? 'leader-last' : 'leader-alone'
+}
+
 /** Vietnamese label of a group invitation status (WP-2a). */
 export const INVITATION_STATUS_LABEL: Record<string, string> = {
   get PENDING() {

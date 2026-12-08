@@ -36,7 +36,7 @@ import java.util.List;
  * availability (GR-04) are implemented. Members join only by accepting an invitation (WP-2a,
  * {@link GroupInvitationController}); there is no direct add. A group with ACTIVE members has exactly one ACTIVE LEADER (D16). Errors: 404
  * missing group or target, 403 insufficient membership or role, 409 DATA_CONFLICT for a role
- * change or a LEADER leaving without a successor, 409 STALE_VERSION when a leave request no longer matches the
+ * change or a LEADER leaving without a successor while other ACTIVE members remain, 409 STALE_VERSION when a leave request no longer matches the
  * caller's role or successor; availability adds 400 INVALID_TIME_RANGE (empty, reversed or longer than 366 days)
  * and 501 NOT_IMPLEMENTED while no calendar provider (CAL-01) exists.
  */
@@ -103,7 +103,10 @@ public class GroupController {
     @Operation(description = "Removal (userId is not the caller): ACTIVE LEADER only; expectedSuccessorUserId must "
             + "be absent (400 INVALID_INPUT); the LEADER cannot be removed (409 DATA_CONFLICT). Self-leave "
             + "(userId = caller): a MEMBER sends no expectedSuccessorUserId; the LEADER must send the group's "
-            + "successorUserId and that member becomes LEADER; 409 DATA_CONFLICT when the group has no successor. "
+            + "successorUserId and that member becomes LEADER. A LEADER who is the only ACTIVE member sends none and "
+            + "leaves: the group then has no member, the LEADER's pending invitations are revoked and the group's "
+            + "events that have not ended are cancelled; 409 DATA_CONFLICT when there is no successor but other "
+            + "ACTIVE members (inactive accounts) remain. "
             + "409 STALE_VERSION, with no change, when the caller's role or the successor no longer matches.")
     @DeleteMapping("/{id}/members/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

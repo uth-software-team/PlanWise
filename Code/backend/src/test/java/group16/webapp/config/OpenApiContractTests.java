@@ -24,8 +24,8 @@ import java.util.TreeSet;
 class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	/**
-	 * The 84 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
-	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history, plus the read-only group common-time lookup and the six shared group event operations, plus E1/E2: manual session place/move/create-with-task, personal event read and preview, nearest alternatives and the Confirm preview, plus the read-only AI assistant chat of phase 1).
+	 * The 85 MVP operations under /api (design doc table 4.3 minus P1 cuts and /join, plus CG-11, D16 transfer, AU-04,
+	 * email verification AS-03 assignee task status and DB-01 dashboard summary, the four WP-1 in-app notification operations the two WP-2b read-only group task operations the seven WP-2a group invitation operations, which replace the direct member add, and the four WP-4 lifecycle operations: assignment destination lookup, reopen, task cancel, session complete, plus WP-5: the Leader Group Task update and the owner schedule conflict read, plus WP-6: the group dashboard, the group assignment history and the caller's assignment history, plus the read-only group common-time lookup and the six shared group event operations, plus E1/E2: manual session place/move/create-with-task, personal event read and preview, nearest alternatives and the Confirm preview, plus the read-only AI assistant chat of phase 1, plus the audit TGE-04 Leader task reopen).
 	 */
 	static final Set<String> EXPECTED_OPERATIONS = Set.of(
 			"POST /v1/auth/register", "POST /v1/auth/login", "POST /v1/auth/logout",
@@ -57,6 +57,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 			"POST /v1/assignments/{id}/decline", "POST /v1/assignments/{id}/revoke",
 			"PATCH /v1/assignments/{id}/task-status",
 			"GET /v1/assignments/{id}", "POST /v1/assignments/{id}/reopen", "POST /v1/assignments/tasks/{taskId}/cancel",
+			"POST /v1/assignments/tasks/{taskId}/reopen",
 			"POST /v1/schedules/sessions/{id}/complete", "GET /v1/schedules/conflicts/{id}",
 			"GET /v1/groups/{groupId}/dashboard", "GET /v1/groups/{groupId}/assignment-history",
 			"GET /v1/assignments/history",
@@ -84,7 +85,7 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	@Test
 	void exposesExactlyTheMvpOperations() {
-		assertThat(EXPECTED_OPERATIONS).hasSize(84);
+		assertThat(EXPECTED_OPERATIONS).hasSize(85);
 		assertThat(operations(docs)).containsExactlyInAnyOrderElementsOf(EXPECTED_OPERATIONS);
 	}
 

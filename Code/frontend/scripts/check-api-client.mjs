@@ -6189,6 +6189,55 @@ async function unitChecks() {
     )
 
     await check(
+      'T30h',
+      'lifecycle (TGE-04): task reopen sends POST /assignments/tasks/{taskId}/reopen {reason, version} and classifies 409',
+      async () => {
+        let lists = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1
+              ? listBody({
+                  id: 5,
+                  assigneeUserId: 2,
+                  assignmentStatus: 'REVOKED',
+                  task: { taskId: 77, title: 'T', taskStatus: 'COMPLETED', taskVersion: 4 },
+                })
+              : listBody()
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/assignments/tasks/77/reopen') {
+            return lists === 1
+              ? json(200, {
+                  success: true,
+                  data: { taskId: 77, title: 'T', taskStatus: 'TODO', taskVersion: 5 },
+                })
+              : json(409, { success: false, code: 'DATA_CONFLICT', message: 'Conflict' })
+          }
+        })
+        try {
+          expectEqual(
+            (await m.assignments.reopenTask(77, '  ', 4)).status,
+            'invalid',
+            'blank reason rejected',
+          )
+          const ok = await m.assignments.reopenTask(77, '  Giao lại cho người khác  ', 4)
+          expectEqual(ok.status, 'ok', 'task reopen ok')
+          const post = calls.find((c) => c.url === '/api/v1/assignments/tasks/77/reopen')
+          expectEqual(
+            post.body,
+            JSON.stringify({ reason: 'Giao lại cho người khác', version: 4 }),
+            'task reopen body uses taskVersion',
+          )
+          const again = await m.assignments.reopenTask(77, 'Lần nữa', 5)
+          expectEqual(again.status, 'error', 'second reopen status')
+          expectEqual(again.kind, 'conflict', 'DATA_CONFLICT classified')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
       'T30c',
       'lifecycle: reassign sends POST /assignments with taskId (and remainingMinutes only when given) + helpers',
       async () => {
@@ -11148,6 +11197,76 @@ async function unitChecks() {
         }
         expectEqual(ct.weekdayLabel('2026-12-07'), 'T2', 'vi weekday')
         expectEqual(ct.durationText(90 * 60_000), '1 giờ 30 phút', 'vi duration')
+      },
+    )
+
+    await check(
+      'T38',
+      'audit TGE follow-ups: task reopen offer, invite 429 text, EVENT_STARTED text and sole-LEADER leave',
+      async () => {
+        const { api } = await load(server)
+        const a = await server.ssrLoadModule('/src/features/assignments/api/assignmentsApi.ts')
+        const groupErrors = await server.ssrLoadModule('/src/features/groups/errors.ts')
+        const events = await server.ssrLoadModule('/src/features/groups/groupEventsStore.ts')
+        const done = (id, status, taskStatus = 'COMPLETED') => ({
+          id,
+          assignmentStatus: status,
+          task: { taskId: 10, taskStatus, taskVersion: 3 },
+        })
+        const ended = [done(6, 'REVOKED'), done(5, 'DECLINED')]
+        expectEqual(a.canReopenTask(ended[0], ended), true, 'ended assignment: task reopen offered')
+        expectEqual(a.canReopenTask(ended[1], ended), false, 'second row deduplicated')
+        const accepted = [done(7, 'ACCEPTED'), done(6, 'REVOKED')]
+        expectEqual(
+          a.canReopenTask(accepted[1], accepted),
+          false,
+          'not while an assignment is in effect',
+        )
+        expectEqual(a.canReopen(accepted[0]), true, 'per-assignment reopen still offered')
+        const open = [done(6, 'REVOKED', 'TODO')]
+        expectEqual(a.canReopenTask(open[0], open), false, 'TODO task not reopened')
+
+        const tooMany = new api.ApiError(429, 'TOO_MANY_REQUESTS', 'x')
+        expectEqual(
+          groupErrors.inviteErrorOf(tooMany),
+          'Bạn đã gửi quá nhiều lời mời trong một giờ. Vui lòng thử lại sau.',
+          'invite 429 text',
+        )
+        const conflict = new api.ApiError(409, 'DATA_CONFLICT', 'x')
+        expectEqual(
+          events.eventActionErrorMessage(conflict, 'respond', 'EVENT_STARTED'),
+          'Sự kiện đã bắt đầu nên không thể chấp nhận nữa. Bạn vẫn có thể từ chối cho đến khi sự kiện kết thúc.',
+          'EVENT_STARTED text',
+        )
+        expectEqual(
+          events.eventActionErrorMessage(conflict, 'respond', undefined),
+          'Sự kiện đã bị hủy hoặc đã kết thúc.',
+          'other respond 409 unchanged',
+        )
+
+        const labels = await server.ssrLoadModule('/src/features/groups/labels.ts')
+        const leader = { userId: 1, role: 'LEADER' }
+        const member = { userId: 2, role: 'MEMBER' }
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: null, members: [leader] }, 1),
+          'leader-last',
+          'sole LEADER can leave',
+        )
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: null, members: [leader, member] }, 1),
+          'leader-alone',
+          'no successor but other members: blocked',
+        )
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: 2, members: [leader, member] }, 1),
+          'leader',
+          'LEADER with successor',
+        )
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: 2, members: [leader, member] }, 2),
+          'member',
+          'MEMBER',
+        )
       },
     )
   } finally {

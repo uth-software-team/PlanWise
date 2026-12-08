@@ -94,11 +94,6 @@ class FixedEventAndCalendarControllerTests extends AuthenticatedMvcTest {
                 public List<Long> groupTaskIds(Long groupId) {
                     return List.of();
                 }
-
-                @Override
-                public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
-                    throw new UnsupportedOperationException();
-                }
             };
         }
     }

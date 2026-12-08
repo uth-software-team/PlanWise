@@ -55,6 +55,9 @@ export function inviteErrorOf(error: unknown): string {
       return i18n.t('groupsErrors.khongTheMoiNguoiNay')
     case 'FORBIDDEN':
       return i18n.t('groupsErrors.banKhongConQuyenMoi')
+    case 'TOO_MANY_REQUESTS':
+      // Audit TGE-02: at most 20 invitation attempts per inviter per hour.
+      return i18n.t('groupsErrors.moiQuaNhieu')
     default:
       return i18n.t('groupsErrors.khongGuiDuocLoiMoi', { errorStatus: error.status })
   }

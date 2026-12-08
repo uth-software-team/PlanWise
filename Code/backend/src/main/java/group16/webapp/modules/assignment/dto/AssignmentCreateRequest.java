@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -11,6 +12,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import group16.webapp.modules.task.api.ReferenceLink;
+import group16.webapp.modules.task.api.TaskLimits;
 
 import java.time.Instant;
 import java.util.List;
@@ -65,7 +67,7 @@ public record AssignmentCreateRequest(
             @Schema(allowableValues = {"LOW", "MEDIUM", "HIGH", "URGENT"}) String priority,
             @NotNull @Pattern(regexp = "STUDY|WORK|PERSONAL|PROJECT|OTHER")
             @Schema(allowableValues = {"STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER"}) String category,
-            @NotNull @Positive Integer estimatedDurationMinutes,
+            @NotNull @Positive @Max(TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) Integer estimatedDurationMinutes,
             @Schema(description = "Required, nonblank and at most 80 characters when category is OTHER; "
                     + "not allowed for any other category (400 fieldErrors['newTask.categoryOtherLabel'])")
             String categoryOtherLabel,

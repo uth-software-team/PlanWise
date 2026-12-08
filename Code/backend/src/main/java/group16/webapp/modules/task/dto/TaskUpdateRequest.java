@@ -1,7 +1,9 @@
 package group16.webapp.modules.task.dto;
 
 import group16.webapp.modules.task.api.TaskCategory;
+import group16.webapp.modules.task.api.TaskLimits;
 import group16.webapp.modules.task.api.TaskPriority;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -17,7 +19,7 @@ public record TaskUpdateRequest(
         Instant deadline,
         @NotNull TaskPriority priority,
         @NotNull TaskCategory category,
-        @NotNull @Positive Integer estimatedDurationMinutes,
+        @NotNull @Positive @Max(TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) Integer estimatedDurationMinutes,
         @PositiveOrZero Integer actualDurationMinutes,
         @NotNull @PositiveOrZero Integer version
 ) {

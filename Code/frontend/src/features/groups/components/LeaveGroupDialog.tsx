@@ -8,7 +8,7 @@ import { FormAlert } from '@/features/auth/components/FormField'
 import type { GroupDetail } from '../api/groupsApi'
 import { leaveErrorOf } from '../errors'
 import { leaveGroup } from '../groupDetailStore'
-import { successorNameOf } from '../labels'
+import { leaveVariantOf, successorNameOf } from '../labels'
 import { GroupDialog } from './GroupDialog'
 
 type LeaveGroupDialogProps = {
@@ -21,10 +21,12 @@ type LeaveGroupDialogProps = {
 }
 
 /**
- * "Rời nhóm" (D16), three variants computed from the loaded group:
+ * "Rời nhóm" (D16), four variants computed from the loaded group:
  * - MEMBER: leaves without a successor.
  * - LEADER with `successorUserId`: names the successor and sends it as `expectedSuccessorUserId`.
- * - LEADER without a successor: explains to add a member first; no confirm button.
+ * - LEADER who is the only ACTIVE member (audit TGE-03): warns that the group is left with nobody (pending
+ *   invitations revoked, open group events cancelled) and leaves without a successor.
+ * - LEADER without a successor while other members remain (inactive accounts): no confirm button.
  * On STALE_VERSION or DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant.
  */
 export function LeaveGroupDialog({
@@ -38,10 +40,8 @@ export function LeaveGroupDialog({
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
 
-  const me = (group.members ?? []).find((member) => member.userId === myUserId)
-  const isLeader = me?.role === 'LEADER'
   const successorId = group.successorUserId ?? undefined
-  const variant = !isLeader ? 'member' : successorId !== undefined ? 'leader' : 'leader-alone'
+  const variant = leaveVariantOf(group, myUserId)
 
   function handleOpenChange(next: boolean) {
     if (!next) setError(null)
@@ -68,6 +68,11 @@ export function LeaveGroupDialog({
             {t('leaveGroupDialog.banDangLaTruongNhom')}{' '}
             <strong className="font-semibold">{successorNameOf(group)}</strong>{' '}
             {t('leaveGroupDialog.seTroThanhTruong')}
+          </p>
+        )}
+        {variant === 'leader-last' && (
+          <p className="text-sm text-foreground">
+            {t('leaveGroupDialog.banLaThanhVienDuyNhat', { groupGroupName: group.groupName })}
           </p>
         )}
         {variant === 'leader-alone' && (

@@ -147,15 +147,15 @@ class TaskDraftValidatorTests {
 	// ---- duration and flag ----
 
 	@ParameterizedTest
-	@ValueSource(ints = {1, 1441, Integer.MAX_VALUE})
-	void positiveIntDurationsAreAccepted(int minutes) {
+	@ValueSource(ints = {1, 1440})
+	void durationsFrom1To1440AreAccepted(int minutes) {
 		assertThat(validator.validate("{\"estimatedDurationMinutes\":" + minutes + ",\"estimatedDurationGuessed\":false}")
 				.estimatedDurationMinutes()).isEqualTo(minutes);
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0", "-5", "2147483648", "180.0", "180.5", "\"180\"", "true", "1e2"})
-	void nonPositiveNonIntOrNonIntegralDurationIsRejected(String value) {
+	@ValueSource(strings = {"0", "-5", "1441", "2147483647", "2147483648", "180.0", "180.5", "\"180\"", "true", "1e2"})
+	void outOfRangeNonIntOrNonIntegralDurationIsRejected(String value) {
 		assertRejected("{\"estimatedDurationMinutes\":" + value + ",\"estimatedDurationGuessed\":false}");
 	}
 

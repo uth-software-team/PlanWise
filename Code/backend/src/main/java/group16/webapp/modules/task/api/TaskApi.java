@@ -44,16 +44,6 @@ public interface TaskApi {
     List<Long> groupTaskIds(Long groupId);
 
     /**
-     * Sets the status of a non-deleted group task (AS-03, D17). The caller (assignment module) has already checked
-     * that the user may do so; this method only checks the task itself and joins the caller's transaction.
-     *
-     * @throws group16.webapp.common.exception.AppException RESOURCE_NOT_FOUND for a personal, deleted or missing
-     *                                                      task; DATA_CONFLICT if the task is CANCELLED;
-     *                                                      STALE_VERSION if {@code expectedVersion} is not current
-     */
-    TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion);
-
-    /**
      * Last rank of the lock order (after group, assignment, owner schedule lock, proposal and session rows): loads the
      * non-deleted group task FOR UPDATE and returns its summary. The caller already
      * holds the group (SHARE), assignment and, where it takes them, the owner and proposal locks. Default body only so

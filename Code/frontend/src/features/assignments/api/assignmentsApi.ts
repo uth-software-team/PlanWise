@@ -109,6 +109,23 @@ export function cancelAssignedTask(
 }
 
 /**
+ * POST /assignments/tasks/{taskId}/reopen (200) with `{ reason, version }` (task version), audit TGE-04: LEADER only
+ * (403); a COMPLETED task with no eligible assignment in effect goes back to TODO, unassigned. 400 invalid body,
+ * 404 missing task/group, 409 STALE_VERSION or DATA_CONFLICT (not COMPLETED, or an assignment is still in effect).
+ */
+export function reopenGroupTask(
+  taskId: number,
+  reason: string,
+  version: number,
+): Promise<AssignmentTaskSummary> {
+  const body: components['schemas']['AssignmentReopenRequest'] = { reason, version }
+  return apiRequest<AssignmentTaskSummary>(`/assignments/tasks/${taskId}/reopen`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+/**
  * GET /assignments?status=PENDING (200): the caller's inbox. Without `groupId` the backend returns only the
  * assignments of the signed-in assignee, so nothing is filtered by user here.
  */
@@ -246,6 +263,31 @@ export function canCancelTask(assignment: Assignment): boolean {
     isValidTaskVersion(assignment.task?.taskVersion) &&
     (status === 'TODO' || status === 'IN_PROGRESS')
   )
+}
+
+/**
+ * Audit TGE-04: a COMPLETED task with no PENDING/ACCEPTED assignment in the group (e.g. the assignee left after
+ * completing it) is reopened by task. Only offered on the first matching row for that `taskId`, like reassign.
+ */
+export function canReopenTask(
+  assignment: Assignment,
+  allAssignments: readonly Assignment[],
+): boolean {
+  const taskId = assignment.task?.taskId
+  if (
+    !isValidAssignmentId(taskId) ||
+    assignment.task?.taskStatus !== 'COMPLETED' ||
+    !isValidTaskVersion(assignment.task?.taskVersion)
+  ) {
+    return false
+  }
+  const hasActive = allAssignments.some(
+    (item) =>
+      item.task?.taskId === taskId &&
+      (item.assignmentStatus === 'PENDING' || item.assignmentStatus === 'ACCEPTED'),
+  )
+  if (hasActive) return false
+  return allAssignments.find((item) => item.task?.taskId === taskId)?.id === assignment.id
 }
 
 /**

@@ -562,6 +562,53 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
         return toTaskSummary(after);
     }
 
+    /**
+     * Audit TGE-04: the per-assignment reopen needs an ACCEPTED, eligible assignment, so a task completed by an
+     * assignee who then left (assignment ended with MEMBERSHIP_ENDED) could never be changed again. Here the LEADER
+     * reopens the task itself; while an eligible assignment is in effect the per-assignment reopen is the only path
+     * (409 DATA_CONFLICT). Lock order as in {@link #cancelTask}: group FOR UPDATE, assignment, task. The event is
+     * recorded on the task's in-effect (ineligible) assignment, else on its latest one; nobody is notified, because
+     * the former assignee is no longer a member of the group.
+     */
+    @Override
+    @Transactional
+    public AssignmentTaskSummary reopenTask(Long callerId, Long taskId, AssignmentReopenRequest request) {
+        requireActiveCaller(callerId);
+        String reason = requireReason(request.reason());
+        Instant now = now();
+        Long groupId = taskApi.findActiveGroupTaskGroupId(taskId)
+                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
+        groupAccessApi.lockGroupExclusive(groupId);
+        groupAccessApi.requireLeader(groupId, callerId);
+
+        Optional<Long> recordOn = repository.findActiveIdByTaskId(taskId)
+                .or(() -> repository.findByTaskIdInOrderByCreatedAtDescIdDesc(List.of(taskId)).stream()
+                        .findFirst().map(TaskAssignment::getId));
+        TaskAssignment assignment = recordOn.map(this::lockAssignment).orElse(null);
+        if (assignment != null && ACTIVE_STATUSES.contains(assignment.getStatus())) {
+            Optional<Instant> joinedAt = groupAccessApi.activeJoinedAt(groupId, assignment.getAssigneeUserId());
+            if (joinedAt.isPresent() && admissionOk(assignment, joinedAt.get())) {
+                // The assignment is still in effect: reopen it through POST /{id}/reopen.
+                throw new AppException(ErrorCode.DATA_CONFLICT);
+            }
+        }
+        TaskSummary before = currentTask(taskId);
+        TaskSummary after = taskApi.transitionGroupTask(taskId, EnumSet.of(TaskStatus.COMPLETED), TaskStatus.TODO,
+                request.version());
+        if (assignment != null) {
+            int seq = assignment.nextLifecycleSeq();
+            recordHistory(new AssignmentHistory(assignment.getId(), seq, taskId, groupId,
+                    assignment.getAssigneeUserId(), "TASK_REOPENED", now)
+                    .status(assignment.getStatus().name(), assignment.getStatus().name())
+                    .task(before.status().name(), after.status().name(), after.version())
+                    .actor(callerId)
+                    .reason(null, reason)
+                    .minutes(assignment.getBudgetMinutes(), scheduleApi.completedMinutes(assignment.getId())));
+            repository.saveAndFlush(assignment);
+        }
+        return toTaskSummary(after);
+    }
+
     // ----------------------------------------------------------------------------- membership ended (leave)
 
     /**
@@ -572,7 +619,7 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void onMembershipEnding(Long groupId, Long userId, Kind kind, Long actorUserId) {
+    public void onMembershipEnding(Long groupId, Long userId, Kind kind, Long actorUserId, Long leaderAfterUserId) {
         List<Long> taskIds = taskApi.groupTaskIds(groupId);
         if (taskIds.isEmpty()) {
             return;
@@ -589,7 +636,8 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
                 notifyEvent(userId, assignment, seq, NotificationType.ASSIGNMENT_MEMBERSHIP_ENDED,
                         "Giao việc đã kết thúc", "Bạn không còn là thành viên nhóm nên giao việc đã kết thúc.");
             } else {
-                groupAccessApi.activeLeaderId(groupId).filter(leaderId -> !leaderId.equals(userId))
+                // TGE-05: the LEADER after the leave (the successor when the LEADER leaves), not the leaver.
+                Optional.ofNullable(leaderAfterUserId).filter(leaderId -> !leaderId.equals(userId))
                         .ifPresent(leaderId -> notifyEvent(leaderId, assignment, seq,
                                 NotificationType.ASSIGNMENT_MEMBERSHIP_ENDED, "Giao việc đã kết thúc",
                                 "Một thành viên đã rời nhóm nên giao việc của họ đã kết thúc."));

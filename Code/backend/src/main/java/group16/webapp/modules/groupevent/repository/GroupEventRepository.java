@@ -25,6 +25,16 @@ public interface GroupEventRepository extends JpaRepository<GroupEvent, Long> {
     @Query("select e from GroupEvent e where e.id = :id")
     Optional<GroupEvent> findForUpdate(@Param("id") Long id);
 
+    /**
+     * SCHEDULED events of a group that have not ended, FOR UPDATE in id order (audit TGE-03: cancelled when the last
+     * member leaves, with the group row already locked).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from GroupEvent e where e.groupId = :groupId "
+            + "and e.status = group16.webapp.modules.groupevent.api.GroupEventStatus.SCHEDULED "
+            + "and e.endAt > :now order by e.id")
+    List<GroupEvent> findOpenForUpdate(@Param("groupId") Long groupId, @Param("now") Instant now);
+
     /** The Leader's list: newest first, stable order. */
     Page<GroupEvent> findByGroupId(Long groupId, Pageable pageable);
 
