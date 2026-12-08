@@ -25,7 +25,7 @@ class TaskDraftJsonSchemaTests {
 				    "deadline": { "type": "string", "format": "date-time" },
 				    "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
 				    "category": { "type": "string", "enum": ["STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER"] },
-				    "estimatedDurationMinutes": { "type": "integer", "minimum": 1 },
+				    "estimatedDurationMinutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
 				    "estimatedDurationGuessed": { "type": "boolean" }
 				  },
 				  "additionalProperties": false

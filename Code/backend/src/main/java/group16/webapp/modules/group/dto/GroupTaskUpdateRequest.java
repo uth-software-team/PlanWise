@@ -4,8 +4,10 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import group16.webapp.modules.task.api.ReferenceLink;
 import group16.webapp.modules.task.api.TaskCategory;
+import group16.webapp.modules.task.api.TaskLimits;
 import group16.webapp.modules.task.api.TaskPriority;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -61,6 +63,7 @@ public class GroupTaskUpdateRequest {
 
     @NotNull
     @Positive
+    @Max(TaskLimits.ESTIMATED_DURATION_MAX_MINUTES)
     private Integer estimatedDurationMinutes;
 
     @NotNull
