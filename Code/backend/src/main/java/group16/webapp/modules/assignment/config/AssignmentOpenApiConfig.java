@@ -7,7 +7,6 @@ import org.springframework.context.annotation.Configuration;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Makes the generated schema of {@code AssignmentCreateRequest} express the runtime rule that annotations cannot:
@@ -25,7 +24,7 @@ public class AssignmentOpenApiConfig {
             if (openApi.getComponents() == null) {
                 return;
             }
-            Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+            var schemas = openApi.getComponents().getSchemas();
             Schema<?> schema = schemas == null ? null : schemas.get(CREATE_REQUEST_SCHEMA);
             if (schema == null) {
                 return;
