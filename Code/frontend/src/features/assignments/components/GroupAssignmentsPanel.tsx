@@ -23,6 +23,7 @@ import {
   canCancelTask,
   canReassignTask,
   canReopen,
+  canReopenTask,
   canRevoke,
   isValidAssignmentId,
   labelOf,
@@ -35,6 +36,7 @@ import {
   openAssignments,
   refreshAssignments,
   reopenAssignment,
+  reopenTask,
   revokeAssignment,
   useGroupAssignments,
   type LifecycleFailure,
@@ -110,7 +112,7 @@ type PanelProps = {
   onAssignOpenChange: (open: boolean) => void
 }
 
-type ActiveAction = 'revoke' | 'reopen' | 'cancel' | 'reassign' | null
+type ActiveAction = 'revoke' | 'reopen' | 'reopenTask' | 'cancel' | 'reassign' | null
 
 type RowAction = {
   kind: Exclude<ActiveAction, null>
@@ -137,6 +139,14 @@ function eligibleActionsFor(
   if (canReopen(assignment)) {
     actions.push({
       kind: 'reopen',
+      label: i18n.t('groupAssignmentsPanel.moLai'),
+      ariaLabel: i18n.t('groupAssignmentsPanel.moLaiCongViecTitle', { title }).trim(),
+      icon: RotateCcw,
+    })
+  }
+  if (canReopenTask(assignment, allAssignments)) {
+    actions.push({
+      kind: 'reopenTask',
       label: i18n.t('groupAssignmentsPanel.moLai'),
       ariaLabel: i18n.t('groupAssignmentsPanel.moLaiCongViecTitle', { title }).trim(),
       icon: RotateCcw,
@@ -511,6 +521,38 @@ export function GroupAssignmentsPanel({
               <Trans
                 i18nKey="groupAssignmentsPanel.reopenConfirm"
                 values={{ title: target.task?.title, name: nameOf(target.assigneeUserId) }}
+                components={{ b: <strong className="font-semibold" /> }}
+              />
+            </p>
+          </ReasonActionDialog>
+
+          <ReasonActionDialog
+            open={activeAction === 'reopenTask'}
+            onOpenChange={(open) => {
+              if (!open) setActiveAction(null)
+            }}
+            title={t('groupAssignmentsPanel.moLaiCongViec')}
+            reasonLabel={t('groupAssignmentsPanel.lyDoMoLai')}
+            reasonPlaceholder={t('groupAssignmentsPanel.nhapLyDoCanLam')}
+            emptyReasonError={t('groupAssignmentsPanel.vuiLongNhapLyDo2')}
+            confirmLabel={t('groupAssignmentsPanel.moLai')}
+            busy={pendingWrite}
+            focusFallback={headingElement}
+            onConfirm={async (reason) => {
+              const taskId = target.task?.taskId
+              const version = target.task?.taskVersion
+              if (taskId === undefined || version === undefined) {
+                return t('groupAssignmentsPanel.thieuThongTinCongViec')
+              }
+              const result = await reopenTask(taskId, reason, version)
+              if (result.status === 'ok') setNotice('reopened')
+              return lifecycleMessage(result, t('groupAssignmentsPanel.vuiLongNhapLyDo2'))
+            }}
+          >
+            <p className="text-sm text-foreground">
+              <Trans
+                i18nKey="groupAssignmentsPanel.reopenTaskConfirm"
+                values={{ title: target.task?.title }}
                 components={{ b: <strong className="font-semibold" /> }}
               />
             </p>

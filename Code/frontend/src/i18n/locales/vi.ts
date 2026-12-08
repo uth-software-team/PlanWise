@@ -643,6 +643,8 @@ export const vi = {
     vuiLongNhapLyDo2: 'Vui lòng nhập lý do mở lại.',
     thieuPhienBanCongViec: 'Thiếu phiên bản công việc. Hãy tải lại danh sách.',
     reopenConfirm: 'Mở lại công việc <b>{{title}}</b> của {{name}} về trạng thái cần làm?',
+    reopenTaskConfirm:
+      'Người được giao công việc <b>{{title}}</b> không còn nhận việc này. Mở lại về trạng thái cần làm để giao lại?',
     huyCongViec: 'Hủy công việc',
     lyDoHuy: 'Lý do hủy',
     nhapLyDoHuyCong: 'Nhập lý do hủy công việc...',
@@ -1137,6 +1139,8 @@ export const vi = {
     seTroThanhTruong: 'sẽ trở thành trưởng nhóm.',
     banLaTruongNhomVa:
       'Bạn là trưởng nhóm và chưa có thành viên nào nhận được quyền. Hãy thêm thành viên trước, rồi rời nhóm.',
+    banLaThanhVienDuyNhat:
+      'Bạn là thành viên duy nhất của nhóm “{{groupGroupName}}”. Khi bạn rời đi, nhóm sẽ không còn ai: lời mời đang chờ bị thu hồi, sự kiện nhóm chưa kết thúc bị hủy và không ai có thể quay lại nhóm này.',
     dong: 'Đóng',
     huy: 'Hủy',
     dangXuLy: 'Đang xử lý…',
@@ -1591,6 +1595,8 @@ export const vi = {
     khongKetNoiDuocMay: 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.',
     banCoLichBanTrung: 'Bạn có lịch bận trùng vào khung giờ này nên chưa thể xác nhận tham gia.',
     suKienDaBiHuy: 'Sự kiện đã bị hủy hoặc đã kết thúc.',
+    suKienDaBatDau:
+      'Sự kiện đã bắt đầu nên không thể chấp nhận nữa. Bạn vẫn có thể từ chối cho đến khi sự kiện kết thúc.',
     banKhongConQuyenPhan: 'Bạn không còn quyền phản hồi lời mời sự kiện này.',
     khongTimThaySuKien: 'Không tìm thấy sự kiện.',
     khongPhanHoiDuocSu: 'Không phản hồi được sự kiện ({{errorStatus}}). Vui lòng thử lại.',
@@ -1780,6 +1786,7 @@ export const vi = {
       'Không thể mời người này: đó là bạn, người này đã là thành viên, hoặc đã có lời mời đang chờ phản hồi.',
     banKhongConQuyenMoi: 'Bạn không còn quyền mời thành viên. Thông tin đã được tải lại.',
     khongGuiDuocLoiMoi: 'Không gửi được lời mời ({{errorStatus}}). Vui lòng thử lại.',
+    moiQuaNhieu: 'Bạn đã gửi quá nhiều lời mời trong một giờ. Vui lòng thử lại sau.',
     loiMoiKhongConO: 'Lời mời không còn ở trạng thái chờ phản hồi. Danh sách đã được tải lại.',
     khongTimThayLoiMoi: 'Không tìm thấy lời mời. Danh sách đã được tải lại.',
     banKhongConQuyenThu: 'Bạn không còn quyền thu hồi lời mời. Thông tin đã được tải lại.',

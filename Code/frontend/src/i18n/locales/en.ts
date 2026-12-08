@@ -645,6 +645,8 @@ export const en = {
     vuiLongNhapLyDo2: 'Please enter a reason for reopening.',
     thieuPhienBanCongViec: 'The task version is missing. Reload the list.',
     reopenConfirm: 'Reopen task <b>{{title}}</b> from {{name}} back to the to-do status?',
+    reopenTaskConfirm:
+      'Task <b>{{title}}</b> no longer has an assignee. Reopen it to the to-do status so it can be reassigned?',
     huyCongViec: 'Cancel task',
     lyDoHuy: 'Reason for cancelling',
     nhapLyDoHuyCong: 'Enter the reason for cancelling the task...',
@@ -1142,6 +1144,8 @@ export const en = {
     seTroThanhTruong: 'will become the group leader.',
     banLaTruongNhomVa:
       'You are the group leader and no member can take over yet. Add a member first, then leave the group.',
+    banLaThanhVienDuyNhat:
+      'You are the only member of the group "{{groupGroupName}}". When you leave, the group will have nobody left: pending invitations are revoked, group events that have not ended are cancelled and nobody can rejoin this group.',
     dong: 'Close',
     huy: 'Cancel',
     dangXuLy: 'Processing…',
@@ -1604,6 +1608,8 @@ export const en = {
     banCoLichBanTrung:
       'You have a busy event overlapping this time slot, so you cannot confirm attendance yet.',
     suKienDaBiHuy: 'The event was cancelled or has ended.',
+    suKienDaBatDau:
+      'The event has already started, so it can no longer be accepted. You can still decline until it ends.',
     banKhongConQuyenPhan: 'You can no longer respond to this event invitation.',
     khongTimThaySuKien: 'Event not found.',
     khongPhanHoiDuocSu: 'Could not respond to the event ({{errorStatus}}). Please try again.',
@@ -1796,6 +1802,7 @@ export const en = {
       'This person cannot be invited: it is you, they are already a member, or they already have a pending invitation.',
     banKhongConQuyenMoi: 'You can no longer invite members. The information was reloaded.',
     khongGuiDuocLoiMoi: 'Could not send the invitation ({{errorStatus}}). Please try again.',
+    moiQuaNhieu: 'You have sent too many invitations in the last hour. Please try again later.',
     loiMoiKhongConO: 'The invitation is no longer pending. The list was reloaded.',
     khongTimThayLoiMoi: 'Invitation not found. The list was reloaded.',
     banKhongConQuyenThu: 'You can no longer revoke invitations. The information was reloaded.',

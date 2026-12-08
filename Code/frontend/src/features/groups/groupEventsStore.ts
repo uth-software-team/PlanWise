@@ -669,6 +669,10 @@ export function eventActionErrorMessage(
     if (reason === 'BUSY_CONFLICT') {
       return i18n.t('groupEventsStore.banCoLichBanTrung')
     }
+    if (reason === 'EVENT_STARTED') {
+      // Audit TGE-11: ACCEPT only before the start; DECLINE stays possible until the end.
+      return i18n.t('groupEventsStore.suKienDaBatDau')
+    }
     if (error.status === 409 || error.code === 'DATA_CONFLICT') {
       return i18n.t('groupEventsStore.suKienDaBiHuy')
     }
