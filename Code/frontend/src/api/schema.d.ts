@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assignments/tasks/{taskId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reopenGroupTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assignments/{id}": {
         parameters: {
             query?: never;
@@ -444,7 +460,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The current LEADER (title, time, status and every response), the original organizer or an invitee with group access (description and url, contentVisible=true; an invitee also sees their own response). Anyone else, a withdrawn invitee or a former member: 403. */
+        /** @description The current LEADER (title, time, status and every response), the original organizer or an invitee with group access (description and url, contentVisible=true; an invitee also sees their own response). Another member of the group or a withdrawn invitee: 403. A caller who is not an ACTIVE member of the event's group (former member, outsider) gets 404, like an unknown id. */
         get: operations["get"];
         put?: never;
         post?: never;
@@ -480,7 +496,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description An invitee with group access accepts or declines. Repeating the same decision changes nothing. ACCEPT rechecks conflicts under the owner lock: 409 DATA_CONFLICT (data.reason BUSY_CONFLICT) when fixed events, committed sessions or another accepted event overlap. 409 when the event is cancelled or over. 403 when not invited, withdrawn or no longer in the group. */
+        /** @description An invitee with group access accepts or declines. Repeating the same decision changes nothing. ACCEPT is possible only before startAt: afterwards 409 DATA_CONFLICT (data.reason EVENT_STARTED); DECLINE stays possible until endAt. ACCEPT rechecks conflicts under the owner lock: 409 DATA_CONFLICT (data.reason BUSY_CONFLICT) when fixed events, committed sessions or another accepted event overlap. 409 when the event is cancelled or over. 403 when not invited, withdrawn or no longer in the group. */
         post: operations["respond"];
         delete?: never;
         options?: never;
@@ -632,7 +648,7 @@ export interface paths {
         /** @description ACTIVE LEADER only. The group's invitations in one state (default PENDING), newest first, with the recipient's identity. */
         get: operations["listGroupInvitations"];
         put?: never;
-        /** @description ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient. */
+        /** @description ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient. 429 TOO_MANY_REQUESTS after 20 attempts per inviting user per hour (every attempt counts, 404 and 409 included). */
         post: operations["invite"];
         delete?: never;
         options?: never;
@@ -749,7 +765,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Removal (userId is not the caller): ACTIVE LEADER only; expectedSuccessorUserId must be absent (400 INVALID_INPUT); the LEADER cannot be removed (409 DATA_CONFLICT). Self-leave (userId = caller): a MEMBER sends no expectedSuccessorUserId; the LEADER must send the group's successorUserId and that member becomes LEADER; 409 DATA_CONFLICT when the group has no successor. 409 STALE_VERSION, with no change, when the caller's role or the successor no longer matches. */
+        /** @description Removal (userId is not the caller): ACTIVE LEADER only; expectedSuccessorUserId must be absent (400 INVALID_INPUT); the LEADER cannot be removed (409 DATA_CONFLICT). Self-leave (userId = caller): a MEMBER sends no expectedSuccessorUserId; the LEADER must send the group's successorUserId and that member becomes LEADER. A LEADER who is the only ACTIVE member sends none and leaves: the group then has no member, the LEADER's pending invitations are revoked and the group's events that have not ended are cancelled; 409 DATA_CONFLICT when there is no successor but other ACTIVE members (inactive accounts) remain. 409 STALE_VERSION, with no change, when the caller's role or the successor no longer matches. */
         delete: operations["removeMember"];
         options?: never;
         head?: never;
@@ -2796,6 +2812,32 @@ export interface operations {
         };
     };
     cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentReopenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentTaskSummary"];
+                };
+            };
+        };
+    };
+    reopenGroupTask: {
         parameters: {
             query?: never;
             header?: never;
