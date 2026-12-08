@@ -1,6 +1,5 @@
 package group16.webapp.modules.groupevent.repository;
 
-import group16.webapp.modules.groupevent.api.InviteeStatus;
 import group16.webapp.modules.groupevent.entity.GroupEventInvitee;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;

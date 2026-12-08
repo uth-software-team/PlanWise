@@ -7,7 +7,6 @@ import org.springframework.context.annotation.Configuration;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Makes the generated schema of {@code FixedEventRequest} express which fields each recurrence type requires
@@ -24,7 +23,7 @@ public class FixedEventOpenApiConfig {
             if (openApi.getComponents() == null) {
                 return;
             }
-            Map<String, Schema> schemas = openApi.getComponents().getSchemas();
+            var schemas = openApi.getComponents().getSchemas();
             Schema<?> schema = schemas == null ? null : schemas.get(REQUEST_SCHEMA);
             if (schema == null) {
                 return;
