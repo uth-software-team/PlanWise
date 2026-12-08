@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import group16.webapp.common.ratelimit.RateLimiter;
 import group16.webapp.modules.auth.entity.User;
 import group16.webapp.modules.auth.repository.UserRepository;
 import group16.webapp.modules.auth.service.JwtService;
@@ -20,6 +21,7 @@ import group16.webapp.support.AuthenticatedMvcTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -27,6 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -57,10 +60,17 @@ class GroupInvitationControllerTests extends AuthenticatedMvcTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired
+	private RateLimiter rateLimiter;
+
+	@Value("${app.group.invitation-rate-limit.per-inviter-per-hour}")
+	private int invitesPerHour;
+
 	private final List<Long> extraUserIds = new ArrayList<>();
 
 	@AfterEach
 	void cleanUp() {
+		rateLimiter.reset();
 		jdbc.update("DELETE FROM notifications");
 		jdbc.update("DELETE FROM group_invitations");
 		memberRepository.deleteAllInBatch();
@@ -91,6 +101,29 @@ class GroupInvitationControllerTests extends AuthenticatedMvcTest {
 
 		assertThat(memberRepository.findByGroupIdAndUserId(group.getId(), target.getId())).isEmpty();
 		assertThat(notifications(target, "GROUP_INVITED", id)).isEqualTo(1);
+	}
+
+	/**
+	 * Audit TGE-02 (TV1 2026-12-08): every invite attempt of a LEADER counts, an unknown email (404) included; over
+	 * the hourly limit the request is 429 and nothing is saved or sent, whatever the email.
+	 */
+	@Test
+	void invitesOverTheHourlyLimitAre429AndUnknownEmailsCount() throws Exception {
+		User leader = leader();
+		TeamGroup group = seedGroup(leader);
+		User target = newUser("target@example.com");
+		for (int i = 0; i < invitesPerHour - 1; i++) {
+			assertThat(rateLimiter.tryAcquire("group-invite:" + leader.getId(), invitesPerHour, Duration.ofHours(1)))
+					.isTrue();
+		}
+
+		invite(group, "nobody@example.com").andExpect(status().isNotFound());
+		invite(group, "target@example.com").andExpect(status().isTooManyRequests())
+				.andExpect(jsonPath("$.code").value("TOO_MANY_REQUESTS"));
+		invite(group, "nobody@example.com").andExpect(status().isTooManyRequests());
+
+		assertThat(count("SELECT COUNT(*) FROM group_invitations")).isZero();
+		assertThat(count("SELECT COUNT(*) FROM notifications WHERE user_id = " + target.getId())).isZero();
 	}
 
 	@Test

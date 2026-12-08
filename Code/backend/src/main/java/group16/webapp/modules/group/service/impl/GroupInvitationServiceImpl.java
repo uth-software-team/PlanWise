@@ -3,6 +3,7 @@ package group16.webapp.modules.group.service.impl;
 import group16.webapp.common.dto.PageResponse;
 import group16.webapp.common.exception.AppException;
 import group16.webapp.common.exception.ErrorCode;
+import group16.webapp.common.ratelimit.RateLimiter;
 import group16.webapp.modules.auth.api.UserApi;
 import group16.webapp.modules.auth.api.UserSummary;
 import group16.webapp.modules.group.api.GroupRole;
@@ -19,6 +20,7 @@ import group16.webapp.modules.group.repository.TeamGroupRepository;
 import group16.webapp.modules.group.service.GroupInvitationService;
 import group16.webapp.modules.notification.api.NotificationApi;
 import group16.webapp.modules.notification.api.NotificationType;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -28,6 +30,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
@@ -45,6 +48,7 @@ import java.util.stream.Collectors;
 public class GroupInvitationServiceImpl implements GroupInvitationService {
 
     static final String REFERENCE_TYPE = "GROUP_INVITATION";
+    static final String RATE_LIMIT_KEY_PREFIX = "group-invite:";
 
     private static final Sort STABLE_ORDER = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
 
@@ -53,16 +57,22 @@ public class GroupInvitationServiceImpl implements GroupInvitationService {
     private final GroupMemberRepository memberRepository;
     private final UserApi userApi;
     private final NotificationApi notificationApi;
+    private final RateLimiter rateLimiter;
+    private final int invitesPerInviterPerHour;
 
     public GroupInvitationServiceImpl(GroupInvitationRepository invitationRepository,
                                       TeamGroupRepository groupRepository,
                                       GroupMemberRepository memberRepository, UserApi userApi,
-                                      NotificationApi notificationApi) {
+                                      NotificationApi notificationApi, RateLimiter rateLimiter,
+                                      @Value("${app.group.invitation-rate-limit.per-inviter-per-hour}")
+                                      int invitesPerInviterPerHour) {
         this.invitationRepository = invitationRepository;
         this.groupRepository = groupRepository;
         this.memberRepository = memberRepository;
         this.userApi = userApi;
         this.notificationApi = notificationApi;
+        this.rateLimiter = rateLimiter;
+        this.invitesPerInviterPerHour = invitesPerInviterPerHour;
     }
 
     @Override
@@ -71,6 +81,11 @@ public class GroupInvitationServiceImpl implements GroupInvitationService {
         requireActiveCaller(callerId);
         TeamGroup group = lockGroup(groupId);
         requireLeader(groupId, callerId);
+        // TGE-02 (TV1 2026-12-08): every attempt by the LEADER counts, unknown emails (404) and conflicts (409)
+        // included, so the 404/201 difference cannot be used to check many emails; over the limit 429.
+        if (!rateLimiter.tryAcquire(RATE_LIMIT_KEY_PREFIX + callerId, invitesPerInviterPerHour, Duration.ofHours(1))) {
+            throw new AppException(ErrorCode.TOO_MANY_REQUESTS);
+        }
         UserSummary target = userApi.findByEmail(request.email())
                 .filter(UserSummary::active)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
