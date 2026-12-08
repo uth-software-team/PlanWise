@@ -19,4 +19,10 @@ public interface TaskScheduleImpactListener {
      * are resolved. Ended and COMPLETED sessions are kept.
      */
     void taskDeleted(Long ownerUserId, Long taskId);
+
+    /**
+     * The personal task moved to {@code endStatus} (COMPLETED or CANCELLED) in the same transaction, after
+     * {@link #lockOwner} and the task row write: its time is released with the same policy as {@link #taskDeleted}.
+     */
+    void taskEnded(Long ownerUserId, Long taskId, TaskStatus endStatus);
 }

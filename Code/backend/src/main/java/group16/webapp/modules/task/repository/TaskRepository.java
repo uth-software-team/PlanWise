@@ -26,9 +26,6 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     @Query("select t.groupId from TaskEntity t where t.id = :id and t.deletedAt is null")
     Optional<Long> findGroupIdByIdAndDeletedAtIsNull(@Param("id") Long id);
 
-    /** Non-deleted group task (AS-03); personal tasks are excluded. */
-    Optional<TaskEntity> findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(Long id);
-
     /** Non-deleted group task with a PESSIMISTIC_WRITE lock (SELECT ... FOR UPDATE): rank 4 of the WP-3 lock order. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from TaskEntity t where t.id = :id and t.groupId is not null and t.deletedAt is null")

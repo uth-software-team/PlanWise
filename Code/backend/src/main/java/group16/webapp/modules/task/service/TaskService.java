@@ -7,6 +7,7 @@ import group16.webapp.modules.task.api.GroupTaskUpdateCommand;
 import group16.webapp.modules.task.api.GroupTaskUpdateResult;
 import group16.webapp.modules.task.api.GroupTaskView;
 import group16.webapp.modules.task.api.ReferenceLink;
+import group16.webapp.modules.task.api.TaskLimits;
 import group16.webapp.modules.task.api.TaskScheduleImpactListener;
 import group16.webapp.modules.task.entity.TaskReferenceLink;
 import group16.webapp.modules.task.repository.TaskReferenceLinkRepository;
@@ -221,11 +222,22 @@ public class TaskService implements TaskApi {
 
     @Transactional
     public TaskResponse changeStatus(Long userId, Long taskId, TaskStatusRequest request) {
+        // Audit TGE-01: same lock order as updateTask/deleteTask (owner schedule lock, then the task row), so ending a
+        // task and a Confirm of this owner are serialized; the time the task's sessions still occupy is released.
+        TaskScheduleImpactListener listener = impactListener();
+        if (listener != null) {
+            listener.lockOwner(userId);
+        }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
         checkVersion(entity, request.version());
+        TaskStatus previous = entity.getStatus();
 
         entity.setStatus(request.status());
         TaskEntity saved = taskRepository.saveAndFlush(entity);
+        boolean ended = saved.getStatus() == TaskStatus.COMPLETED || saved.getStatus() == TaskStatus.CANCELLED;
+        if (listener != null && ended && previous != saved.getStatus()) {
+            listener.taskEnded(userId, taskId, saved.getStatus());
+        }
         return toResponse(saved, Instant.now(clock));
     }
 
@@ -321,6 +333,9 @@ public class TaskService implements TaskApi {
         }
         if (command.estimatedDurationMinutes() <= 0) {
             content.error("estimatedDurationMinutes", "must be positive");
+        } else if (command.estimatedDurationMinutes() > TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) {
+            content.error("estimatedDurationMinutes",
+                    "must be at most " + TaskLimits.ESTIMATED_DURATION_MAX_MINUTES);
         }
         // Required for a new OTHER label, when switching to OTHER, and for an OTHER task that already has one;
         // an existing unlabeled OTHER task (legacy) stays editable without it.
@@ -405,22 +420,6 @@ public class TaskService implements TaskApi {
                 .toList();
     }
 
-    @Override
-    @Transactional
-    public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
-        TaskEntity entity = taskRepository.findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(taskId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (entity.getStatus() == TaskStatus.CANCELLED) {
-            // Only the LEADER may end a group task (A2); the assignee cannot reopen a cancelled one.
-            throw new AppException(ErrorCode.DATA_CONFLICT);
-        }
-        checkVersion(entity, expectedVersion);
-
-        entity.setStatus(status);
-        // The UPDATE carries "WHERE version = ?": a concurrent change that won fails here (409 STALE_VERSION).
-        return toSummary(taskRepository.saveAndFlush(entity));
-    }
-
     /** Locks the group task row and re-reads it, so a copy managed before the lock cannot hide a committed change. */
     private TaskEntity lockedGroupTask(Long taskId) {
         TaskEntity entity = taskRepository.findGroupTaskForUpdate(taskId)
@@ -442,7 +441,7 @@ public class TaskService implements TaskApi {
     public TaskSummary transitionGroupTask(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
                                            Integer expectedVersion) {
         TaskEntity entity = lockedGroupTask(taskId);
-        // Status first, like changeGroupTaskStatus: a task in the wrong state is 409 DATA_CONFLICT even for a stale
+        // Status first: a task in the wrong state is 409 DATA_CONFLICT even for a stale
         // version, so a retry of a transition that already happened is never mistaken for a fresh one.
         if (!allowedFrom.contains(entity.getStatus())) {
             throw new AppException(ErrorCode.DATA_CONFLICT);

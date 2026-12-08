@@ -20,6 +20,7 @@ import group16.webapp.modules.schedule.repository.ScheduleSessionRepository;
 import group16.webapp.modules.task.api.SchedulableTask;
 import group16.webapp.modules.task.api.TaskApi;
 import group16.webapp.modules.task.api.TaskScheduleImpactListener;
+import group16.webapp.modules.task.api.TaskStatus;
 import group16.webapp.modules.task.api.TaskSummary;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,9 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
 
     /** Cancel reason of the sessions and the draft of a deleted personal task (QA BUG-09). */
     static final String CANCEL_TASK_DELETED = "TASK_DELETED";
+    /** Cancel reasons of a personal task moved to COMPLETED or CANCELLED (audit TGE-01). */
+    static final String CANCEL_TASK_COMPLETED = "TASK_COMPLETED";
+    static final String CANCEL_TASK_CANCELLED = "TASK_CANCELLED";
 
     private final ScheduleSessionRepository sessionRepository;
     private final ScheduleProposalRepository proposalRepository;
@@ -121,12 +125,31 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void taskDeleted(Long ownerUserId, Long taskId) {
+        releaseTaskTime(ownerUserId, taskId, CANCEL_TASK_DELETED);
+    }
+
+    /**
+     * Audit TGE-01: a personal task moved to COMPLETED or CANCELLED. Same policy as {@link #taskDeleted}, with the
+     * reason TASK_COMPLETED or TASK_CANCELLED (the codes the group-task lifecycle uses).
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void taskEnded(Long ownerUserId, Long taskId, TaskStatus endStatus) {
+        String reason = switch (endStatus) {
+            case COMPLETED -> CANCEL_TASK_COMPLETED;
+            case CANCELLED -> CANCEL_TASK_CANCELLED;
+            default -> throw new IllegalArgumentException("Not an end status: " + endStatus);
+        };
+        releaseTaskTime(ownerUserId, taskId, reason);
+    }
+
+    private void releaseTaskTime(Long ownerUserId, Long taskId, String reason) {
         Instant now = Instant.now(clock);
         Optional<ScheduleProposal> draft = proposalRepository.findActiveForUpdate(ownerUserId);
         List<Long> cancelledIds = new ArrayList<>();
         for (ScheduleSession s : sessionRepository.findByUserIdAndTaskIdAndAssignmentIdIsNullAndStatusAndEndAtGreaterThan(
                 ownerUserId, taskId, SessionStatus.CONFIRMED, now)) {
-            s.cancel(CANCEL_TASK_DELETED, now);
+            s.cancel(reason, now);
             sessionRepository.save(s);
             cancelledIds.add(s.getId());
         }
@@ -137,11 +160,11 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
             if (affected) {
                 for (ScheduleSession s : proposed) {
                     if (s.getStatus() == SessionStatus.PROPOSED) {
-                        s.cancel(CANCEL_TASK_DELETED, now);
+                        s.cancel(reason, now);
                         sessionRepository.save(s);
                     }
                 }
-                draft.get().cancel(CANCEL_TASK_DELETED);
+                draft.get().cancel(reason);
                 proposalRepository.save(draft.get());
             }
         }
