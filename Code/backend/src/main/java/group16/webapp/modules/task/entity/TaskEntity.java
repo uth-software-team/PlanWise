@@ -24,6 +24,13 @@ public class TaskEntity extends AuditableEntity {
     @Column(name = "group_id")
     private Long groupId;
 
+    /**
+     * Direct parent (V24); null for a root task. Must have the same scope as the parent (same owner and personal, or
+     * the same group). Not enforced yet: no constraint in the database, checked by the service from PR-T03.
+     */
+    @Column(name = "parent_task_id")
+    private Long parentTaskId;
+
     @Column(name = "title", nullable = false, length = 255)
     private String title;
 
@@ -80,6 +87,14 @@ public class TaskEntity extends AuditableEntity {
 
     public void setGroupId(Long groupId) {
         this.groupId = groupId;
+    }
+
+    public Long getParentTaskId() {
+        return parentTaskId;
+    }
+
+    public void setParentTaskId(Long parentTaskId) {
+        this.parentTaskId = parentTaskId;
     }
 
     public String getTitle() {
