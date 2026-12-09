@@ -31,6 +31,7 @@ import {
   useAcceptedTasks,
   type ChangeResult,
 } from '../acceptedTasksStore'
+import { hierarchyErrorText } from '@/features/groups/groupTaskHierarchy'
 
 export const ACCEPTED_HEADING_ID = 'accepted-heading'
 
@@ -53,7 +54,10 @@ function resultMessage(result: ChangeResult, title: string): string | null {
       })
     case 'error':
       return result.error instanceof ApiError
-        ? i18n.t('acceptedTasksSection.khongDoiDuocTrangThai', { errorStatus: result.error.status })
+        ? (hierarchyErrorText(result.error) ??
+            i18n.t('acceptedTasksSection.khongDoiDuocTrangThai', {
+              errorStatus: result.error.status,
+            }))
         : networkMessage()
     case 'recovered': {
       if (result.outcome === 'unknown') {
@@ -62,6 +66,9 @@ function resultMessage(result: ChangeResult, title: string): string | null {
       if (result.outcome === 'gone') {
         return i18n.t('acceptedTasksSection.titleKhongConDuocGiao', { title })
       }
+      // A parent completed too early (PARENT_NOT_ELIGIBLE / TASK_HAS_OPEN_CHILDREN) keeps its own text.
+      const hierarchy = hierarchyErrorText(result.error)
+      if (hierarchy) return hierarchy
       const stale = result.error instanceof ApiError && result.error.code === 'STALE_VERSION'
       return stale
         ? i18n.t('acceptedTasksSection.titleVuaDuocCapNhat', { title })

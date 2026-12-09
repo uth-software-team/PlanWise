@@ -922,6 +922,31 @@ export const vi = {
     nhanHienThiTuyChon: 'Nhãn hiển thị (tùy chọn)',
     viDuTaiLieuDac: 'Ví dụ: Tài liệu đặc tả',
   },
+  groupTaskHierarchy: {
+    childOf: 'Việc con của: {{title}}',
+    childOfId: 'Việc con của công việc #{{id}}',
+    progressLabel: 'Tiến độ việc con',
+    progressText: '{{completed}}/{{total}} việc con hoàn thành ({{percent}}%)',
+    progressCancelled: '{{count}} việc con đã hủy',
+    eligibleHint: 'Có thể hoàn thành: không còn việc con nào đang mở.',
+    notEligibleHint:
+      'Chỉ hoàn thành được khi có ít nhất một việc con đã xong và không còn việc con đang mở.',
+    parentField: 'Công việc cha (tùy chọn)',
+    parentNone: '— Không có (công việc gốc) —',
+    parentLoading: 'Đang tải công việc của nhóm…',
+    parentLoadError: 'Không tải được công việc của nhóm, chỉ tạo được công việc gốc.',
+    parentHint:
+      'Việc con đầu tiên sẽ hủy các phiên chưa kết thúc của người đang làm công việc cha.',
+    parentTruncated: 'Chỉ hiện 100 công việc mới nhất.',
+    historyBecameParent: 'Trở thành công việc cha',
+    errParentNotEligible:
+      'Chỉ hoàn thành được khi có ít nhất một việc con đã xong và không còn việc con đang mở.',
+    errHasOpenChildren: 'Hãy hoàn thành hoặc hủy các việc con đang mở trước.',
+    errHasChildren: 'Công việc này còn việc con.',
+    errParentFrozen: 'Công việc cha đã hoàn thành hoặc đã hủy nên không nhận thêm việc con.',
+    errCycle: 'Không thể đặt một công việc dưới chính nó hoặc dưới việc con của nó.',
+    errDepth: 'Cây công việc sẽ quá sâu (tối đa 64 cấp).',
+  },
   groupTasksPanel: {
     khongDatHanChot: 'Không đặt hạn chót',
     deadlineLine: 'Hạn chót: {{deadline}}',

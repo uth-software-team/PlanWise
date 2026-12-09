@@ -46,6 +46,7 @@ import {
 import { AssignTaskDialog } from './AssignTaskDialog'
 import { ReasonActionDialog } from './ReasonActionDialog'
 import { ReassignTaskDialog } from './ReassignTaskDialog'
+import { hierarchyErrorText } from '@/features/groups/groupTaskHierarchy'
 
 const HEADING_ID = 'assignments-heading'
 
@@ -99,7 +100,8 @@ function lifecycleMessage(
   }
   if (result.status === 'busy') return i18n.t('groupAssignmentsPanel.dangCoThaoTacKhac')
   if (result.kind === 'other' && !(result.error instanceof ApiError)) return networkMessage()
-  return LIFECYCLE_TEXT[result.kind]
+  // Cancel/complete refused by the task hierarchy (e.g. open subtasks): say why, not a generic conflict.
+  return hierarchyErrorText(result.error) ?? LIFECYCLE_TEXT[result.kind]
 }
 
 type PanelProps = {

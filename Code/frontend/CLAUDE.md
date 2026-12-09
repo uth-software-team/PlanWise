@@ -76,6 +76,11 @@ Don't add other UI/state libraries without approval.
 - Same request rules as the pending inbox (`{token, epoch}`, newest GET wins, a PATCH is sent once). Confirmed PATCH → the item is replaced by the response (new version). 400/other 4xx → item unchanged (the select shows the stored status, so it snaps back). 403/404/409 (incl. `STALE_VERSION`)/5xx/network/unreadable 2xx → item locked, list reloaded by GET; locked until a successful reload.
 - Accepting in "Chờ phản hồi" and the page's "Tải lại" also reload "Đã nhận" (GET only).
 
+## Group task hierarchy (T07b, D19)
+- Group list/detail read `parentTaskId` and `progress` (`groupTasksApi.ts` drops unreadable values: a bad parent id = root, a bad progress = leaf); the list stays flat (no filter), a subtask shows "Việc con của: <title>" (title from the loaded page, else `#id`), a parent shows `GroupTaskProgress` and, while open, whether it can be completed. Nothing is derived in the FE.
+- LEADER "Giao việc mới" (`AssignTaskDialog`): optional "Công việc cha" select fed by the 100 newest group tasks (not COMPLETED/CANCELLED), loaded when the dialog opens; a failed load only hides it (root task). Sent as `newTask.parentTaskId` (`buildNewTask`, positive integer only).
+- The six hierarchy 409 codes get their own text (`groupTaskHierarchy.ts` `hierarchyErrorText`) in the create dialog, the assignee status change ("Đã nhận") and the LEADER lifecycle actions (cancel/reopen); other errors keep their texts. History event `TASK_BECAME_PARENT` = "Trở thành công việc cha". Checked by T40.
+
 ## Tasks (FE-TK-01)
 - `/tasks` → `features/tasks/components/TasksPage.tsx`: personal task list with server-side filters (`status`, `priority`, `deadlineFrom`, `deadlineTo`) and pagination.
 - DTO types derive from `components['schemas']` in `@/api/schema`; status/priority/overdue badges use semantic theme tokens (never raw palette classes).

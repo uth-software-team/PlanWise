@@ -10,6 +10,7 @@ type TaskSchema = Schemas['GroupTaskResponse']
 type DetailSchema = Schemas['GroupTaskDetailResponse']
 type PageSchema = Schemas['PageResponseGroupTaskResponse']
 type ReassignSchema = Schemas['Reassign']
+type ProgressSchema = Schemas['TaskProgressView']
 export type GroupTaskUpdateRequest = Schemas['GroupTaskUpdateRequest']
 export type GroupTaskStatusFilter = NonNullable<
   NonNullable<operations['listTasks_1']['parameters']['query']>['status']
@@ -47,6 +48,18 @@ export type GroupTask = Required<Pick<TaskSchema, 'id' | 'title' | 'priority' | 
   estimatedDurationMinutes: number
   /** Null while nobody (still an ACTIVE member) holds a PENDING/ACCEPTED assignment. */
   assignee: GroupTaskAssignee | null
+  /** Task hierarchy (PR-T04): null for a root task. */
+  parentTaskId: number | null
+  /** Progress from the direct children; null for a leaf (no live child). Never computed in the FE. */
+  progress: GroupTaskProgress | null
+}
+
+export interface GroupTaskProgress {
+  total: number
+  completed: number
+  cancelled: number
+  percent: number
+  completionEligible: boolean
 }
 
 export type GroupTaskDetail = GroupTask & {
@@ -98,6 +111,18 @@ function toReassign(raw: ReassignSchema | null | undefined): GroupTaskReassignRe
   }
 }
 
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+/** A progress the backend sent with every field readable, else null (shown as a leaf). */
+export function toProgress(raw: ProgressSchema | null | undefined): GroupTaskProgress | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { total, completed, cancelled, percent, completionEligible } = raw
+  if (!isCount(total) || total === 0 || !isCount(completed) || !isCount(cancelled)) return null
+  if (!isCount(percent) || percent > 100 || typeof completionEligible !== 'boolean') return null
+  return { total, completed, cancelled, percent, completionEligible }
+}
+
 /** Throws on a row without the fields the UI needs, so an unreadable response shows the error state. */
 function toTask(raw: TaskSchema | DetailSchema | null | undefined): GroupTask {
   if (
@@ -118,6 +143,13 @@ function toTask(raw: TaskSchema | DetailSchema | null | undefined): GroupTask {
     deadline: raw.deadline ?? null,
     estimatedDurationMinutes: raw.estimatedDurationMinutes,
     assignee: toAssignee(raw.assignee),
+    parentTaskId:
+      typeof raw.parentTaskId === 'number' &&
+      Number.isSafeInteger(raw.parentTaskId) &&
+      raw.parentTaskId > 0
+        ? raw.parentTaskId
+        : null,
+    progress: toProgress(raw.progress),
   }
 }
 

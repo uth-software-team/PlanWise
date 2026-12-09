@@ -309,6 +309,10 @@ export const HISTORY_EVENT_LABEL: Record<string, string> = {
   get MEMBERSHIP_ENDED() {
     return i18n.t('assignmentHistoryStore.ketThucTuCachThanh')
   },
+  /** PR-T04 (Q14): the task got its first subtask; its not-ended sessions were cancelled, nobody notified. */
+  get TASK_BECAME_PARENT() {
+    return i18n.t('groupTaskHierarchy.historyBecameParent')
+  },
 }
 
 export const HISTORY_REASON_LABEL: Record<string, string> = {
