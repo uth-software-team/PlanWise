@@ -5,8 +5,13 @@ import group16.webapp.modules.task.api.TaskPriority;
 import group16.webapp.modules.task.api.TaskStatus;
 
 import java.time.Instant;
+import java.util.List;
 
-/** Task as returned by the API (design doc TaskResponse). {@code overdue} is derived, never stored (BR-03). */
+/**
+ * Task as returned by the API (design doc TaskResponse). {@code overdue} is derived, never stored (BR-03).
+ * Task hierarchy (PR-T03): {@code parentTaskId} null = root; {@code progress} null = leaf (no live child);
+ * {@code ancestors} nearest first, only on single-task responses (get, create, move), null in lists.
+ */
 public record TaskResponse(
         Long id,
         Long groupId,
@@ -21,6 +26,9 @@ public record TaskResponse(
         boolean overdue,
         Integer version,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Long parentTaskId,
+        TaskProgressResponse progress,
+        List<TaskAncestorResponse> ancestors
 ) {
 }

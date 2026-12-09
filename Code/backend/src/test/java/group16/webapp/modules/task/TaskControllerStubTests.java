@@ -99,8 +99,11 @@ class TaskControllerStubTests extends AuthenticatedMvcTest {
                 .andExpect(jsonPath("$.paths['/v1/tasks/{id}'].delete.responses['204'].content").doesNotExist())
                 .andExpect(jsonPath("$.paths['/v1/tasks/{id}/status'].patch.responses['200'].content['*/*'].schema['$ref']")
                         .value("#/components/schemas/ApiResponseTaskResponse"))
+                .andExpect(jsonPath("$.paths['/v1/tasks/{id}/parent'].patch.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/ApiResponseTaskResponse"))
                 .andExpect(jsonPath("$.paths['/v1/tasks'].get.parameters[*].name")
-                        .value(contains("status", "priority", "deadlineFrom", "deadlineTo", "page", "size")));
+                        .value(contains("status", "priority", "deadlineFrom", "deadlineTo", "parentTaskId", "rootOnly",
+                                "page", "size")));
     }
 
     @Test

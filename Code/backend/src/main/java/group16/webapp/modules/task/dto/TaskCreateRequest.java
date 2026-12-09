@@ -13,7 +13,8 @@ import java.time.Instant;
 
 /**
  * New personal task (design doc TaskCreateRequest; BR-01, BR-02). The deadline is optional; a missing
- * description is stored as an empty string; new tasks start as TODO.
+ * description is stored as an empty string; new tasks start as TODO. {@code parentTaskId} (optional, PR-T03) creates the
+ * task as a subtask of one of the caller's personal tasks; null creates a root task.
  */
 public record TaskCreateRequest(
         @NotBlank @Size(max = 255) String title,
@@ -21,6 +22,13 @@ public record TaskCreateRequest(
         Instant deadline,
         @NotNull TaskPriority priority,
         @NotNull TaskCategory category,
-        @NotNull @Positive @Max(TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) Integer estimatedDurationMinutes
+        @NotNull @Positive @Max(TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) Integer estimatedDurationMinutes,
+        Long parentTaskId
 ) {
+
+    /** A root task (no parent). */
+    public TaskCreateRequest(String title, String description, Instant deadline, TaskPriority priority,
+                             TaskCategory category, Integer estimatedDurationMinutes) {
+        this(title, description, deadline, priority, category, estimatedDurationMinutes, null);
+    }
 }
