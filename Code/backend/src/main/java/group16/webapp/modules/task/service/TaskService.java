@@ -605,6 +605,24 @@ public class TaskService implements TaskApi {
         return taskRepository.findActiveIdsByGroupId(groupId);
     }
 
+    /** Ids per {@link TaskRepository#findParentIdsAmong} statement, far below the driver's 65535 bind parameters. */
+    private static final int PARENT_LOOKUP_CHUNK = 1000;
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> parentTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> ids = taskIds.stream().filter(Objects::nonNull).distinct().toList();
+        Set<Long> parents = new java.util.HashSet<>();
+        for (int from = 0; from < ids.size(); from += PARENT_LOOKUP_CHUNK) {
+            parents.addAll(taskRepository.findParentIdsAmong(
+                    ids.subList(from, Math.min(ids.size(), from + PARENT_LOOKUP_CHUNK))));
+        }
+        return parents;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<TaskSummary> personalTaskSummaries(Long userId) {

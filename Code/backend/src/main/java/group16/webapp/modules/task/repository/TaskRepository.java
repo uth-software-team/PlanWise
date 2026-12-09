@@ -83,8 +83,12 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     @Query("select t from TaskEntity t where t.id = :id and t.deletedAt is null")
     Optional<TaskEntity> findActiveForShare(@Param("id") Long id);
 
-    /** Task count per status of a group's non-deleted tasks (group dashboard). */
+    /**
+     * Task count per status of a group's non-deleted leaf tasks (group dashboard). A task with a live child is a
+     * parent (Q10) and is left out, so a parent and its children are not counted twice (Q6).
+     */
     @Query("select t.status, count(t) from TaskEntity t where t.groupId = :groupId and t.deletedAt is null "
+            + "and not exists (select 1 from TaskEntity c where c.parentTaskId = t.id and c.deletedAt is null) "
             + "group by t.status")
     List<Object[]> countByStatusForGroup(@Param("groupId") Long groupId);
 
@@ -97,6 +101,13 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
      */
     @Query("select count(t) from TaskEntity t where t.parentTaskId = :parentTaskId and t.deletedAt is null")
     long countLiveChildren(@Param("parentTaskId") Long parentTaskId);
+
+    /**
+     * The given ids that have at least one non-deleted child, i.e. the parents among them (Q10). One bind parameter
+     * per id: pass a bounded list (see {@link #childStats}); {@code TaskService.parentTaskIds} splits large sets.
+     */
+    @Query("select distinct t.parentTaskId from TaskEntity t where t.parentTaskId in :ids and t.deletedAt is null")
+    List<Long> findParentIdsAmong(@Param("ids") Collection<Long> ids);
 
     /**
      * Non-deleted direct children of each given parent, counted in one query: all of them, the COMPLETED ones and the

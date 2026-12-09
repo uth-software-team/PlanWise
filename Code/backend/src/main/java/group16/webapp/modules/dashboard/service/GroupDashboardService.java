@@ -13,7 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** WP-6a group dashboard. Any ACTIVE member of the group may read it (403 otherwise, 404 for a missing group). */
+/**
+ * WP-6a group dashboard. Any ACTIVE member of the group may read it (403 otherwise, 404 for a missing group). Task
+ * counts, the completion rate and the completions per member cover leaf tasks only (Q6, D19); workloads (open
+ * assignments per member) are unchanged by Q6.
+ */
 @Service
 public class GroupDashboardService {
 

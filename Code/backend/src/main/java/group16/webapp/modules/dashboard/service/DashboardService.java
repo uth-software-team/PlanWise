@@ -81,7 +81,9 @@ public class DashboardService {
 
     /**
      * BR-15: the caller's own personal tasks plus group tasks of ACCEPTED, still eligible assignments (the
-     * Assignment API applies D18 and the WP-4 admission rule), deduplicated by task id. Visibility is rechecked per
+     * Assignment API applies D18 and the WP-4 admission rule), deduplicated by task id, leaf tasks only (Q6: a task
+     * with a non-deleted child is a parent and is left out, so the summary and the drill-down list never count a
+     * parent and its children twice). Visibility is rechecked per
      * request through the Task and Assignment APIs; nothing is cached.
      */
     private Collection<TaskSummary> selectTasks(Long userId) {
@@ -104,6 +106,8 @@ public class DashboardService {
                 }
             }
         }
+        // Q6: leaf tasks only. A parent's progress comes from its children, which are counted themselves.
+        uniqueTasks.keySet().removeAll(taskApi.parentTaskIds(uniqueTasks.keySet()));
         return uniqueTasks.values();
     }
 }
