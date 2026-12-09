@@ -30,14 +30,13 @@ import java.util.Set;
  * children, so existing flat tasks behave as before.
  * <p>
  * The callers hold the locks: personal tasks run under the owner schedule lock (all tasks of one tree share the
- * owner). For group tasks only the row lock of the changed task is held, and the AS-03 complete and the assignment
- * reopen both lock the group FOR SHARE, so completing a parent and reopening its child do not exclude each other.
- * Parent and ancestor status and scope are read as scalars ({@code findLiveState}), never from a possibly stale
- * managed entity. The personal guarantee needs the schedule module's {@code TaskScheduleImpactListener} (it owns the
- * owner lock); it is always wired in the application, and a context without it has no such serialization.
- * Safe only while no group task has a child: <b>the PR that first lets a group task get a child (PR-T04) must add
- * the A′ lock in the same PR</b> (group FOR UPDATE for a parent's confirmation, then recheck), with a PostgreSQL race
- * test.
+ * owner). Group tasks follow A′ (PR-T04, Q12): every group status path holds the group at least FOR SHARE, a parent's
+ * completion holds it FOR UPDATE (chosen up front from a scalar read, rechecked under the lock), and a child is only
+ * created under the group FOR UPDATE; so completing a parent excludes a concurrent child reopen, completion or
+ * creation. Parent and ancestor status and scope are read as scalars ({@code findLiveState}), never from a possibly
+ * stale managed entity. The personal guarantee needs the schedule module's {@code TaskScheduleImpactListener} (it owns
+ * the owner lock); it is always wired in the application, and a context without it has no such serialization.
+ * There is no group move (PR-T04, Q-C): {@link #checkMove} still refuses group tasks.
  */
 @Service
 public class TaskHierarchyService {
@@ -127,13 +126,13 @@ public class TaskHierarchyService {
     /**
      * Guard of creating a task with the given scope (owner, group id or null) under {@code parentId}. An unknown,
      * deleted or out-of-scope parent is 404 (no existence leak); then frozen and depth. A null parent (a new root) is
-     * always allowed. Called by the personal create (PR-T03) under the owner lock.
+     * always allowed. Called by the personal create (PR-T03) under the owner lock and by the group create (PR-T04)
+     * under the group FOR UPDATE lock.
      */
     public void checkNewParent(Long ownerUserId, Long groupId, Long parentId) {
         if (parentId == null) {
             return; // a new root
         }
-        requirePersonalUntilGroupLock(groupId);
         LiveTaskState parent = requireParentInScope(ownerUserId, groupId, parentId);
         requireNotFrozen(parent);
         List<Long> parentAncestors = ancestorsOf(parent);
@@ -153,7 +152,7 @@ public class TaskHierarchyService {
         if (Objects.equals(newParentId, task.getParentTaskId())) {
             return;
         }
-        requirePersonalUntilGroupLock(task.getGroupId());
+        requirePersonalMove(task.getGroupId());
         // A move to root is one of the two repairs of a broken parent link (the other is deleting a leaf).
         requireParentNotFrozen(task, newParentId == null);
         if (newParentId == null) {
@@ -221,13 +220,12 @@ public class TaskHierarchyService {
     // ------------------------------------------------------------------------------------------------------ helpers
 
     /**
-     * Tripwire (review T01, TV1 2026-12-09): a group task may get a parent only together with the A′ lock (group FOR
-     * UPDATE for a parent's confirmation, then recheck), because the group status paths hold the group only FOR SHARE.
-     * PR-T04 removes this check in the same PR that adds A′ and its PostgreSQL race test.
+     * Tripwire: there is no group move (PR-T04, TV1 Q-C). A group move would need its own lock design (group FOR
+     * UPDATE, like the group create), so no caller may reach this with a group task until then.
      */
-    private static void requirePersonalUntilGroupLock(Long groupId) {
+    private static void requirePersonalMove(Long groupId) {
         if (groupId != null) {
-            throw new IllegalStateException("Group task hierarchy requires the A' lock (PR-T04)");
+            throw new IllegalStateException("Group task move is not supported");
         }
     }
 

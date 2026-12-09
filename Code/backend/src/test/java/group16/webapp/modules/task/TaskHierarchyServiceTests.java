@@ -357,12 +357,18 @@ class TaskHierarchyServiceTests {
     }
 
     @Test
-    void groupTasksCannotGetAParentBeforeTheGroupLockOfPrT04() {
+    void groupTasksCanGetAParentOfTheSameGroup_butAreNeverMoved() {
         TaskEntity groupParent = task(OWNER, GROUP, null, TaskStatus.TODO);
         TaskEntity groupTask = task(OWNER, GROUP, null, TaskStatus.TODO);
+        TaskEntity otherGroupTask = task(OWNER, GROUP + 1, null, TaskStatus.TODO);
+        TaskEntity personalTask = personal(null, TaskStatus.TODO);
 
-        assertThatThrownBy(() -> hierarchy.checkNewParent(OWNER, GROUP, groupParent.getId()))
-                .isInstanceOf(IllegalStateException.class);
+        // PR-T04: a group parent of the same group, created by any member (the owner of a group task is irrelevant).
+        assertThatCode(() -> hierarchy.checkNewParent(OTHER_OWNER, GROUP, groupParent.getId()))
+                .doesNotThrowAnyException();
+        assertRejected(() -> hierarchy.checkNewParent(OWNER, GROUP, otherGroupTask.getId()), ErrorCode.RESOURCE_NOT_FOUND);
+        assertRejected(() -> hierarchy.checkNewParent(OWNER, GROUP, personalTask.getId()), ErrorCode.RESOURCE_NOT_FOUND);
+        // No group move (TV1 Q-C): still the tripwire.
         assertThatThrownBy(() -> hierarchy.checkMove(groupTask, groupParent.getId()))
                 .isInstanceOf(IllegalStateException.class);
         // An edit that keeps the (null) parent of a group task, and a new group root, are not hierarchy writes.
