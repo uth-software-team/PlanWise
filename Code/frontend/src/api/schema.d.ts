@@ -1047,6 +1047,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/tasks/{id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["moveTask"];
+        trace?: never;
+    };
     "/v1/tasks/{id}/status": {
         parameters: {
             query?: never;
@@ -2082,8 +2098,11 @@ export interface components {
             estimatedDurationMinutes?: number;
             /** Format: int64 */
             id?: number;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            progress?: components["schemas"]["TaskProgressView"];
             reassign?: components["schemas"]["Reassign"];
             referenceLinks?: components["schemas"]["ReferenceLink"][];
             /** @enum {string} */
@@ -2100,8 +2119,11 @@ export interface components {
             estimatedDurationMinutes?: number;
             /** Format: int64 */
             id?: number;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            progress?: components["schemas"]["TaskProgressView"];
             /** @enum {string} */
             status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
             title?: string;
@@ -2197,6 +2219,11 @@ export interface components {
             estimatedDurationMinutes: number;
             /** Format: int64 */
             groupId: number;
+            /**
+             * Format: int64
+             * @description Task hierarchy (PR-T04): optional parent, a non-deleted task of the same group (else 404); a COMPLETED or CANCELLED parent is 409 PARENT_FROZEN, a too deep tree 409 HIERARCHY_DEPTH_EXCEEDED. The parent's first child cancels the sessions of the parent's assignee that have not ended, in progress included (TASK_BECAME_PARENT). Null or omitted creates a root task.
+             */
+            parentTaskId?: number;
             /** @enum {string} */
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             /** @description Ordered reference links, at most 10 (absolute http(s) URL up to 2048 characters, optional label up to 120); errors are keyed 'newTask.referenceLinks[i].url|label' */
@@ -2535,6 +2562,11 @@ export interface components {
             code?: "SESSION_OVERLAP" | "FIXED_EVENT_OVERLAP" | "OUTSIDE_AVAILABILITY" | "DEADLINE_EXCEEDED" | "PAST_TIME" | "DURATION_EXCEEDED" | "TASK_NOT_SCHEDULABLE" | "INVALID_TIME_RANGE";
             message?: string;
         };
+        TaskAncestorResponse: {
+            /** Format: int64 */
+            id?: number;
+            title?: string;
+        };
         TaskCreateRequest: {
             /** @enum {string} */
             category: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
@@ -2543,6 +2575,8 @@ export interface components {
             description?: string;
             /** Format: int32 */
             estimatedDurationMinutes: number;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             title: string;
@@ -2559,12 +2593,41 @@ export interface components {
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             title?: string;
         };
+        TaskMoveRequest: {
+            /** Format: int64 */
+            parentTaskId: number;
+            /** Format: int32 */
+            version: number;
+        };
         TaskParseRequest: {
             text: string;
+        };
+        TaskProgressResponse: {
+            /** Format: int32 */
+            cancelled?: number;
+            /** Format: int32 */
+            completed?: number;
+            completionEligible?: boolean;
+            /** Format: int32 */
+            percent?: number;
+            /** Format: int32 */
+            total?: number;
+        };
+        TaskProgressView: {
+            /** Format: int32 */
+            cancelled?: number;
+            /** Format: int32 */
+            completed?: number;
+            completionEligible?: boolean;
+            /** Format: int32 */
+            percent?: number;
+            /** Format: int32 */
+            total?: number;
         };
         TaskResponse: {
             /** Format: int32 */
             actualDurationMinutes?: number;
+            ancestors?: components["schemas"]["TaskAncestorResponse"][];
             /** @enum {string} */
             category?: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
             /** Format: date-time */
@@ -2579,8 +2642,11 @@ export interface components {
             /** Format: int64 */
             id?: number;
             overdue?: boolean;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            progress?: components["schemas"]["TaskProgressResponse"];
             /** @enum {string} */
             status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
             title?: string;
@@ -3877,6 +3943,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                parentTaskId?: number;
+                rootOnly?: boolean;
                 page?: number;
                 size?: number;
             };
@@ -4528,6 +4596,8 @@ export interface operations {
                 priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                 deadlineFrom?: string;
                 deadlineTo?: string;
+                parentTaskId?: number;
+                rootOnly?: boolean;
                 page?: number;
                 size?: number;
             };
@@ -4637,6 +4707,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    moveTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTaskResponse"];
+                };
             };
         };
     };
