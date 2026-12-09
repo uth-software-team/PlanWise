@@ -95,6 +95,14 @@ public interface TaskApi {
     List<TaskSummary> personalTaskSummaries(Long userId);
 
     /**
+     * Q6: the given task ids that are parents (at least one non-deleted child, Q10), any scope. Null or empty input
+     * gives an empty set. Used by the dashboards to count leaf tasks only.
+     */
+    default Set<Long> parentTaskIds(Collection<Long> taskIds) {
+        throw new UnsupportedOperationException("parentTaskIds");
+    }
+
+    /**
      * Non-deleted tasks of a group, any status, paged (WP-2b). The caller has already checked membership. Default
      * body only so existing test stand-ins of this interface keep compiling; {@code TaskService} overrides it.
      */
@@ -104,7 +112,7 @@ public interface TaskApi {
 
     /**
      * {@link #groupTasks(Long, Pageable)} restricted to one status; a null {@code status} means every status. The
-     * filter applies before pagination and uses the same task scope as {@link #groupStatusCounts}.
+     * filter applies before pagination. Parents are listed too, unlike {@link #groupStatusCounts} (leaves only).
      */
     default Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Pageable pageable) {
         return status == null ? groupTasks(groupId, pageable) : Page.empty(pageable);
@@ -133,7 +141,10 @@ public interface TaskApi {
         throw new UnsupportedOperationException("lockDeadlineState");
     }
 
-    /** WP-6a: task count per status of a group's non-deleted tasks; statuses without a task are absent. */
+    /**
+     * WP-6a: task count per status of a group's non-deleted leaf tasks (Q6: a task with a live child is left out);
+     * statuses without a task are absent.
+     */
     default Map<TaskStatus, Long> groupStatusCounts(Long groupId) {
         return Map.of();
     }
