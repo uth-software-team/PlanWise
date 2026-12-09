@@ -222,6 +222,7 @@ Tên mã lỗi theo hợp đồng API trong tài liệu thiết kế:
 - `INVALID_TIME_RANGE` (400): Khoảng thời gian sai (start ≥ end, sai ngày giờ…). `NO_AVAILABILITY_RULE` (400): chưa thiết lập thời gian rảnh nên không lập lịch được.
 - `CONSTRAINT_VIOLATION` (409): Lịch vi phạm Hard Constraint; `data` = `{ "conflicts": [ { "sessionId", "code", "message" } ] }` (xem bên dưới).
 - `ASSIGNMENT_ALREADY_ACTIVE` (409): Task đã có assignment PENDING/ACCEPTED (BR-04; mã do nhóm bổ sung).
+- Task Hierarchy (D19, TV1 duyệt 2026-12-09; chỉ xuất hiện khi task có cha/con, tức từ PR-T03): `PARENT_NOT_ELIGIBLE` (409, hoàn thành task cha khi chưa có con COMPLETED hoặc còn con đang mở), `TASK_HAS_OPEN_CHILDREN` (409, hủy task cha còn con đang mở), `TASK_HAS_CHILDREN` (409, xóa task còn con), `PARENT_FROZEN` (409, thay đổi dưới task cha COMPLETED/CANCELLED), `HIERARCHY_CYCLE` (409), `HIERARCHY_DEPTH_EXCEEDED` (409, quá 64 tầng). Ngoài ra `DATA_CONFLICT` (409) còn có nghĩa link cha/con trong DB bị hỏng (cha đã xóa, không tồn tại hoặc khác phạm vi, chuỗi vòng/quá sâu; server ghi log cảnh báo chỉ có id): TV1 sửa dữ liệu. Đường gỡ qua API: từ PR-T01 chỉ xóa được task lá; chuyển task về gốc (cách gỡ duy nhất cho task còn con) dùng được khi PR-T03 có endpoint move.
 - `AI_UNAVAILABLE` (503): Gemini lỗi / timeout / JSON sai — người dùng chuyển sang nhập tay.
 - `NOT_IMPLEMENTED` (501): **Chỉ dùng cho controller stub** trong contract PR; phải hết trước khi freeze backend.
 

@@ -41,6 +41,20 @@ public enum ErrorCode {
     /** data = ConflictErrorResponse { conflicts: [ { sessionId, code: ConflictCode, message } ] }. */
     CONSTRAINT_VIOLATION(HttpStatus.CONFLICT, "The schedule violates one or more constraints"),
 
+    // ---- Task hierarchy (D19, design v4, TV1 2026-12-09) ----
+    /** COMPLETED on a parent whose live children are not all COMPLETED/CANCELLED, or all CANCELLED (Q1, Q2). */
+    PARENT_NOT_ELIGIBLE(HttpStatus.CONFLICT, "This task needs at least one completed subtask and no open subtasks"),
+    /** CANCELLED on a parent that still has a TODO or IN_PROGRESS child (Q3). */
+    TASK_HAS_OPEN_CHILDREN(HttpStatus.CONFLICT, "Finish or cancel the open subtasks first"),
+    /** Delete of a task that still has live children: a tree is deleted from the leaves up (Q9). */
+    TASK_HAS_CHILDREN(HttpStatus.CONFLICT, "Delete the subtasks of this task first"),
+    /** Change under a COMPLETED or CANCELLED parent: its direct children are frozen (Q11). */
+    PARENT_FROZEN(HttpStatus.CONFLICT, "The parent task is completed or cancelled"),
+    /** The new parent is the task itself or one of its descendants. */
+    HIERARCHY_CYCLE(HttpStatus.CONFLICT, "A task cannot be placed under itself or its subtasks"),
+    /** The tree would be deeper than {@code TaskLimits.HIERARCHY_MAX_DEPTH} levels (Q8). */
+    HIERARCHY_DEPTH_EXCEEDED(HttpStatus.CONFLICT, "The task tree would be too deep"),
+
     // ---- Assignment ----
     /** BR-04: a task may have at most one PENDING/ACCEPTED assignment (team addition, not in the design doc). */
     ASSIGNMENT_ALREADY_ACTIVE(HttpStatus.CONFLICT, "This task already has an active assignment"),

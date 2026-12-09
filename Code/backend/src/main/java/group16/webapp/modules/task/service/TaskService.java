@@ -59,6 +59,7 @@ public class TaskService implements TaskApi {
 
     private final TaskRepository taskRepository;
     private final TaskReferenceLinkRepository linkRepository;
+    private final TaskHierarchyService hierarchy;
     private final Clock clock;
 
     /** Schedule module callback (WP-5); null in plain unit tests and until the schedule module is wired. */
@@ -69,13 +70,16 @@ public class TaskService implements TaskApi {
     private EntityManager entityManager;
 
     @Autowired
-    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository) {
-        this(taskRepository, linkRepository, Clock.systemUTC());
+    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository,
+                       TaskHierarchyService hierarchy) {
+        this(taskRepository, linkRepository, hierarchy, Clock.systemUTC());
     }
 
-    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository, Clock clock) {
+    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository,
+                       TaskHierarchyService hierarchy, Clock clock) {
         this.taskRepository = taskRepository;
         this.linkRepository = linkRepository;
+        this.hierarchy = hierarchy;
         this.clock = clock;
     }
 
@@ -213,6 +217,8 @@ public class TaskService implements TaskApi {
             listener.lockOwner(userId);
         }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        // Task hierarchy (Q9, Q11): only a leaf whose parent is not frozen; checked under the owner lock.
+        hierarchy.checkDelete(entity);
         entity.setDeletedAt(Instant.now(clock));
         taskRepository.saveAndFlush(entity);
         if (listener != null) {
@@ -230,6 +236,8 @@ public class TaskService implements TaskApi {
         }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
         checkVersion(entity, request.version());
+        // Task hierarchy (Q1–Q4, Q11): checked under the owner lock, which every task of the tree shares.
+        hierarchy.checkStatusChange(entity, request.status());
         TaskStatus previous = entity.getStatus();
 
         entity.setStatus(request.status());
@@ -449,6 +457,9 @@ public class TaskService implements TaskApi {
         if (expectedVersion != null) {
             checkVersion(entity, expectedVersion);
         }
+        // Task hierarchy (Q1–Q4, Q11). Race-free only while no group task has a child: PR-T04 must add A′ (see
+        // TaskHierarchyService) in the same PR that lets a group task get one.
+        hierarchy.checkStatusChange(entity, to);
         entity.setStatus(to);
         return toSummary(taskRepository.saveAndFlush(entity));
     }

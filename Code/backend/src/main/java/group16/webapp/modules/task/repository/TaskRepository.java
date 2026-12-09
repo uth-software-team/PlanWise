@@ -119,6 +119,34 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
             """)
     List<ChildStats> childStats(@Param("parentIds") Collection<Long> parentIds);
 
+    /**
+     * Status and scope of a non-deleted task, read as scalars straight from the database: unlike an entity query it
+     * never returns a stale copy already managed in the persistence context (hierarchy guards, PR-T01 review).
+     */
+    @Query("""
+            select t.id as id, t.status as status, t.ownerUserId as ownerUserId, t.groupId as groupId
+            from TaskEntity t where t.id = :id and t.deletedAt is null
+            """)
+    Optional<LiveTaskState> findLiveState(@Param("id") Long id);
+
+    /** {@link #findLiveState} for several ids; deleted or missing ids are absent. Pass a bounded list. */
+    @Query("""
+            select t.id as id, t.status as status, t.ownerUserId as ownerUserId, t.groupId as groupId
+            from TaskEntity t where t.id in :ids and t.deletedAt is null
+            """)
+    List<LiveTaskState> findLiveStates(@Param("ids") Collection<Long> ids);
+
+    /** One row of {@link #findLiveState}. */
+    interface LiveTaskState {
+        Long getId();
+
+        TaskStatus getStatus();
+
+        Long getOwnerUserId();
+
+        Long getGroupId();
+    }
+
     /** One row of {@link #childStats}. */
     interface ChildStats {
         Long getParentTaskId();

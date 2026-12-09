@@ -26,7 +26,8 @@ public class TaskEntity extends AuditableEntity {
 
     /**
      * Direct parent (V24); null for a root task. Must have the same scope as the parent (same owner and personal, or
-     * the same group). Not enforced yet: no constraint in the database, checked by the service from PR-T03.
+     * the same group). No constraint in the database: {@code TaskHierarchyService} checks it (PR-T01); the API writes
+     * this column from PR-T03.
      */
     @Column(name = "parent_task_id")
     private Long parentTaskId;
