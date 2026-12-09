@@ -58,7 +58,8 @@ export interface GroupTaskProgress {
   total: number
   completed: number
   cancelled: number
-  percent: number
+  /** completed / (total - cancelled); null when every child is CANCELLED (Q2). */
+  percent: number | null
   completionEligible: boolean
 }
 
@@ -114,13 +115,25 @@ function toReassign(raw: ReassignSchema | null | undefined): GroupTaskReassignRe
 const isCount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
-/** A progress the backend sent with every field readable, else null (shown as a leaf). */
+/**
+ * A progress the backend sent with consistent fields, else null (shown as a leaf). `percent` is null exactly when
+ * every child is CANCELLED (Q2); the generated type has no null, so it is read as unknown.
+ */
 export function toProgress(raw: ProgressSchema | null | undefined): GroupTaskProgress | null {
   if (!raw || typeof raw !== 'object') return null
-  const { total, completed, cancelled, percent, completionEligible } = raw
+  const { total, completed, cancelled, completionEligible } = raw
+  const percent: unknown = raw.percent
   if (!isCount(total) || total === 0 || !isCount(completed) || !isCount(cancelled)) return null
-  if (!isCount(percent) || percent > 100 || typeof completionEligible !== 'boolean') return null
-  return { total, completed, cancelled, percent, completionEligible }
+  if (completed + cancelled > total || typeof completionEligible !== 'boolean') return null
+  const allCancelled = cancelled === total
+  if (allCancelled ? percent !== null : !isCount(percent) || percent > 100) return null
+  return {
+    total,
+    completed,
+    cancelled,
+    percent: allCancelled ? null : (percent as number),
+    completionEligible,
+  }
 }
 
 /** Throws on a row without the fields the UI needs, so an unreadable response shows the error state. */

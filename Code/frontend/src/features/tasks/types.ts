@@ -9,8 +9,13 @@ export type TaskCategory = NonNullable<SchemaTaskResponse['category']>
 export type TaskStatus = NonNullable<SchemaTaskResponse['status']>
 export type TaskStatusRequest = Schemas['TaskStatusRequest']
 
-/** Progress of a parent from its direct children (D19); null on a leaf. */
-export type TaskProgress = Required<Schemas['TaskProgressResponse']>
+/**
+ * Progress of a parent from its direct children (D19); null on a leaf. `percent` = completed / (total - cancelled),
+ * null when every child is CANCELLED (Q2): the generated schema has no null, so it is typed by hand.
+ */
+export type TaskProgress = Omit<Required<Schemas['TaskProgressResponse']>, 'percent'> & {
+  percent: number | null
+}
 /** One ancestor of a task; the backend sends them nearest first. */
 export type TaskAncestor = Required<Schemas['TaskAncestorResponse']>
 

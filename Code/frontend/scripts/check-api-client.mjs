@@ -45,6 +45,8 @@
 //         re-read the proposal by its ID only (write never resent; gone → dropped + Calendar reload), edit reasons of a
 //         409 CONSTRAINT_VIOLATION kept for the form, rejected-Confirm conflicts cleared by a successful Calendar load,
 //         and a failed refresh keeps the last active conflicts of the same range marked outdated.
+//     T41 subtask progress (T07c): text over children not cancelled, every child cancelled (percent null) shown as "—"
+//         with an empty bar, group progress kept with a null percent only when all children are cancelled.
 //     T40 group task hierarchy (T07b): parentTaskId/progress read from the group list (unreadable values dropped), the
 //         parent line, parent candidates, newTask.parentTaskId, hierarchy 409 texts, TASK_BECAME_PARENT history label.
 //     T35 AI assistant chat (phase 1): USER/ADVICE/DATA wire messages (DATA text never sent), history trimming
@@ -11206,6 +11208,56 @@ async function unitChecks() {
     )
 
     await check(
+      'T41',
+      'subtask progress (T07c): count over children not cancelled, every child cancelled = percent null shown as —',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksApi } = await load(server)
+        const h = await server.ssrLoadModule('/src/features/tasks/hierarchy.ts')
+        const allCancelled = {
+          total: 2,
+          completed: 0,
+          cancelled: 2,
+          percent: null,
+          completionEligible: false,
+        }
+        expectEqual(h.progressText(allCancelled), '— (cả 2 việc con đã hủy)', 'all cancelled text')
+        expectEqual(h.progressWidth(allCancelled), 0, 'all cancelled bar')
+        const half = {
+          total: 3,
+          completed: 1,
+          cancelled: 1,
+          percent: 50,
+          completionEligible: false,
+        }
+        expectEqual(
+          h.progressText(half),
+          '1/2 việc con hoàn thành (50%) · 1 việc con đã hủy',
+          'count over children not cancelled',
+        )
+        const none = { total: 2, completed: 0, cancelled: 0, percent: 0, completionEligible: false }
+        expectEqual(h.progressText(none), '0/2 việc con hoàn thành (0%)', 'no cancelled suffix')
+        expectEqual(h.progressWidth({ percent: 140 }), 100, 'bar width capped')
+
+        const read = groupTasksApi.toProgress
+        expectEqual(
+          read(allCancelled)?.percent,
+          null,
+          'group: all cancelled kept with null percent',
+        )
+        expectEqual(read(half)?.percent, 50, 'group: percent kept')
+        expectEqual(
+          read({ ...allCancelled, percent: 0 }),
+          null,
+          'group: all cancelled with a percent dropped',
+        )
+        expectEqual(read({ ...half, percent: null }), null, 'group: missing percent dropped')
+        expectEqual(read({ ...half, completed: 3 }), null, 'group: counts above total dropped')
+        expectEqual(read({ ...half, percent: 101 }), null, 'group: percent above 100 dropped')
+      },
+    )
+
+    await check(
       'T40',
       'group task hierarchy (T07b): parent/progress read, newTask.parentTaskId, 409 texts, parent line, history label',
       async () => {
@@ -11224,7 +11276,7 @@ async function unitChecks() {
           total: 3,
           completed: 1,
           cancelled: 1,
-          percent: 33,
+          percent: 50,
           completionEligible: false,
         }
         useFakeFetch(() =>
@@ -11269,7 +11321,7 @@ async function unitChecks() {
         expectEqual(h.parentLine({ parentTaskId: null }, page.content), null, 'root task')
         expectEqual(
           h.progressLine(progress),
-          '1/3 việc con hoàn thành (33%) · 1 việc con đã hủy',
+          '1/2 việc con hoàn thành (50%) · 1 việc con đã hủy',
           'progress text',
         )
         const candidates = h.parentCandidates([

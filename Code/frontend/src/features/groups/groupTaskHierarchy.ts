@@ -1,6 +1,8 @@
 import i18n from 'i18next'
 import { ApiError } from '@/lib/apiClient'
 
+import { progressText } from '@/features/tasks/hierarchy'
+
 import type { GroupTask } from './api/groupTasksApi'
 
 /**
@@ -39,13 +41,7 @@ export function parentCandidates(tasks: readonly GroupTask[]): GroupTask[] {
   return tasks.filter((t) => t.status !== 'COMPLETED' && t.status !== 'CANCELLED')
 }
 
+/** Same text as personal tasks (`progressText`): over the children not cancelled, "—" when all are cancelled. */
 export function progressLine(progress: NonNullable<GroupTask['progress']>): string {
-  const text = i18n.t('groupTaskHierarchy.progressText', {
-    completed: progress.completed,
-    total: progress.total,
-    percent: progress.percent,
-  })
-  return progress.cancelled > 0
-    ? `${text} · ${i18n.t('groupTaskHierarchy.progressCancelled', { count: progress.cancelled })}`
-    : text
+  return progressText(progress)
 }

@@ -50,11 +50,29 @@ export function moveCandidates(
   return tasks.filter((t) => t.id !== moving.id && canAddSubtask(t))
 }
 
-/** "2/3 subtasks completed (67%)". */
-export function progressText(progress: TaskProgress): string {
-  return i18n.t('taskHierarchy.progressText', {
+/**
+ * "1/2 subtasks completed (50%) · 1 subtask cancelled": the count is over the children that are not CANCELLED, as
+ * the backend's percent. Every child CANCELLED (percent null, Q2) → "—" with the cancelled count. Shared by personal
+ * and group tasks.
+ */
+export function progressText(
+  progress: Pick<TaskProgress, 'total' | 'completed' | 'cancelled' | 'percent'>,
+): string {
+  const counted = progress.total - progress.cancelled
+  if (progress.percent === null || counted <= 0) {
+    return i18n.t('taskHierarchy.progressAllCancelled', { count: progress.cancelled })
+  }
+  const text = i18n.t('taskHierarchy.progressText', {
     completed: progress.completed,
-    total: progress.total,
+    counted,
     percent: progress.percent,
   })
+  return progress.cancelled > 0
+    ? `${text} · ${i18n.t('taskHierarchy.progressCancelled', { count: progress.cancelled })}`
+    : text
+}
+
+/** Width of the progress bar in percent; 0 when there is no percent (every child cancelled). */
+export function progressWidth(progress: Pick<TaskProgress, 'percent'>): number {
+  return progress.percent === null ? 0 : Math.max(0, Math.min(100, progress.percent))
 }

@@ -928,8 +928,6 @@ export const en = {
     childOf: 'Subtask of: {{title}}',
     childOfId: 'Subtask of task #{{id}}',
     progressLabel: 'Subtask progress',
-    progressText: '{{completed}}/{{total}} subtasks completed ({{percent}}%)',
-    progressCancelled: '{{count}} subtasks cancelled',
     eligibleHint: 'Can be completed: no subtask is still open.',
     notEligibleHint:
       'Can be completed only with at least one completed subtask and no open subtask.',
@@ -2197,7 +2195,8 @@ export const en = {
     viewSubtasks: 'View subtasks',
     addSubtask: 'Add subtask',
     createSubtaskOf: 'Add a subtask to "{{title}}"',
-    progressText: '{{completed}}/{{total}} subtasks completed ({{percent}}%)',
+    progressText: '{{completed}}/{{counted}} subtasks completed ({{percent}}%)',
+    progressAllCancelled: '— (all {{count}} subtasks cancelled)',
     progressCancelled: '{{count}} subtasks cancelled',
     progressLabel: 'Subtask progress',
     eligibleHint: 'Can be marked completed: no subtask is still open.',
