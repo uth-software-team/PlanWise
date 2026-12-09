@@ -376,6 +376,7 @@ class ConfirmEligibilityRacePgTests extends PostgresContainerTest {
 
     // ------------------------------------------------------------------------------------- Generate races
 
+    /** Since PR-T05 (F1) the two Generates are serialized on the owner lock; the unique index is only a fallback. */
     @Test
     void twoGeneratesWithoutADraftSerializeOnTheActiveDraftIndex() throws Exception {
         jdbc.update("UPDATE tasks SET deadline = CURRENT_TIMESTAMP + INTERVAL '7 days' WHERE id = ?", f.taskId);

@@ -19,11 +19,15 @@ A command never takes an earlier-ranked lock while it holds a later-ranked one. 
 | Path | Locks it takes, in order |
 |---|---|
 | Confirm | group S, assignments S, owner lock, proposal; reads the task rows without a lock; writes sessions last |
+| Generate (PR-T05, F1) | owner lock, then the owner's draft (cancelled as superseded); reads tasks, inputs and committed sessions without a lock; inserts the new draft and its sessions. No group or assignment lock |
 | Complete / Cancel / Revoke / membership end (`invalidateForEndedAssignment`) | group, assignment, owner lock, proposal, session rows, task row |
 | Complete Session | group S, assignment, owner lock, session row |
 | Group Task update (PUT) | group **X**, effective assignment, owner lock of the current eligible recipient, task row; reads sessions without a lock |
 | Accept | group S, assignment, task row (compares `taskVersion`) |
 | Reassign / create | group S, assignment, (task row only for an IN_PROGRESS task) |
+| Create a group subtask (PR-T04) | group **X**, the parent's in-effect assignment, owner lock, proposal, session rows (Q5 release of the first child), then the child task row and assignment |
+| AS-03 complete of a parent (PR-T04, A′) | group **X** (chosen up front, rechecked under the lock), then as Complete |
+| Personal subtask create / move (PR-T03) | owner lock, task rows, then the owner's draft and session rows (Q5 release); documented exception, safe under the owner lock |
 | Fixed Event, availability, timezone | owner lock only (then reads; conflict rows and one notification) |
 | Personal task update (deadline or estimate) | owner lock, task row |
 | Group event create / respond / cancel (`GroupEventServiceImpl`) | group S (membership removal takes group X, so it excludes them), owner locks of the organizer and invitees (user id ascending, `ScheduleApi.lockOwnersForSourceWrite`), event row, invitee rows (user id ascending); no proposal, session or task row. Create reserves its idempotency key with `INSERT ... ON CONFLICT DO NOTHING` after the group lock, so identical concurrent creates serialize and a rollback releases the key |
@@ -44,8 +48,15 @@ A command never takes an earlier-ranked lock while it holds a later-ranked one. 
   sees no draft locks nothing, a draft created and confirmed meanwhile validated the old inputs.
 * A caller takes it before it writes any column of the owner's `users` row (`ProfileServiceImpl`), so the foreign key
   check of a first-use insert never waits on the caller's own locks.
-* Generate, edit session and discard do not take it: they only produce or discard a PROPOSED draft, and Confirm reads
-  the inputs again under the lock.
+* Generate takes it first, before it reads any input or the owner's draft (task hierarchy F1, PR-T05): it no longer
+  reads the inputs while a writer that takes this lock (the rows of the table below, plus personal task status change,
+  create-with-parent and move) is between its write and its commit, so it never creates a draft holding a task that a
+  concurrent delete or child create (Q5) is removing from scheduling. Writers without the owner lock (a new root task,
+  Accept, assignment create or reassign) are still read without it; Confirm checks every input again (HC-08). Two
+  Generates of one owner are serialized on it; the active-draft unique index retry is only a fallback. Trade-off
+  accepted by TV1 (review T05): Generate holds the lock for its whole transaction (engine run included), so the
+  owner's other writers and Confirm wait for it. Edit session and discard do not take it: they
+  only change or discard a PROPOSED draft, and Confirm reads the inputs again under the lock.
 * More than one owner: `ScheduleOwnerLockService.lock` sorts ascending (used by `GroupEventServiceImpl` and `GroupMembershipEndListener` via `ScheduleApi.lockOwnersForSourceWrite`).
 
 ### Why the personal task delete can take the task row before the proposal
@@ -77,11 +88,12 @@ under it. Proved in `GroupTaskUpdatePgTests` (Update vs Accept, Reassign and Com
 | Personal event series write (E1) | yes | yes (`FIXED_EVENT`), overlap with other items is a warning only | `ManualAndSelectedConfirmPgTests` (both orders against Confirm) |
 | Selected Confirm and replacement (E2) | yes | rejects an invalid selected set as a whole; the replaced sessions are CANCELLED (`REPLACED`) with their old times | `ManualAndSelectedConfirmPgTests` (stale target version, replaced session moved concurrently, foreign target, subset atomicity) |
 | `invalidateForEndedAssignment`, Complete Session | yes | resolves the conflicts of the ended sessions | `ConfirmEligibilityRacePgTests`, `ScheduleConflictLifecyclePgTests` |
+| Generate (PR-T05, F1) | yes (first, then the draft) | n/a (produces a PROPOSED draft only) | `GenerateOwnerLockPgTests` (personal child create and delete, both orders) |
 | First use of the lock row | n/a | n/a | `ConfirmVsSourceWritersPgTests` (two concurrent first users, rollback of the first, no draft, caller holding other locks) |
 
-Not covered on purpose (WP-5 does not change it): status change of a personal Task. Remaining limitation of the soft
-delete: Generate does not take the owner lock, so a Generate running with a delete can create a draft that holds the
-deleted task; Confirm then rejects it (HC-08 `TASK_NOT_SCHEDULABLE`).
+Not covered on purpose (WP-5 does not change it): status change of a personal Task. The former limitation of the soft
+delete (a Generate running with a delete could create a draft holding the deleted task) is closed by PR-T05: Generate
+takes the owner lock.
 
 ## Conflict lifecycle
 
@@ -118,4 +130,5 @@ lists Fixed Event, availability and profile/timezone writes as excluded: TV1 to 
   (`FixedEventService.occurrencesOf`, then `AvailabilityService.fixedEventOccurrences` / `CalendarService.busyIntervals`).
 * Selected Confirm: unselected draft sessions become CANCELLED (`NOT_SELECTED`). Only CONFIRMED and COMPLETED sessions use
   up a task's time, so the unscheduled duration is never lost. Replacement targets are cancelled (`REPLACED`).
-* Remaining limitation (unchanged class): Generate and alternatives take no owner lock, they only read.
+* Remaining limitation (unchanged class): alternatives take no owner lock, they only read. Generate takes it since
+  PR-T05 (F1).

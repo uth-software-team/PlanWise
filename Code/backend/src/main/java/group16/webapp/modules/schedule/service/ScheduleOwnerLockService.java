@@ -13,7 +13,8 @@ import java.util.TreeSet;
  * The owner schedule lock (WP-5). Lock order: group, assignment rows, <b>owner locks (user id ascending)</b>, the
  * owner's proposal, task row, session rows. Every writer of an owner's scheduling inputs (Fixed Event, availability,
  * timezone, the deadline or estimate of a task) and Confirm takes it first, so a Confirm and such a write of one
- * owner are serialized even when the owner has no draft to lock.
+ * owner are serialized even when the owner has no draft to lock. Generate takes it first too, before the owner's
+ * draft (task hierarchy F1, PR-T05): never take the draft and then this lock.
  *
  * <p>First use: the row is created with {@code INSERT ... ON CONFLICT DO NOTHING} in the caller's transaction and
  * then locked with {@code SELECT ... FOR UPDATE}. The insert waits only for another first use of the same owner

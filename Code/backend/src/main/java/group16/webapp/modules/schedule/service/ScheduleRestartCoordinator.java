@@ -19,7 +19,8 @@ import java.util.function.Supplier;
  *   <li>{@link RestartRequired}: Confirm's reread under lock needs a group/assignment lock it does not hold;</li>
  *   <li>the named conflict on {@code uk_schedule_proposals_active_user}: two Generates for one owner with no draft
  *       to lock raced on the insert of the single active draft. The loser rolls back and, on the next attempt,
- *       finds the winner's draft and locks it.</li>
+ *       finds the winner's draft and locks it. Since PR-T05 (F1) Generate takes the owner lock first, so this is
+ *       only a fallback (no owner lock service wired).</li>
  * </ul>
  * After the last attempt the command fails with 409 {@code DATA_CONFLICT}. When the caller already runs inside a
  * transaction the body is run once in it: it cannot be restarted, so no restart is attempted.
