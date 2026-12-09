@@ -123,9 +123,15 @@ public class ScheduleService implements ScheduleApi {
     }
 
     /**
-     * Runs in a fresh transaction per attempt (see {@link ScheduleRestartCoordinator}): two Generates for an owner
-     * with no draft serialize on the single-active-draft unique index and the loser is retried once it can see the
-     * winner's draft; with a draft, the draft row is locked first.
+     * Runs in a fresh transaction per attempt (see {@link ScheduleRestartCoordinator}). Takes the owner schedule lock
+     * first (task hierarchy F1, PR-T05), then the owner's draft. The writers that take the same lock are Confirm,
+     * Fixed Event, availability, timezone, the personal task deadline/estimate update, status change, delete,
+     * create-with-parent and move, the manual scheduling commands and the assignment lifecycle invalidation; Generate
+     * reads their inputs either before such a write (which then sees and cancels the new draft where it must) or after
+     * it commits, never in between. Other writers (a new root task, Accept, assignment create or reassign) do not take
+     * the owner lock: Confirm reads every input again under its locks (HC-08). Two Generates of one owner are
+     * serialized on the owner lock; the retry on the single-active-draft unique index is only a fallback (no owner
+     * lock service wired).
      */
     public ProposalBatchResponse generateProposal(Long userId, GenerateScheduleRequest request) {
         return restartCoordinator.execute(() -> doGenerateProposal(userId, request));
@@ -136,6 +142,9 @@ public class ScheduleService implements ScheduleApi {
                 || DateUtils.exceedsMaxQueryRange(request.windowStart(), request.windowEnd())) {
             throw new AppException(ErrorCode.INVALID_TIME_RANGE);
         }
+        // F1 (PR-T05): the owner schedule lock before any input is read (it is the first lock Generate takes, so no
+        // rank is crossed): an availability write of this owner that is still open commits first.
+        lockOwner(userId);
         AvailabilityApi availabilityApi = availabilityApiProvider.getIfAvailable();
         if (availabilityApi == null || !availabilityApi.hasActiveRule(userId)) {
             throw new AppException(ErrorCode.NO_AVAILABILITY_RULE);
@@ -143,7 +152,7 @@ public class ScheduleService implements ScheduleApi {
 
         Instant now = Instant.now();
 
-        // Lock the owner's draft before reading any schedule data: a Confirm/Discard that holds it commits first, so
+        // Then the owner's draft before reading any schedule data: a Confirm/Discard that holds it commits first, so
         // the committed sessions read below include a just-confirmed batch. A batch finished meanwhile no longer
         // matches the PROPOSED predicate and is left alone.
         proposalRepository.findActiveForUpdate(userId).ifPresent(existing -> {
