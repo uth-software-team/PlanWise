@@ -70,6 +70,8 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
     /** Cancel reasons of a personal task moved to COMPLETED or CANCELLED (audit TGE-01). */
     static final String CANCEL_TASK_COMPLETED = "TASK_COMPLETED";
     static final String CANCEL_TASK_CANCELLED = "TASK_CANCELLED";
+    /** Cancel reason of the sessions and the draft of a personal task that became a parent (task hierarchy Q5). */
+    static final String CANCEL_TASK_BECAME_PARENT = "TASK_BECAME_PARENT";
 
     private final ScheduleSessionRepository sessionRepository;
     private final ScheduleProposalRepository proposalRepository;
@@ -141,6 +143,17 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
             default -> throw new IllegalArgumentException("Not an end status: " + endStatus);
         };
         releaseTaskTime(ownerUserId, taskId, reason);
+    }
+
+    /**
+     * Task hierarchy Q5 (PR-T03): a personal task got its first live child. Same policy as {@link #taskDeleted}, with
+     * the reason TASK_BECAME_PARENT: its CONFIRMED sessions that have not ended and a draft holding one of its PROPOSED
+     * sessions are cancelled; ended and COMPLETED sessions are kept.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void taskBecameParent(Long ownerUserId, Long taskId) {
+        releaseTaskTime(ownerUserId, taskId, CANCEL_TASK_BECAME_PARENT);
     }
 
     private void releaseTaskTime(Long ownerUserId, Long taskId, String reason) {

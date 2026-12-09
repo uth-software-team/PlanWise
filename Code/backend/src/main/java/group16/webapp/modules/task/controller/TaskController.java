@@ -6,6 +6,7 @@ import group16.webapp.common.util.SecurityUtils;
 import group16.webapp.modules.task.api.TaskPriority;
 import group16.webapp.modules.task.api.TaskStatus;
 import group16.webapp.modules.task.dto.TaskCreateRequest;
+import group16.webapp.modules.task.dto.TaskMoveRequest;
 import group16.webapp.modules.task.dto.TaskResponse;
 import group16.webapp.modules.task.dto.TaskStatusRequest;
 import group16.webapp.modules.task.dto.TaskUpdateRequest;
@@ -42,17 +43,23 @@ public class TaskController {
         this.taskService = taskService;
     }
 
-    /** The caller's non-deleted tasks, optionally filtered; {@code deadlineFrom}/{@code deadlineTo} are half-open. */
+    /**
+     * The caller's non-deleted tasks, optionally filtered; {@code deadlineFrom}/{@code deadlineTo} are half-open.
+     * {@code parentTaskId} = direct children of that task, {@code rootOnly} = tasks without a parent (not both: 400).
+     */
     @GetMapping
     public ApiResponse<PageResponse<TaskResponse>> listTasks(
             @RequestParam(required = false) TaskStatus status,
             @RequestParam(required = false) TaskPriority priority,
             @RequestParam(required = false) Instant deadlineFrom,
             @RequestParam(required = false) Instant deadlineTo,
+            @RequestParam(required = false) Long parentTaskId,
+            @RequestParam(defaultValue = "false") boolean rootOnly,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
         Long userId = SecurityUtils.requireCurrentUserId();
-        return ApiResponse.ok(taskService.listTasks(userId, status, priority, deadlineFrom, deadlineTo, page, size));
+        return ApiResponse.ok(taskService.listTasks(userId, status, priority, deadlineFrom, deadlineTo,
+                parentTaskId, rootOnly, page, size));
     }
 
     @PostMapping
@@ -80,6 +87,16 @@ public class TaskController {
     public void deleteTask(@PathVariable Long id) {
         Long userId = SecurityUtils.requireCurrentUserId();
         taskService.deleteTask(userId, id);
+    }
+
+    /**
+     * Task hierarchy (PR-T03): moves the task under another of the caller's personal tasks, or to root when
+     * {@code parentTaskId} is null (also the repair of a broken parent link).
+     */
+    @PatchMapping("/{id}/parent")
+    public ApiResponse<TaskResponse> moveTask(@PathVariable Long id, @Valid @RequestBody TaskMoveRequest request) {
+        Long userId = SecurityUtils.requireCurrentUserId();
+        return ApiResponse.ok(taskService.moveTask(userId, id, request));
     }
 
     @PatchMapping("/{id}/status")

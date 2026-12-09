@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -126,7 +127,7 @@ public class TaskHierarchyService {
     /**
      * Guard of creating a task with the given scope (owner, group id or null) under {@code parentId}. An unknown,
      * deleted or out-of-scope parent is 404 (no existence leak); then frozen and depth. A null parent (a new root) is
-     * always allowed. Not called before PR-T03.
+     * always allowed. Called by the personal create (PR-T03) under the owner lock.
      */
     public void checkNewParent(Long ownerUserId, Long groupId, Long parentId) {
         if (parentId == null) {
@@ -145,8 +146,8 @@ public class TaskHierarchyService {
     /**
      * Guard of moving {@code task} under {@code newParentId} (null = make it a root). Keeping the current parent is
      * not a move. Otherwise the old and the new parent must not be frozen, the new parent must be in scope and outside
-     * the task's own subtree, and the deepest task of the moved subtree must stay within the depth limit. Not called
-     * before PR-T03.
+     * the task's own subtree, and the deepest task of the moved subtree must stay within the depth limit. Called by
+     * the personal move (PR-T03) under the owner lock.
      */
     public void checkMove(TaskEntity task, Long newParentId) {
         if (Objects.equals(newParentId, task.getParentTaskId())) {
@@ -177,6 +178,44 @@ public class TaskHierarchyService {
         if (parentAncestors.size() + 2 + height > TaskLimits.HIERARCHY_MAX_DEPTH) {
             throw new AppException(ErrorCode.HIERARCHY_DEPTH_EXCEEDED);
         }
+    }
+
+    /** Id and title of one ancestor. */
+    public record Ancestor(Long id, String title) {
+    }
+
+    /**
+     * Ancestors of a task for display (PR-T03), nearest first. A read never fails on broken stored data: the chain
+     * stops before the first repeated, missing, deleted or out-of-scope ancestor, and that is logged (ids only), so the
+     * task stays readable and can be repaired (move to root, delete of a leaf).
+     */
+    public List<Ancestor> ancestorsForDisplay(TaskEntity task) {
+        if (task.getParentTaskId() == null) {
+            return List.of();
+        }
+        List<Long> ids = taskRepository.findAncestorIds(task.getId(), READ_STEPS);
+        if (ids.isEmpty()) {
+            log.warn("Task {} has a broken ancestor chain at {}; no ancestor shown", task.getId(),
+                    task.getParentTaskId());
+            return List.of();
+        }
+        Map<Long, TaskEntity> live = new HashMap<>();
+        for (TaskEntity a : taskRepository.findByIdInAndDeletedAtIsNull(ids)) {
+            live.put(a.getId(), a);
+        }
+        List<Ancestor> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        seen.add(task.getId());
+        for (Long id : ids) {
+            TaskEntity a = live.get(id);
+            if (!seen.add(id) || a == null || !sameScope(a.getOwnerUserId(), a.getGroupId(),
+                    task.getOwnerUserId(), task.getGroupId()) || result.size() >= TaskLimits.HIERARCHY_MAX_DEPTH - 1) {
+                log.warn("Task {} has a broken ancestor chain at {}; ancestors shown up to it", task.getId(), id);
+                break;
+            }
+            result.add(new Ancestor(a.getId(), a.getTitle()));
+        }
+        return result;
     }
 
     // ------------------------------------------------------------------------------------------------------ helpers
@@ -232,9 +271,13 @@ public class TaskHierarchyService {
 
     /** Same scope (D19): the same group, or personal with the same owner. */
     private static boolean sameScope(LiveTaskState task, Long ownerUserId, Long groupId) {
+        return sameScope(task.getOwnerUserId(), task.getGroupId(), ownerUserId, groupId);
+    }
+
+    private static boolean sameScope(Long taskOwnerId, Long taskGroupId, Long ownerUserId, Long groupId) {
         return groupId == null
-                ? task.getGroupId() == null && Objects.equals(task.getOwnerUserId(), ownerUserId)
-                : Objects.equals(task.getGroupId(), groupId);
+                ? taskGroupId == null && Objects.equals(taskOwnerId, ownerUserId)
+                : Objects.equals(taskGroupId, groupId);
     }
 
     /**

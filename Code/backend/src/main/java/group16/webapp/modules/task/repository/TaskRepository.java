@@ -56,24 +56,31 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     @Query("SELECT t.id FROM TaskEntity t WHERE t.groupId = :groupId AND t.deletedAt IS NULL")
     List<Long> findActiveIdsByGroupId(@Param("groupId") Long groupId);
 
+    /**
+     * Tasks Generate and manual scheduling may place. A parent (a task with at least one non-deleted child, Q10) is
+     * never scheduled: its children carry the work (task hierarchy Q5).
+     */
     @Query("""
             SELECT t FROM TaskEntity t
             WHERE t.deletedAt IS NULL
               AND t.status IN :statuses
               AND ((t.ownerUserId = :userId AND t.groupId IS NULL)
                    OR (t.id IN :acceptedGroupTaskIds AND t.groupId IS NOT NULL))
+              AND NOT EXISTS (SELECT 1 FROM TaskEntity c WHERE c.parentTaskId = t.id AND c.deletedAt IS NULL)
             """)
     List<TaskEntity> findSchedulableWithGroupTasks(
             @Param("userId") Long userId,
             @Param("acceptedGroupTaskIds") Collection<Long> acceptedGroupTaskIds,
             @Param("statuses") Collection<TaskStatus> statuses);
 
+    /** Personal tasks only; same parent exclusion as {@link #findSchedulableWithGroupTasks}. */
     @Query("""
             SELECT t FROM TaskEntity t
             WHERE t.deletedAt IS NULL
               AND t.status IN :statuses
               AND t.ownerUserId = :userId
               AND t.groupId IS NULL
+              AND NOT EXISTS (SELECT 1 FROM TaskEntity c WHERE c.parentTaskId = t.id AND c.deletedAt IS NULL)
             """)
     List<TaskEntity> findPersonalSchedulable(
             @Param("userId") Long userId,
