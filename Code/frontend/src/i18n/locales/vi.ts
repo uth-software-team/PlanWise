@@ -926,8 +926,6 @@ export const vi = {
     childOf: 'Việc con của: {{title}}',
     childOfId: 'Việc con của công việc #{{id}}',
     progressLabel: 'Tiến độ việc con',
-    progressText: '{{completed}}/{{total}} việc con hoàn thành ({{percent}}%)',
-    progressCancelled: '{{count}} việc con đã hủy',
     eligibleHint: 'Có thể hoàn thành: không còn việc con nào đang mở.',
     notEligibleHint:
       'Chỉ hoàn thành được khi có ít nhất một việc con đã xong và không còn việc con đang mở.',
@@ -2178,7 +2176,8 @@ export const vi = {
     viewSubtasks: 'Xem việc con',
     addSubtask: 'Thêm việc con',
     createSubtaskOf: 'Thêm việc con cho "{{title}}"',
-    progressText: '{{completed}}/{{total}} việc con hoàn thành ({{percent}}%)',
+    progressText: '{{completed}}/{{counted}} việc con hoàn thành ({{percent}}%)',
+    progressAllCancelled: '— (cả {{count}} việc con đã hủy)',
     progressCancelled: '{{count}} việc con đã hủy',
     progressLabel: 'Tiến độ việc con',
     eligibleHint: 'Có thể đánh dấu hoàn thành: không còn việc con nào đang mở.',
