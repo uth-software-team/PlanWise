@@ -9,12 +9,26 @@ export type TaskCategory = NonNullable<SchemaTaskResponse['category']>
 export type TaskStatus = NonNullable<SchemaTaskResponse['status']>
 export type TaskStatusRequest = Schemas['TaskStatusRequest']
 
+/** Progress of a parent from its direct children (D19); null on a leaf. */
+export type TaskProgress = Required<Schemas['TaskProgressResponse']>
+/** One ancestor of a task; the backend sends them nearest first. */
+export type TaskAncestor = Required<Schemas['TaskAncestorResponse']>
+
 export type TaskResponse = Required<
-  Omit<SchemaTaskResponse, 'groupId' | 'deadline' | 'actualDurationMinutes'>
+  Omit<
+    SchemaTaskResponse,
+    'groupId' | 'deadline' | 'actualDurationMinutes' | 'parentTaskId' | 'progress' | 'ancestors'
+  >
 > & {
   groupId: number | null
   deadline: string | null
   actualDurationMinutes: number | null
+  /** Null for a root task. */
+  parentTaskId: number | null
+  /** Null for a leaf (no live child). */
+  progress: TaskProgress | null
+  /** Nearest first; only on get/create/move responses, null (or absent) in lists. */
+  ancestors?: TaskAncestor[] | null
 }
 
 export interface TaskCreateRequest {
@@ -24,6 +38,17 @@ export interface TaskCreateRequest {
   priority: TaskPriority
   category: TaskCategory
   estimatedDurationMinutes: number
+  /** Parent of a new subtask (same owner, personal); omitted for a root task. */
+  parentTaskId?: number
+}
+
+/**
+ * Body of PATCH /tasks/{id}/parent. Typed by hand: the generated schema says `number`, but the backend requires the
+ * key and accepts null, which moves the task to the root (also the repair of a broken parent link).
+ */
+export interface TaskMoveRequest {
+  parentTaskId: number | null
+  version: number
 }
 
 export interface TaskUpdateRequest {
@@ -51,6 +76,10 @@ export interface TaskListFilters {
   priority?: TaskPriority
   deadlineFrom?: string
   deadlineTo?: string
+  /** Children of this task only. Never together with rootOnly (400). */
+  parentTaskId?: number
+  /** Root tasks only. */
+  rootOnly?: boolean
   page?: number
   size?: number
 }
