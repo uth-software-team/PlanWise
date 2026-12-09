@@ -2596,9 +2596,16 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "parentTaskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "priority" : {
             "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
             "type" : "string"
+          },
+          "progress" : {
+            "$ref" : "#/components/schemas/TaskProgressView"
           },
           "reassign" : {
             "$ref" : "#/components/schemas/Reassign"
@@ -2640,9 +2647,16 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "parentTaskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "priority" : {
             "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
             "type" : "string"
+          },
+          "progress" : {
+            "$ref" : "#/components/schemas/TaskProgressView"
           },
           "status" : {
             "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
@@ -2868,6 +2882,11 @@
             "type" : "integer"
           },
           "groupId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "parentTaskId" : {
+            "description" : "Task hierarchy (PR-T04): optional parent, a non-deleted task of the same group (else 404); a COMPLETED or CANCELLED parent is 409 PARENT_FROZEN, a too deep tree 409 HIERARCHY_DEPTH_EXCEEDED. The parent's first child cancels the sessions of the parent's assignee that have not ended, in progress included (TASK_BECAME_PARENT). Null or omitted creates a root task.",
             "format" : "int64",
             "type" : "integer"
           },
@@ -3716,6 +3735,18 @@
         },
         "type" : "object"
       },
+      "TaskAncestorResponse" : {
+        "properties" : {
+          "id" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "TaskCreateRequest" : {
         "properties" : {
           "category" : {
@@ -3733,6 +3764,10 @@
             "exclusiveMinimum" : 0,
             "format" : "int32",
             "maximum" : 1440,
+            "type" : "integer"
+          },
+          "parentTaskId" : {
+            "format" : "int64",
             "type" : "integer"
           },
           "priority" : {
@@ -3775,6 +3810,20 @@
         },
         "type" : "object"
       },
+      "TaskMoveRequest" : {
+        "properties" : {
+          "parentTaskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "parentTaskId", "version" ],
+        "type" : "object"
+      },
       "TaskParseRequest" : {
         "properties" : {
           "text" : {
@@ -3786,11 +3835,65 @@
         "required" : [ "text" ],
         "type" : "object"
       },
+      "TaskProgressResponse" : {
+        "properties" : {
+          "cancelled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completionEligible" : {
+            "type" : "boolean"
+          },
+          "percent" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "TaskProgressView" : {
+        "properties" : {
+          "cancelled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "completionEligible" : {
+            "type" : "boolean"
+          },
+          "percent" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "TaskResponse" : {
         "properties" : {
           "actualDurationMinutes" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "ancestors" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TaskAncestorResponse"
+            },
+            "type" : "array"
           },
           "category" : {
             "enum" : [ "STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER" ],
@@ -3822,9 +3925,16 @@
           "overdue" : {
             "type" : "boolean"
           },
+          "parentTaskId" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "priority" : {
             "enum" : [ "LOW", "MEDIUM", "HIGH", "URGENT" ],
             "type" : "string"
+          },
+          "progress" : {
+            "$ref" : "#/components/schemas/TaskProgressResponse"
           },
           "status" : {
             "enum" : [ "TODO", "IN_PROGRESS", "COMPLETED", "CANCELLED" ],
@@ -5674,6 +5784,22 @@
           }
         }, {
           "in" : "query",
+          "name" : "parentTaskId",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "rootOnly",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
           "name" : "page",
           "required" : false,
           "schema" : {
@@ -6587,6 +6713,22 @@
           }
         }, {
           "in" : "query",
+          "name" : "parentTaskId",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "rootOnly",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
           "name" : "page",
           "required" : false,
           "schema" : {
@@ -6708,6 +6850,43 @@
             "application/json" : {
               "schema" : {
                 "$ref" : "#/components/schemas/TaskUpdateRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "task-controller" ]
+      }
+    },
+    "/v1/tasks/{id}/parent" : {
+      "patch" : {
+        "operationId" : "moveTask",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TaskMoveRequest"
               }
             }
           },
