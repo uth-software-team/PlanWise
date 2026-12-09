@@ -91,6 +91,8 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
     static final String REASON_TASK_CANCELLED = "TASK_CANCELLED";
     static final String REASON_LEGACY_INELIGIBLE = "LEGACY_INELIGIBLE";
     static final String REASON_TASK_COMPLETED = "TASK_COMPLETED";
+    /** Session cancel reason when the assignment's task got its first child (task hierarchy Q5, PR-T04). */
+    static final String REASON_TASK_BECAME_PARENT = "TASK_BECAME_PARENT";
 
     private static final String REFERENCE_TYPE = "TASK_ASSIGNMENT";
 
@@ -202,10 +204,18 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
         if (request.newTask() != null) {
             AssignmentCreateRequest.NewGroupTask newTask = request.newTask();
             groupId = newTask.groupId();
-            groupAccessApi.lockGroupsShared(List.of(groupId));
+            Long parentTaskId = newTask.parentTaskId();
+            if (parentTaskId == null) {
+                groupAccessApi.lockGroupsShared(List.of(groupId));
+            } else {
+                // Task hierarchy A′ (PR-T04, TV1 Q-B): a child is created only under the group FOR UPDATE, so it
+                // cannot race the parent's completion (also FOR UPDATE) nor a status change of the parent while it
+                // is still a leaf (FOR SHARE).
+                groupAccessApi.lockGroupExclusive(groupId);
+            }
             groupAccessApi.requireLeader(groupId, callerId);
             requireAssignableMember(groupId, request.assigneeUserId());
-            taskId = taskApi.createGroupTask(groupId, callerId, new NewGroupTaskCommand(
+            NewGroupTaskCommand command = new NewGroupTaskCommand(
                     newTask.title(),
                     newTask.description(),
                     newTask.deadline(),
@@ -213,7 +223,17 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
                     TaskCategory.valueOf(newTask.category()),
                     newTask.estimatedDurationMinutes(),
                     newTask.categoryOtherLabel(),
-                    newTask.referenceLinks()));
+                    newTask.referenceLinks(),
+                    parentTaskId);
+            if (parentTaskId != null) {
+                // Same error order as a root create: an invalid body is 400 before the parent guard (404/409) and
+                // before the Q5 release (review T04).
+                taskApi.validateNewGroupTask(command);
+                if (taskApi.checkNewGroupParent(groupId, callerId, parentTaskId)) {
+                    parentGotFirstChild(callerId, groupId, parentTaskId, now);
+                }
+            }
+            taskId = taskApi.createGroupTask(groupId, callerId, command);
             budget = newTask.estimatedDurationMinutes();
         } else {
             taskId = request.taskId();
@@ -292,6 +312,39 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
             taskApi.transitionGroupTask(taskId, EnumSet.of(TaskStatus.IN_PROGRESS), TaskStatus.TODO, null);
         }
         return budget;
+    }
+
+    /**
+     * Task hierarchy Q5 and Q14 (PR-T04): the group task got its first live child. A parent is never worked on
+     * directly, so the not-ended sessions (in progress included) of its in-effect (PENDING or ACCEPTED) assignment
+     * are cancelled with the reason TASK_BECAME_PARENT (same policy as an ended assignment: ended and COMPLETED sessions kept, an affected draft
+     * cancelled as a whole) and a TASK_BECAME_PARENT history row is written on that assignment; nobody is notified.
+     * The assignment itself stays as it is: its assignee confirms the parent once the children are done (Q1). Runs
+     * under the group FOR UPDATE lock, before the child row is written (lock order: group, assignment, owner,
+     * proposal, sessions, task rows).
+     */
+    private void parentGotFirstChild(Long callerId, Long groupId, Long parentTaskId, Instant now) {
+        Optional<Long> activeId = repository.findActiveIdByTaskId(parentTaskId);
+        if (activeId.isEmpty()) {
+            return;
+        }
+        TaskAssignment assignment = lockAssignment(activeId.get());
+        if (!ACTIVE_STATUSES.contains(assignment.getStatus())) {
+            return;
+        }
+        ScheduleApi.SessionInvalidation invalidation = scheduleApi.invalidateForEndedAssignment(assignment.getId(),
+                parentTaskId, assignment.getAssigneeUserId(), legacyScopeVerifiable(assignment), now,
+                REASON_TASK_BECAME_PARENT);
+        TaskSummary parent = currentTask(parentTaskId);
+        int seq = assignment.nextLifecycleSeq();
+        recordHistory(new AssignmentHistory(assignment.getId(), seq, parentTaskId, groupId,
+                assignment.getAssigneeUserId(), "TASK_BECAME_PARENT", now)
+                .status(assignment.getStatus().name(), assignment.getStatus().name())
+                .task(parent.status().name(), parent.status().name(), parent.version())
+                .actor(callerId)
+                .minutes(assignment.getBudgetMinutes(), scheduleApi.completedMinutes(assignment.getId()))
+                .invalidation(invalidation.cancelled(), invalidation.legacyCancelled(), invalidation.legacySkipped()));
+        repository.saveAndFlush(assignment);
     }
 
     // ------------------------------------------------------------------------------------ group task update
@@ -444,8 +497,19 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
         }
         requireActiveCaller(callerId);
         Instant now = now();
-        TaskAssignment assignment = lockForAssigneeInActiveGroup(callerId, assignmentId);
+        // Task hierarchy A′ (PR-T04, Q12): completing a parent takes the group FOR UPDATE, so no child can be
+        // reopened, completed or created meanwhile; a leaf keeps FOR SHARE. The mode is chosen up front from a
+        // scalar read (a lock is never upgraded) and checked again under the lock below.
+        boolean completing = request.status() == TaskStatus.COMPLETED;
+        boolean parentLock = completing && repository.findTaskIdById(assignmentId)
+                .map(taskApi::hasLiveChildren).orElse(false);
+        TaskAssignment assignment = lockForAssigneeInActiveGroup(callerId, assignmentId, parentLock);
         if (assignment.getStatus() != AssignmentStatus.ACCEPTED || !eligibleAdmission(assignment)) {
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        if (completing && !parentLock && taskApi.hasLiveChildren(assignment.getTaskId())) {
+            // The task got its first child after the read and before the lock: the shared lock is not enough.
+            // Rare; the client retries and then takes the parent path.
             throw new AppException(ErrorCode.DATA_CONFLICT);
         }
 
@@ -458,6 +522,9 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
         // Completion: sessions that have not ended are cancelled (owner lock, proposal and session rows, all before the task row).
         Long groupId = groupOf(assignment);
         TaskSummary before = currentTask(assignment.getTaskId());
+        // Hierarchy rules before any session is cancelled (PR-T04); transitionGroupTask checks them again.
+        taskApi.precheckGroupTransition(assignment.getTaskId(), OPEN_TASK_STATUSES, TaskStatus.COMPLETED,
+                request.version());
         ScheduleApi.SessionInvalidation invalidation = scheduleApi.invalidateForEndedAssignment(
                 assignment.getId(), assignment.getTaskId(), assignment.getAssigneeUserId(),
                 legacyScopeVerifiable(assignment), now, REASON_TASK_COMPLETED);
@@ -537,6 +604,8 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
             // COMPLETED goes through reopening first; CANCELLED is already cancelled.
             throw new AppException(ErrorCode.DATA_CONFLICT);
         }
+        // Hierarchy rules before any session is cancelled (PR-T04); transitionGroupTask checks them again.
+        taskApi.precheckGroupTransition(taskId, OPEN_TASK_STATUSES, TaskStatus.CANCELLED, request.version());
         ScheduleApi.SessionInvalidation invalidation = assignment == null ? ScheduleApi.SessionInvalidation.none()
                 : scheduleApi.invalidateForEndedAssignment(assignment.getId(), taskId, assignment.getAssigneeUserId(),
                 legacyScopeVerifiable(assignment), now, REASON_TASK_CANCELLED);
@@ -825,8 +894,21 @@ public class AssignmentServiceImpl implements AssignmentService, AssignmentApi, 
      * deleted task; 403 not the assignee or no longer an ACTIVE member. The caller then checks the status (409).
      */
     private TaskAssignment lockForAssigneeInActiveGroup(Long callerId, Long assignmentId) {
+        return lockForAssigneeInActiveGroup(callerId, assignmentId, false);
+    }
+
+    /**
+     * The group FOR SHARE (or FOR UPDATE when {@code exclusive}: a parent's completion, A′), then the ACTIVE
+     * membership read after the lock, then the assignment FOR UPDATE; 403 when the caller is not its assignee.
+     */
+    private TaskAssignment lockForAssigneeInActiveGroup(Long callerId, Long assignmentId, boolean exclusive) {
         Long groupId = groupOfAssignment(assignmentId);
-        groupAccessApi.requireMemberLocked(groupId, callerId);
+        if (exclusive) {
+            groupAccessApi.lockGroupExclusive(groupId);
+            groupAccessApi.requireMember(groupId, callerId);
+        } else {
+            groupAccessApi.requireMemberLocked(groupId, callerId);
+        }
         TaskAssignment assignment = lockAssignment(assignmentId);
         if (!assignment.getAssigneeUserId().equals(callerId)) {
             throw new AppException(ErrorCode.FORBIDDEN);

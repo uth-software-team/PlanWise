@@ -48,14 +48,21 @@ public class GroupTaskController {
         return ApiResponse.ok(updateService.update(SecurityUtils.requireCurrentUserId(), groupId, taskId, request));
     }
 
-    /** Optional {@code status} narrows the list to one TaskStatus (dashboard drill-down); omitted lists all. */
+    /**
+     * Optional {@code status} narrows the list to one TaskStatus (dashboard drill-down); omitted lists all. Task
+     * hierarchy (PR-T04): {@code parentTaskId} = direct children of that task, {@code rootOnly} = tasks without a
+     * parent (not both: 400).
+     */
     @GetMapping
     public ApiResponse<PageResponse<GroupTaskResponse>> listTasks(
             @PathVariable Long groupId,
             @RequestParam(required = false) TaskStatus status,
+            @RequestParam(required = false) Long parentTaskId,
+            @RequestParam(defaultValue = "false") boolean rootOnly,
             @RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-        return ApiResponse.ok(readService.listTasks(SecurityUtils.requireCurrentUserId(), groupId, status, page, size));
+        return ApiResponse.ok(readService.listTasks(SecurityUtils.requireCurrentUserId(), groupId, status,
+                parentTaskId, rootOnly, page, size));
     }
 
     @GetMapping("/{taskId}")

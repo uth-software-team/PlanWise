@@ -18,5 +18,13 @@ public interface GroupTaskReadService {
      */
     PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, TaskStatus status, int page, int size);
 
+    /**
+     * {@link #listTasks(Long, Long, TaskStatus, int, int)} with the task hierarchy filters (PR-T04): {@code
+     * parentTaskId} = the direct children of that task (a task of another group matches nothing: empty page),
+     * {@code rootOnly} = tasks without a parent; both together are 400 INVALID_INPUT.
+     */
+    PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, TaskStatus status, Long parentTaskId,
+                                              boolean rootOnly, int page, int size);
+
     GroupTaskDetailResponse getTask(Long callerId, Long groupId, Long taskId);
 }

@@ -53,15 +53,26 @@ public class GroupTaskReadServiceImpl implements GroupTaskReadService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, TaskStatus status, int page, int size) {
+        return listTasks(callerId, groupId, status, null, false, page, size);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<GroupTaskResponse> listTasks(Long callerId, Long groupId, TaskStatus status, Long parentTaskId,
+                                                     boolean rootOnly, int page, int size) {
         requireActiveCaller(callerId);
         groupAccessApi.requireMember(groupId, callerId);
+        if (parentTaskId != null && rootOnly) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
+        }
 
-        Page<GroupTaskView> tasks = taskApi.groupTasks(groupId, status,
+        Page<GroupTaskView> tasks = taskApi.groupTasks(groupId, status, parentTaskId, rootOnly,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id")));
         Map<Long, GroupTaskAssigneeResponse> assignees = assigneesOf(groupId,
                 tasks.getContent().stream().map(GroupTaskView::taskId).toList());
         return PageResponse.from(tasks.map(t -> new GroupTaskResponse(t.taskId(), t.title(), t.deadline(),
-                t.priority(), t.status(), t.estimatedDurationMinutes(), assignees.get(t.taskId()))));
+                t.priority(), t.status(), t.estimatedDurationMinutes(), assignees.get(t.taskId()), t.parentTaskId(),
+                t.progress())));
     }
 
     @Override
@@ -82,7 +93,7 @@ public class GroupTaskReadServiceImpl implements GroupTaskReadService {
                 .orElse(null);
         return new GroupTaskDetailResponse(t.taskId(), t.title(), t.description(), t.deadline(), t.priority(),
                 t.status(), t.estimatedDurationMinutes(), assignee, t.version(), t.category(),
-                t.categoryOtherLabel(), t.referenceLinks(), reassign);
+                t.categoryOtherLabel(), t.referenceLinks(), reassign, t.parentTaskId(), t.progress());
     }
 
     private void requireActiveCaller(Long callerId) {

@@ -31,6 +31,15 @@ public interface TaskApi {
         throw new UnsupportedOperationException("createPersonalTask");
     }
 
+    /**
+     * Validates the content of a new group task exactly like {@link #createGroupTask} (400 INVALID_INPUT with
+     * {@code newTask.*} fieldErrors) without writing anything, so a caller can reject an invalid body before its own
+     * checks and side effects (PR-T04: before the parent guard and the Q5 release). Default body only so existing
+     * test stand-ins compile.
+     */
+    default void validateNewGroupTask(NewGroupTaskCommand command) {
+    }
+
     /** Creates the single tasks row of a group task (status TODO) and returns its id (AS-01). */
     Long createGroupTask(Long groupId, Long creatorUserId, NewGroupTaskCommand command);
 
@@ -127,5 +136,49 @@ public interface TaskApi {
     /** WP-6a: task count per status of a group's non-deleted tasks; statuses without a task are absent. */
     default Map<TaskStatus, Long> groupStatusCounts(Long groupId) {
         return Map.of();
+    }
+
+    // ------------------------------------------------------------------------------- task hierarchy (PR-T04)
+
+    /**
+     * Whether the task has at least one non-deleted child (a parent, Q10). Scalar read without a lock: the caller uses
+     * it to choose the group lock mode up front (A′) and reads it again under the lock.
+     */
+    default boolean hasLiveChildren(Long taskId) {
+        return false;
+    }
+
+    /**
+     * Guard of creating a group task under {@code parentTaskId} (the caller holds the group FOR UPDATE): the parent
+     * must be a non-deleted task of the same group (else 404 RESOURCE_NOT_FOUND), not COMPLETED or CANCELLED (409
+     * PARENT_FROZEN), and the new child must stay within the depth limit (409 HIERARCHY_DEPTH_EXCEEDED). Returns true
+     * when the parent has no live child yet, i.e. it becomes a parent with this child (Q5, Q14).
+     */
+    default boolean checkNewGroupParent(Long groupId, Long creatorUserId, Long parentTaskId) {
+        throw new UnsupportedOperationException("checkNewGroupParent");
+    }
+
+    /**
+     * Hierarchy precheck of a group task status change, run before the caller cancels sessions (AS-03 complete, task
+     * cancel). Same rules and errors as {@link #transitionGroupTask}, which checks them again under the task row lock.
+     * Checks nothing when {@link #transitionGroupTask} would fail first (missing task, status not in
+     * {@code allowedFrom}, stale {@code expectedVersion}), so the error a client gets is unchanged.
+     */
+    default void precheckGroupTransition(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
+                                         Integer expectedVersion) {
+    }
+
+    /**
+     * {@link #groupTasks(Long, TaskStatus, Pageable)} with the hierarchy filters (PR-T04): {@code parentTaskId} = the
+     * direct children of that task (a task of another group or none matches nothing), {@code rootOnly} = tasks
+     * without a parent. The caller rejects both together. Items carry {@code parentTaskId} and {@code progress}.
+     */
+    default Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Long parentTaskId, boolean rootOnly,
+                                           Pageable pageable) {
+        if (parentTaskId != null || rootOnly) {
+            // A stand-in without hierarchy support must fail loudly, never answer an unfiltered or empty page.
+            throw new UnsupportedOperationException("groupTasks with hierarchy filters");
+        }
+        return groupTasks(groupId, status, pageable);
     }
 }

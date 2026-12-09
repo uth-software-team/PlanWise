@@ -2,8 +2,6 @@ package group16.webapp.modules.task.repository;
 
 import group16.webapp.modules.task.api.TaskStatus;
 import group16.webapp.modules.task.entity.TaskEntity;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -38,12 +36,6 @@ public interface TaskRepository extends JpaRepository<TaskEntity, Long>, JpaSpec
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
     @Query("update TaskEntity t set t.version = t.version + 1, t.updatedAt = :now where t.id = :id")
     int bumpVersion(@Param("id") Long id, @Param("now") java.time.Instant now);
-
-    /** Non-deleted tasks of one group, any status (WP-2b read list). */
-    Page<TaskEntity> findByGroupIdAndDeletedAtIsNull(Long groupId, Pageable pageable);
-
-    /** Same scope as above, one status; the filter applies before the page is cut (group dashboard drill-down). */
-    Page<TaskEntity> findByGroupIdAndStatusAndDeletedAtIsNull(Long groupId, TaskStatus status, Pageable pageable);
 
     /** Non-deleted task scoped to both group and task id (WP-2b read detail). */
     Optional<TaskEntity> findByIdAndGroupIdAndDeletedAtIsNull(Long id, Long groupId);
