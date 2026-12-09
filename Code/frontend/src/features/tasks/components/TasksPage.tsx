@@ -12,6 +12,7 @@ import {
   Clock,
   Eye,
   FilterX,
+  FolderTree,
   ListTodo,
   Pencil,
   Plus,
@@ -39,6 +40,7 @@ import {
   updateTask,
 } from '../api/taskApi'
 import { taskErrorMessageOf } from '../errors'
+import { ancestorPathOf, enterLevel, levelFilters, type TaskLevel } from '../hierarchy'
 import {
   PRIORITY_LABELS,
   STATUS_LABELS,
@@ -53,9 +55,11 @@ import {
 } from '../types'
 import { deadlineFromInput, formatTaskDateTime, resolveTaskTimeZone } from '../taskTime'
 import { DeleteTaskDialog } from './DeleteTaskDialog'
+import { MoveTaskDialog } from './MoveTaskDialog'
 import { CategoryBadge, OverdueBadge, PriorityBadge, StatusBadge } from './TaskBadges'
 import { TaskDetailDialog } from './TaskDetailDialog'
 import { TaskFormDialog } from './TaskFormDialog'
+import { TaskProgressBar } from './TaskProgressBar'
 
 const PAGE_SIZE = 10
 
@@ -79,6 +83,9 @@ export function TasksPage() {
   const [deadlineFromLocal, setDeadlineFromLocal] = useState<string>('')
   const [deadlineToLocal, setDeadlineToLocal] = useState<string>('')
   const [page, setPage] = useState<number>(0)
+  // Drill-down (T07a): [] = root tasks; otherwise the children of the last task in the path.
+  const [levelPath, setLevelPath] = useState<TaskLevel[]>([])
+  const [moveTarget, setMoveTarget] = useState<TaskResponse | null>(null)
 
   const [pageData, setPageData] = useState<PageResponse<TaskResponse> | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
@@ -92,7 +99,14 @@ export function TasksPage() {
 
   const [formModal, setFormModal] = useState<
     | { open: false }
-    | { open: true; mode: 'create' | 'edit'; task: TaskResponse | null; key: number }
+    | {
+        open: true
+        mode: 'create' | 'edit'
+        task: TaskResponse | null
+        key: number
+        /** Create mode: parent of the new subtask, null for a root task. */
+        parent: TaskLevel | null
+      }
   >({ open: false })
   const [detailTask, setDetailTask] = useState<TaskResponse | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<TaskResponse | null>(null)
@@ -142,6 +156,7 @@ export function TasksPage() {
         priority: priorityFilter || undefined,
         deadlineFrom: from ?? undefined,
         deadlineTo: to ?? undefined,
+        ...levelFilters(levelPath),
         page,
         size: PAGE_SIZE,
       })
@@ -164,6 +179,7 @@ export function TasksPage() {
     deadlineFromLocal,
     deadlineToLocal,
     timeZone,
+    levelPath,
     page,
     isCurrentContext,
   ])
@@ -253,21 +269,34 @@ export function TasksPage() {
       setIsDeleting(false)
       setDeleteError(null)
       setScheduleFeedback(null)
+      setMoveTarget(null)
+      setLevelPath([])
       void fetchTasks()
     })
   }, [fetchTasks])
 
-  function openCreateModal() {
+  function openCreateModal(parent: TaskLevel | null = levelPath.at(-1) ?? null) {
     modalCounterRef.current += 1
     setActionError(null)
-    setFormModal({ open: true, mode: 'create', task: null, key: modalCounterRef.current })
+    setFormModal({ open: true, mode: 'create', task: null, key: modalCounterRef.current, parent })
+  }
+
+  function goToLevel(path: TaskLevel[]) {
+    setLevelPath(path)
+    setPage(0)
+    setActionError(null)
+  }
+
+  async function handleMoved() {
+    setMoveTarget(null)
+    await fetchTasks()
   }
 
   function openEditModal(task: TaskResponse) {
     modalCounterRef.current += 1
     setActionError(null)
     setDetailTask(null)
-    setFormModal({ open: true, mode: 'edit', task, key: modalCounterRef.current })
+    setFormModal({ open: true, mode: 'edit', task, key: modalCounterRef.current, parent: null })
   }
 
   function resetFilters() {
@@ -282,7 +311,8 @@ export function TasksPage() {
   async function handleCreateTask(payload: TaskCreateRequest) {
     const startToken = getToken()
     const startEpoch = contextEpochRef.current
-    await createTask(payload)
+    const parent = formModal.open ? formModal.parent : null
+    await createTask(parent ? { ...payload, parentTaskId: parent.id } : payload)
     if (!isCurrentContext(startToken, startEpoch)) return
     setScheduleFeedback(null)
     setPage(0)
@@ -328,7 +358,13 @@ export function TasksPage() {
     const latest = await getTask(taskId)
     if (!isCurrentContext(startToken, startEpoch)) return
     modalCounterRef.current += 1
-    setFormModal({ open: true, mode: 'edit', task: latest, key: modalCounterRef.current })
+    setFormModal({
+      open: true,
+      mode: 'edit',
+      task: latest,
+      key: modalCounterRef.current,
+      parent: null,
+    })
     setPageData((prev) =>
       prev
         ? {
@@ -441,10 +477,10 @@ export function TasksPage() {
             type="button"
             size="sm"
             className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
-            onClick={openCreateModal}
+            onClick={() => openCreateModal()}
           >
             <Plus className="h-4 w-4" />
-            {t('tasks.createTask')}
+            {levelPath.length > 0 ? t('taskHierarchy.addSubtask') : t('tasks.createTask')}
           </Button>
         </div>
       </div>
@@ -595,6 +631,46 @@ export function TasksPage() {
         </div>
       </section>
 
+      <nav aria-label={t('taskHierarchy.breadcrumbLabel')}>
+        <ol className="flex flex-wrap items-center gap-1 text-sm">
+          <li>
+            {levelPath.length === 0 ? (
+              <span aria-current="page" className="inline-flex items-center gap-1.5 font-medium">
+                <FolderTree aria-hidden="true" className="h-4 w-4" />
+                {t('taskHierarchy.rootLevel')}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => goToLevel([])}
+                className="inline-flex items-center gap-1.5 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <FolderTree aria-hidden="true" className="h-4 w-4" />
+                {t('taskHierarchy.rootLevel')}
+              </button>
+            )}
+          </li>
+          {levelPath.map((level, index) => (
+            <li key={level.id} className="inline-flex min-w-0 items-center gap-1">
+              <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+              {index === levelPath.length - 1 ? (
+                <span aria-current="page" className="font-medium wrap-anywhere">
+                  {level.title}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => goToLevel(levelPath.slice(0, index + 1))}
+                  className="text-muted-foreground wrap-anywhere underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {level.title}
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+
       {/* Action-level Error Alert */}
       {actionError && (
         <div
@@ -652,12 +728,16 @@ export function TasksPage() {
             <h2 className="text-base font-semibold text-foreground">
               {hasActiveFilters
                 ? t('tasksPage.khongCoCongViecPhu')
-                : t('tasksPage.banChuaCoCongViec')}
+                : levelPath.length > 0
+                  ? t('taskHierarchy.emptyLevel')
+                  : t('tasksPage.banChuaCoCongViec')}
             </h2>
             <p className="max-w-md text-sm text-muted-foreground">
               {hasActiveFilters
                 ? t('tasksPage.thuThayDoiDieuKien')
-                : t('tasksPage.taoCongViecDauTien')}
+                : levelPath.length > 0
+                  ? t('taskHierarchy.emptyLevelHint')
+                  : t('tasksPage.taoCongViecDauTien')}
             </p>
           </div>
           {hasActiveFilters ? (
@@ -666,9 +746,11 @@ export function TasksPage() {
               {t('tasksPage.datLaiBoLoc')}
             </Button>
           ) : (
-            <Button type="button" size="sm" onClick={openCreateModal}>
+            <Button type="button" size="sm" onClick={() => openCreateModal()}>
               <Plus className="h-4 w-4" />
-              {t('tasksPage.taoCongViecDauTien2')}
+              {levelPath.length > 0
+                ? t('taskHierarchy.addSubtask')
+                : t('tasksPage.taoCongViecDauTien2')}
             </Button>
           )}
         </div>
@@ -704,6 +786,12 @@ export function TasksPage() {
                       <p className="line-clamp-2 text-sm wrap-anywhere text-muted-foreground">
                         {task.description}
                       </p>
+                    )}
+
+                    {task.progress && (
+                      <div className="max-w-sm">
+                        <TaskProgressBar progress={task.progress} />
+                      </div>
                     )}
 
                     <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-0.5 text-xs text-muted-foreground">
@@ -751,6 +839,18 @@ export function TasksPage() {
                         </option>
                       ))}
                     </NativeSelect>
+
+                    {task.progress && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => goToLevel(enterLevel(levelPath, task))}
+                      >
+                        <FolderTree className="h-3.5 w-3.5" />
+                        {t('taskHierarchy.subtasks')}
+                      </Button>
+                    )}
 
                     <Button
                       type="button"
@@ -837,7 +937,8 @@ export function TasksPage() {
           focusFallback={() => headingRef.current}
           onClose={() => setFormModal({ open: false })}
           onCreate={handleCreateTask}
-          onCreateWithSchedule={handleCreateTaskWithSchedule}
+          onCreateWithSchedule={formModal.parent ? undefined : handleCreateTaskWithSchedule}
+          parent={formModal.parent}
           onUpdate={handleUpdateTask}
           onReloadLatest={handleReloadLatestForForm}
         />
@@ -855,6 +956,26 @@ export function TasksPage() {
           setDeleteTarget(task)
         }}
         onStatusChange={handleQuickStatusChange}
+        ancestorPath={detailTask ? ancestorPathOf(detailTask, levelPath) : []}
+        onAddSubtask={(task) => {
+          setDetailTask(null)
+          openCreateModal({ id: task.id, title: task.title })
+        }}
+        onViewSubtasks={(task) => {
+          setDetailTask(null)
+          goToLevel(enterLevel(ancestorPathOf(task, levelPath), task))
+        }}
+        onMove={(task) => {
+          setDetailTask(null)
+          setMoveTarget(task)
+        }}
+      />
+
+      <MoveTaskDialog
+        task={moveTarget}
+        focusFallback={() => headingRef.current}
+        onClose={() => setMoveTarget(null)}
+        onMoved={handleMoved}
       />
 
       <DeleteTaskDialog

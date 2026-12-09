@@ -49,6 +49,9 @@
 //         (newest question kept, oldest whole pairs dropped at 20 messages / 12000 code points), the longest ADVICE answer
 //         sent back verbatim, 400 on the conversation → new conversation, 429/503 keep the session, complete answers only.
 //         Pure logic and requests; page rendering is a manual check.
+//     T39 task hierarchy (T07a): root/children list filters (never both), subtask create with parentTaskId, move to
+//         root sends parentTaskId null, the six hierarchy 409 texts (not stale copies), drill-down/ancestor/candidate
+//         helpers. Requests and pure logic only; the page is a manual check.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -11267,6 +11270,119 @@ async function unitChecks() {
           'member',
           'MEMBER',
         )
+      },
+    )
+
+    await check(
+      'T39',
+      'task hierarchy (T07a): list level filters, subtask create, move to root with null, 409 texts, helpers',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { api } = await load(server)
+        const taskApi = await server.ssrLoadModule('/src/features/tasks/api/taskApi.ts')
+        const errors = await server.ssrLoadModule('/src/features/tasks/errors.ts')
+        const h = await server.ssrLoadModule('/src/features/tasks/hierarchy.ts')
+        const page = { content: [], page: 0, size: 10, totalElements: 0, totalPages: 0, last: true }
+        const task = { id: 9, title: 'Child', status: 'TODO', version: 4, parentTaskId: null }
+        useFakeFetch((req) =>
+          json(200, { success: true, data: req.method === 'GET' ? page : task }),
+        )
+
+        await taskApi.listTasks({ rootOnly: true, page: 0, size: 10 })
+        expectEqual(
+          calls[0].url.endsWith('/tasks?rootOnly=true&page=0&size=10'),
+          true,
+          'root list URL',
+        )
+        await taskApi.listTasks({ parentTaskId: 5, rootOnly: true, status: 'TODO' })
+        expectEqual(
+          calls[1].url.endsWith('/tasks?status=TODO&parentTaskId=5'),
+          true,
+          'children list URL, never both filters: ' + calls[1].url,
+        )
+        await taskApi.createTask({ title: 'Child', parentTaskId: 5 })
+        expectEqual(JSON.parse(calls[2].body).parentTaskId, 5, 'create carries parentTaskId')
+        await taskApi.moveTask(9, { parentTaskId: null, version: 4 })
+        expectEqual(calls[3].method, 'PATCH', 'move method')
+        expectEqual(calls[3].url.endsWith('/tasks/9/parent'), true, 'move URL')
+        expectEqual(
+          calls[3].body,
+          '{"parentTaskId":null,"version":4}',
+          'move to root keeps the null key',
+        )
+        expectEqual(calls.length, 4, 'one request per call')
+
+        const texts = {
+          PARENT_NOT_ELIGIBLE:
+            'Chỉ hoàn thành được khi có ít nhất một việc con đã xong và không còn việc con đang mở.',
+          TASK_HAS_OPEN_CHILDREN: 'Hãy hoàn thành hoặc hủy các việc con đang mở trước.',
+          TASK_HAS_CHILDREN: 'Hãy xóa các việc con của công việc này trước.',
+          PARENT_FROZEN: 'Công việc cha đã hoàn thành hoặc đã hủy nên không nhận thêm việc con.',
+          HIERARCHY_CYCLE: 'Không thể đặt một công việc dưới chính nó hoặc dưới việc con của nó.',
+          HIERARCHY_DEPTH_EXCEEDED: 'Cây công việc sẽ quá sâu (tối đa 64 cấp).',
+        }
+        for (const [code, text] of Object.entries(texts)) {
+          const err = new api.ApiError(409, code, 'x')
+          expectEqual(errors.taskErrorMessageOf(err), text, code + ' text')
+          expectEqual(errors.isStaleVersionError(err), false, code + ' is not a stale copy')
+        }
+        expectEqual(
+          errors.isStaleVersionError(new api.ApiError(409, 'STALE_VERSION', 'x')),
+          true,
+          'STALE_VERSION still stale',
+        )
+        expectEqual(
+          errors.isStaleVersionError(new api.ApiError(409, 'DATA_CONFLICT', 'x')),
+          true,
+          'other 409 unchanged',
+        )
+
+        expectEqual(JSON.stringify(h.levelFilters([])), '{"rootOnly":true}', 'root level')
+        const path = [
+          { id: 1, title: 'A' },
+          { id: 2, title: 'B' },
+        ]
+        expectEqual(JSON.stringify(h.levelFilters(path)), '{"parentTaskId":2}', 'child level')
+        expectEqual(h.enterLevel(path, { id: 3, title: 'C' }).length, 3, 'enter level')
+        expectEqual(path.length, 2, 'path not mutated')
+        const fromServer = h.ancestorPathOf(
+          {
+            parentTaskId: 2,
+            ancestors: [
+              { id: 2, title: 'B' },
+              { id: 1, title: 'A' },
+            ],
+          },
+          [],
+        )
+        expectEqual(fromServer.map((a) => a.title).join('>'), 'A>B', 'ancestors root first')
+        expectEqual(
+          h.ancestorPathOf({ parentTaskId: 2, ancestors: null }, path).length,
+          2,
+          'list item uses the drill-down path',
+        )
+        expectEqual(
+          h.ancestorPathOf({ parentTaskId: 7, ancestors: null }, path).length,
+          0,
+          'unknown parent: no wrong path',
+        )
+        expectEqual(
+          h.ancestorPathOf({ parentTaskId: null, ancestors: null }, path).length,
+          0,
+          'root',
+        )
+        expectEqual(h.canAddSubtask({ status: 'IN_PROGRESS' }), true, 'open task takes children')
+        expectEqual(h.canAddSubtask({ status: 'COMPLETED' }), false, 'completed is frozen')
+        expectEqual(h.canAddSubtask({ status: 'CANCELLED' }), false, 'cancelled is frozen')
+        const candidates = h.moveCandidates(
+          [
+            { id: 9, status: 'TODO' },
+            { id: 10, status: 'COMPLETED' },
+            { id: 11, status: 'IN_PROGRESS' },
+          ],
+          { id: 9 },
+        )
+        expectEqual(candidates.map((c) => c.id).join(','), '11', 'no self, no frozen parent')
       },
     )
   } finally {

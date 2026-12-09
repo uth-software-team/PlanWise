@@ -39,6 +39,8 @@ interface TaskFormDialogProps {
   }) => Promise<void>
   onUpdate: (taskId: number, payload: TaskUpdateRequest) => Promise<void>
   onReloadLatest: (taskId: number) => Promise<void>
+  /** Create mode only: the new task becomes a subtask of this task (the page adds parentTaskId). */
+  parent?: { id: number; title: string } | null
 }
 
 function defaultSlotBounds(timeZone: string): { startLocal: string; endLocal: string } {
@@ -60,6 +62,7 @@ export function TaskFormDialog({
   onCreateWithSchedule,
   onUpdate,
   onReloadLatest,
+  parent = null,
 }: TaskFormDialogProps) {
   const { t } = useTranslation()
   const isEdit = mode === 'edit' && task !== null
@@ -229,7 +232,13 @@ export function TaskFormDialog({
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !isSubmitting && !isReloading) onClose()
       }}
-      title={isEdit ? t('taskFormDialog.chinhSuaCongViec') : t('taskFormDialog.taoCongViecMoi')}
+      title={
+        isEdit
+          ? t('taskFormDialog.chinhSuaCongViec')
+          : parent
+            ? t('taskHierarchy.createSubtaskOf', { title: parent.title })
+            : t('taskFormDialog.taoCongViecMoi')
+      }
       description={
         isEdit ? t('taskFormDialog.capNhatThongTinChi') : t('taskFormDialog.nhapThongTinCongViec')
       }

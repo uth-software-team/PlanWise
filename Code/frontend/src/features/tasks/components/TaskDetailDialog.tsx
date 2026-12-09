@@ -1,14 +1,16 @@
 import { useTranslation } from 'react-i18next'
 import { NativeSelect } from '@/components/ui/native-select'
-import { CalendarClock, Clock, Pencil, Trash2 } from 'lucide-react'
+import { CalendarClock, Clock, FolderTree, ListPlus, MoveRight, Pencil, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
+import { canAddSubtask, type TaskLevel } from '../hierarchy'
 import { STATUS_LABELS, TASK_STATUSES, type TaskResponse, type TaskStatus } from '../types'
 import { formatTaskDateTime } from '../taskTime'
 import { CategoryBadge, OverdueBadge, PriorityBadge, StatusBadge } from './TaskBadges'
+import { TaskProgressBar } from './TaskProgressBar'
 
 interface TaskDetailDialogProps {
   task: TaskResponse | null
@@ -20,6 +22,11 @@ interface TaskDetailDialogProps {
   onEdit: (task: TaskResponse) => void
   onDelete: (task: TaskResponse) => void
   onStatusChange: (task: TaskResponse, nextStatus: TaskStatus) => Promise<void>
+  /** Ancestors of the task, root first (empty for a root task or when unknown). */
+  ancestorPath: readonly TaskLevel[]
+  onAddSubtask: (task: TaskResponse) => void
+  onViewSubtasks: (task: TaskResponse) => void
+  onMove: (task: TaskResponse) => void
 }
 
 export function TaskDetailDialog({
@@ -31,6 +38,10 @@ export function TaskDetailDialog({
   onEdit,
   onDelete,
   onStatusChange,
+  ancestorPath,
+  onAddSubtask,
+  onViewSubtasks,
+  onMove,
 }: TaskDetailDialogProps) {
   const { t } = useTranslation()
   return (
@@ -58,6 +69,67 @@ export function TaskDetailDialog({
             <CategoryBadge category={task.category} />
             <OverdueBadge overdue={task.overdue} />
           </div>
+
+          {ancestorPath.length > 0 && (
+            <p className="text-sm wrap-anywhere text-muted-foreground">
+              <FolderTree aria-hidden="true" className="mr-1.5 inline h-4 w-4 align-text-bottom" />
+              {t('taskHierarchy.parentPath')}: {ancestorPath.map((a) => a.title).join(' › ')}
+            </p>
+          )}
+
+          {task.progress && (
+            <div className="space-y-1.5 rounded-md border border-border p-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {t('taskHierarchy.progressLabel')}
+              </p>
+              <TaskProgressBar progress={task.progress} />
+              {canAddSubtask(task) && (
+                <p className="text-xs text-muted-foreground">
+                  {task.progress.completionEligible
+                    ? t('taskHierarchy.eligibleHint')
+                    : t('taskHierarchy.notEligibleHint')}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {task.progress && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onViewSubtasks(task)}
+              >
+                <FolderTree className="h-4 w-4" />
+                {t('taskHierarchy.viewSubtasks')}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isBusy || !canAddSubtask(task)}
+              title={canAddSubtask(task) ? undefined : t('taskHierarchy.frozenHint')}
+              onClick={() => onAddSubtask(task)}
+            >
+              <ListPlus className="h-4 w-4" />
+              {t('taskHierarchy.addSubtask')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => onMove(task)}
+            >
+              <MoveRight className="h-4 w-4" />
+              {t('taskHierarchy.move')}
+            </Button>
+          </div>
+          {!canAddSubtask(task) && (
+            <p className="text-xs text-muted-foreground">{t('taskHierarchy.frozenHint')}</p>
+          )}
 
           <div className="space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
