@@ -13,6 +13,8 @@ import type { GroupMember } from '@/features/groups/api/groupsApi'
 import { CategoryCombobox } from '@/features/groups/components/CategoryCombobox'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { ReferenceLinksEditor } from '@/features/groups/components/ReferenceLinksEditor'
+import { listGroupTasks, type GroupTask } from '@/features/groups/api/groupTasksApi'
+import { hierarchyErrorText, parentCandidates } from '@/features/groups/groupTaskHierarchy'
 import {
   codePointCount,
   GROUP_TASK_DESCRIPTION_MAX,
@@ -49,6 +51,8 @@ const EMPTY_FORM: NewTaskForm = {
 /** Text for a definite create failure (the list was reloaded first for 403/404/409). */
 function createErrorText(error: unknown): string {
   if (!(error instanceof ApiError)) return networkMessage()
+  const hierarchy = hierarchyErrorText(error)
+  if (hierarchy) return hierarchy
   switch (error.code) {
     case 'INVALID_INPUT':
       return i18n.t('assignTaskDialog.khongGiaoDuocViecHay')
@@ -175,12 +179,41 @@ export function AssignTaskDialog({
   const [refreshNote, setRefreshNote] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [parents, setParents] = useState<
+    | { state: 'loading' }
+    | { state: 'error' }
+    | { state: 'ready'; tasks: GroupTask[]; truncated: boolean }
+  >({ state: 'loading' })
   // Set before the POST is sent, so a dismissal attempted meanwhile (Esc, outside click, X, Hủy) is ignored at once.
   const submittingRef = useRef(false)
 
   useEffect(() => {
     onDraftChange(unconfirmed)
   }, [unconfirmed, onDraftChange])
+
+  // Parent candidates (PR-T07b): the 100 newest group tasks, read when the dialog opens; a failure only hides them.
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void Promise.resolve().then(() => {
+      if (active) setParents({ state: 'loading' })
+    })
+    listGroupTasks(groupId, 0, 100)
+      .then((page) => {
+        if (!active) return
+        setParents({
+          state: 'ready',
+          tasks: parentCandidates(page.content),
+          truncated: page.totalElements > page.content.length,
+        })
+      })
+      .catch(() => {
+        if (active) setParents({ state: 'error' })
+      })
+    return () => {
+      active = false
+    }
+  }, [open, groupId])
 
   const candidates = assignableMembers(members)
 
@@ -397,6 +430,40 @@ export function AssignTaskDialog({
                   {t('assignTaskDialog.theoMuiGioTimezone', { timeZone })}
                 </p>
               </div>
+            </div>
+
+            <div className="space-y-1">
+              {parents.state === 'ready' ? (
+                <SelectField
+                  id="assign-parent"
+                  label={t('groupTaskHierarchy.parentField')}
+                  value={form.parentTaskId ?? ''}
+                  onChange={(value) => setField('parentTaskId', value)}
+                >
+                  <option value="">{t('groupTaskHierarchy.parentNone')}</option>
+                  {parents.tasks.map((task) => (
+                    <option key={task.id} value={String(task.id)}>
+                      {task.title}
+                    </option>
+                  ))}
+                </SelectField>
+              ) : (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {parents.state === 'loading'
+                    ? t('groupTaskHierarchy.parentLoading')
+                    : t('groupTaskHierarchy.parentLoadError')}
+                </p>
+              )}
+              {parents.state === 'ready' && form.parentTaskId ? (
+                <p className="text-xs text-muted-foreground">
+                  {t('groupTaskHierarchy.parentHint')}
+                </p>
+              ) : null}
+              {parents.state === 'ready' && parents.truncated && (
+                <p className="text-xs text-muted-foreground">
+                  {t('groupTaskHierarchy.parentTruncated')}
+                </p>
+              )}
             </div>
 
             <ReferenceLinksEditor

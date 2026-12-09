@@ -14,7 +14,9 @@ import { PRIORITY_LABELS, TASK_PRIORITIES } from '@/features/tasks/types'
 import { ApiError } from '@/lib/apiClient'
 import { cn } from '@/lib/utils'
 
-import type { GroupTaskDetail, GroupTaskUpdateRequest } from '../api/groupTasksApi'
+import type { GroupTask, GroupTaskDetail, GroupTaskUpdateRequest } from '../api/groupTasksApi'
+import { parentLine } from '../groupTaskHierarchy'
+import { GroupTaskProgress } from './GroupTaskProgress'
 import {
   buildGroupTaskUpdate,
   codePointCount,
@@ -61,6 +63,8 @@ type Props = {
   detailNotice?: string | null
   /** Optional action buttons rendered in the read-only footer (e.g. Accept / Decline in inbox). */
   footerActions?: (task: GroupTaskDetail) => ReactNode
+  /** Tasks of the loaded list page, used to name the parent task (else its id is shown). */
+  tasksOnPage?: readonly GroupTask[]
 }
 
 function draftFromDetail(task: GroupTaskDetail, timeZone: string): GroupTaskEditDraft {
@@ -120,6 +124,7 @@ export function GroupTaskDetailDialog({
   onTaskUpdated,
   detailNotice,
   footerActions,
+  tasksOnPage = [],
 }: Props) {
   const { t } = useTranslation()
   const task = detail.status === 'ready' ? detail.task : null
@@ -329,6 +334,28 @@ export function GroupTaskDetailDialog({
               {formatTaskCategory(task.category ?? undefined, task.categoryOtherLabel)}
             </Badge>
           </div>
+
+          {task.parentTaskId !== null && (
+            <p className="text-sm wrap-anywhere text-muted-foreground">
+              {parentLine(task, tasksOnPage)}
+            </p>
+          )}
+
+          {task.progress && (
+            <div className="space-y-1.5 rounded-md border border-border p-3">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {t('groupTaskHierarchy.progressLabel')}
+              </p>
+              <GroupTaskProgress progress={task.progress} />
+              {task.status !== 'COMPLETED' && task.status !== 'CANCELLED' && (
+                <p className="text-xs text-muted-foreground">
+                  {task.progress.completionEligible
+                    ? t('groupTaskHierarchy.eligibleHint')
+                    : t('groupTaskHierarchy.notEligibleHint')}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

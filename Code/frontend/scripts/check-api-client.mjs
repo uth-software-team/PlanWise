@@ -45,6 +45,8 @@
 //         re-read the proposal by its ID only (write never resent; gone → dropped + Calendar reload), edit reasons of a
 //         409 CONSTRAINT_VIOLATION kept for the form, rejected-Confirm conflicts cleared by a successful Calendar load,
 //         and a failed refresh keeps the last active conflicts of the same range marked outdated.
+//     T40 group task hierarchy (T07b): parentTaskId/progress read from the group list (unreadable values dropped), the
+//         parent line, parent candidates, newTask.parentTaskId, hierarchy 409 texts, TASK_BECAME_PARENT history label.
 //     T35 AI assistant chat (phase 1): USER/ADVICE/DATA wire messages (DATA text never sent), history trimming
 //         (newest question kept, oldest whole pairs dropped at 20 messages / 12000 code points), the longest ADVICE answer
 //         sent back verbatim, 400 on the conversation → new conversation, 429/503 keep the session, complete answers only.
@@ -11200,6 +11202,118 @@ async function unitChecks() {
       },
     )
 
+    await check(
+      'T40',
+      'group task hierarchy (T07b): parent/progress read, newTask.parentTaskId, 409 texts, parent line, history label',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { api, groupTasksApi, assignmentsApi, assignmentHistoryStore } = await load(server)
+        const h = await server.ssrLoadModule('/src/features/groups/groupTaskHierarchy.ts')
+        const row = (extra) => ({
+          id: 3,
+          title: 'Child',
+          priority: 'HIGH',
+          status: 'TODO',
+          estimatedDurationMinutes: 30,
+          ...extra,
+        })
+        const progress = {
+          total: 3,
+          completed: 1,
+          cancelled: 1,
+          percent: 33,
+          completionEligible: false,
+        }
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: {
+              content: [
+                row({ parentTaskId: 2, progress: null }),
+                row({ id: 2, title: 'Parent', parentTaskId: null, progress }),
+                row({ id: 4, parentTaskId: -1, progress: { ...progress, percent: 140 } }),
+              ],
+              page: 0,
+              size: 20,
+              totalElements: 3,
+              totalPages: 1,
+              last: true,
+            },
+          }),
+        )
+        const page = await groupTasksApi.listGroupTasks(7, 0)
+        expectEqual(page.content[0].parentTaskId, 2, 'parent id read')
+        expectEqual(page.content[0].progress, null, 'leaf has no progress')
+        expectEqual(page.content[1].progress?.completed, 1, 'progress read')
+        expectEqual(page.content[2].parentTaskId, null, 'invalid parent id dropped')
+        expectEqual(page.content[2].progress, null, 'unreadable progress dropped')
+        expectEqual(
+          calls[0].url.endsWith('/groups/7/tasks?page=0&size=20'),
+          true,
+          'list URL unchanged',
+        )
+
+        expectEqual(
+          h.parentLine(page.content[0], page.content),
+          'Việc con của: Parent',
+          'parent named',
+        )
+        expectEqual(
+          h.parentLine({ parentTaskId: 99 }, page.content),
+          'Việc con của công việc #99',
+          'parent off page',
+        )
+        expectEqual(h.parentLine({ parentTaskId: null }, page.content), null, 'root task')
+        expectEqual(
+          h.progressLine(progress),
+          '1/3 việc con hoàn thành (33%) · 1 việc con đã hủy',
+          'progress text',
+        )
+        const candidates = h.parentCandidates([
+          { id: 1, status: 'TODO' },
+          { id: 2, status: 'COMPLETED' },
+          { id: 3, status: 'CANCELLED' },
+          { id: 4, status: 'IN_PROGRESS' },
+        ])
+        expectEqual(candidates.map((c) => c.id).join(','), '1,4', 'frozen tasks are not parents')
+
+        const form = {
+          title: 'Child',
+          priority: 'HIGH',
+          category: 'STUDY',
+          duration: '30',
+          deadline: '',
+        }
+        const withParent = assignmentsApi.buildNewTask({ ...form, parentTaskId: '12' }, 7)
+        expectEqual(withParent.ok && withParent.task.parentTaskId, 12, 'parent sent as a number')
+        for (const raw of ['', '0', 'abc', undefined]) {
+          const built = assignmentsApi.buildNewTask({ ...form, parentTaskId: raw }, 7)
+          expectEqual(built.ok && 'parentTaskId' in built.task, false, 'no parent for ' + raw)
+        }
+
+        expectEqual(
+          h.hierarchyErrorText(new api.ApiError(409, 'TASK_HAS_OPEN_CHILDREN', 'x')),
+          'Hãy hoàn thành hoặc hủy các việc con đang mở trước.',
+          'open children text',
+        )
+        expectEqual(
+          h.hierarchyErrorText(new api.ApiError(409, 'PARENT_FROZEN', 'x')),
+          'Công việc cha đã hoàn thành hoặc đã hủy nên không nhận thêm việc con.',
+          'frozen parent text',
+        )
+        expectEqual(
+          h.hierarchyErrorText(new api.ApiError(409, 'STALE_VERSION', 'x')),
+          null,
+          'other 409',
+        )
+        expectEqual(h.hierarchyErrorText(new Error('net')), null, 'network error')
+        expectEqual(
+          assignmentHistoryStore.historyEventLabel('TASK_BECAME_PARENT'),
+          'Trở thành công việc cha',
+          'history label',
+        )
+      },
+    )
     await check(
       'T38',
       'audit TGE follow-ups: task reopen offer, invite 429 text, EVENT_STARTED text and sole-LEADER leave',

@@ -7,6 +7,7 @@ import { useCurrentUser } from '@/features/auth/session'
 import { PriorityBadge, StatusBadge } from '@/features/tasks/components/TaskBadges'
 import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 
+import { parentLine } from '../groupTaskHierarchy'
 import { assignmentStatusLabel, groupTaskErrorOf, unassignedLabel } from '../groupTaskLabels'
 import {
   goToTasksPage,
@@ -16,6 +17,7 @@ import {
   useGroupTasks,
 } from '../groupTasksStore'
 import { GroupTaskDetailDialog } from './GroupTaskDetailDialog'
+import { GroupTaskProgress } from './GroupTaskProgress'
 
 const HEADING_ID = 'group-tasks-heading'
 
@@ -145,6 +147,16 @@ export function GroupTasksPanel({
                     ? `${task.assignee.displayName} (${assignmentStatusLabel(task.assignee.assignmentStatus)})`
                     : unassignedLabel()}
                 </p>
+                {task.parentTaskId !== null && (
+                  <p className="mt-0.5 text-xs wrap-anywhere text-muted-foreground">
+                    {parentLine(task, state.tasks)}
+                  </p>
+                )}
+                {task.progress && (
+                  <div className="mt-1.5">
+                    <GroupTaskProgress progress={task.progress} />
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={task.status} />
@@ -190,6 +202,7 @@ export function GroupTasksPanel({
         detail={state.detail}
         timeZone={timeZone}
         canEdit={isLeader}
+        tasksOnPage={state.tasks}
         onClose={onClearInitialTaskId}
         onTaskUpdated={onTaskUpdated}
       />

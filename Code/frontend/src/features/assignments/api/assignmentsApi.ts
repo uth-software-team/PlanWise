@@ -463,6 +463,8 @@ export type NewTaskForm = {
   /** Raw `datetime-local` value ("YYYY-MM-DDTHH:mm", account/local time) or empty. */
   deadline: string
   referenceLinks?: LinkDraft[]
+  /** Task hierarchy (PR-T07b): id of the parent group task as select text; '' or absent = root task. */
+  parentTaskId?: string
 }
 
 export type NewTaskErrors = Partial<
@@ -479,6 +481,14 @@ export type NewTaskErrors = Partial<
   >
 > & {
   linkRows?: Record<number, LinkRowError>
+}
+
+/** `{ parentTaskId }` for a positive integer id, else nothing (root task). */
+function parentOf(raw: string | undefined): { parentTaskId?: number } {
+  const text = (raw ?? '').trim()
+  if (!/^\d+$/.test(text)) return {}
+  const id = Number(text)
+  return Number.isSafeInteger(id) && id > 0 ? { parentTaskId: id } : {}
 }
 
 /**
@@ -554,6 +564,7 @@ export function buildNewTask(
       groupId,
       ...(deadline === undefined ? {} : { deadline }),
       ...(linkCheck.links.length > 0 ? { referenceLinks: linkCheck.links } : {}),
+      ...parentOf(form.parentTaskId),
     },
   }
 }
