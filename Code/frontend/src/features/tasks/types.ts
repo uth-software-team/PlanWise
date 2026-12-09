@@ -11,11 +11,9 @@ export type TaskStatusRequest = Schemas['TaskStatusRequest']
 
 /**
  * Progress of a parent from its direct children (D19); null on a leaf. `percent` = completed / (total - cancelled),
- * null when every child is CANCELLED (Q2): the generated schema has no null, so it is typed by hand.
+ * null when every child is CANCELLED (Q2).
  */
-export type TaskProgress = Omit<Required<Schemas['TaskProgressResponse']>, 'percent'> & {
-  percent: number | null
-}
+export type TaskProgress = Required<Schemas['TaskProgressResponse']>
 /** One ancestor of a task; the backend sends them nearest first. */
 export type TaskAncestor = Required<Schemas['TaskAncestorResponse']>
 
@@ -48,13 +46,10 @@ export interface TaskCreateRequest {
 }
 
 /**
- * Body of PATCH /tasks/{id}/parent. Typed by hand: the generated schema says `number`, but the backend requires the
- * key and accepts null, which moves the task to the root (also the repair of a broken parent link).
+ * Body of PATCH /tasks/{id}/parent. The key is required; null moves the task to the root (also the repair of a broken
+ * parent link).
  */
-export interface TaskMoveRequest {
-  parentTaskId: number | null
-  version: number
-}
+export type TaskMoveRequest = Schemas['TaskMoveRequest']
 
 export interface TaskUpdateRequest {
   title: string

@@ -159,6 +159,21 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 		assertThat(responses("/v1/ai/tasks/parse", "post")).containsOnlyKeys("200");
 	}
 
+	/**
+	 * Task hierarchy (D19, PR-T08a): a move to the root sends {@code parentTaskId: null} (the key stays required) and a
+	 * parent whose children are all CANCELLED has {@code percent: null} (Q2), so the generated client must allow null.
+	 */
+	@Test
+	void taskHierarchyNullableFieldsAreDocumentedAsNullable() {
+		assertThat(property("TaskMoveRequest", "parentTaskId")).containsEntry("type", List.of("integer", "null"));
+		assertThat(asList(schema("TaskMoveRequest").get("required"))).contains("parentTaskId", "version");
+		assertThat(property("TaskMoveRequest", "version")).containsEntry("type", "integer");
+		for (String progress : List.of("TaskProgressResponse", "TaskProgressView")) {
+			assertThat(property(progress, "percent")).as(progress).containsEntry("type", List.of("integer", "null"));
+			assertThat(property(progress, "total")).as(progress).containsEntry("type", "integer");
+		}
+	}
+
 	@Test
 	void serverBaseIsApiContextPath() {
 		assertThat(docs.get("servers")).isEqualTo(List.of(Map.of("url", "/api")));
@@ -236,6 +251,14 @@ class OpenApiContractTests extends AuthenticatedMvcTest {
 
 	private Map<String, Object> operation(String path, String method) {
 		return asMap(asMap(asMap(docs.get("paths")).get(path)).get(method));
+	}
+
+	private Map<String, Object> schema(String name) {
+		return asMap(asMap(asMap(docs.get("components")).get("schemas")).get(name));
+	}
+
+	private Map<String, Object> property(String schemaName, String property) {
+		return asMap(asMap(schema(schemaName).get("properties")).get(property));
 	}
 
 	private Map<String, Object> responses(String path, String method) {

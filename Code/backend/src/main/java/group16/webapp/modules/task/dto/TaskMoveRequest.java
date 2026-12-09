@@ -1,6 +1,7 @@
 package group16.webapp.modules.task.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 
 /**
@@ -11,7 +12,9 @@ import jakarta.validation.constraints.NotNull;
  * a misspelled key, is 400 INVALID_INPUT and never detaches the task by accident.
  */
 public record TaskMoveRequest(
-        @JsonProperty(required = true) Long parentTaskId,
+        @JsonProperty(required = true)
+        @Schema(description = "New parent; null makes the task a root", nullable = true)
+        Long parentTaskId,
         @NotNull Integer version
 ) {
 }

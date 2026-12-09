@@ -2594,8 +2594,11 @@ export interface components {
             title?: string;
         };
         TaskMoveRequest: {
-            /** Format: int64 */
-            parentTaskId: number;
+            /**
+             * Format: int64
+             * @description New parent; null makes the task a root
+             */
+            parentTaskId: number | null;
             /** Format: int32 */
             version: number;
         };
@@ -2608,8 +2611,11 @@ export interface components {
             /** Format: int32 */
             completed?: number;
             completionEligible?: boolean;
-            /** Format: int32 */
-            percent?: number;
+            /**
+             * Format: int32
+             * @description completed / (total - cancelled), rounded down; null when every child is CANCELLED
+             */
+            percent?: number | null;
             /** Format: int32 */
             total?: number;
         };
@@ -2619,8 +2625,11 @@ export interface components {
             /** Format: int32 */
             completed?: number;
             completionEligible?: boolean;
-            /** Format: int32 */
-            percent?: number;
+            /**
+             * Format: int32
+             * @description completed / (total - cancelled), rounded down; null when every child is CANCELLED
+             */
+            percent?: number | null;
             /** Format: int32 */
             total?: number;
         };
