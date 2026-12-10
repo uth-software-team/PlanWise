@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalTime;
 import java.util.Map;
 
 @Service
@@ -66,6 +67,8 @@ public class ProfileServiceImpl implements ProfileService {
         }
         User user = requireActiveUser(userId);
         String previousTimezone = user.getTimezone();
+        LocalTime previousStart = user.getPlanningStart();
+        LocalTime previousEnd = user.getPlanningEnd();
         user.updateProfile(request.fullName().trim(), timezone);
         if (hasStart) {
             user.updatePlanningWindow(request.planningStart(), request.planningEnd());
@@ -73,6 +76,11 @@ public class ProfileServiceImpl implements ProfileService {
         User saved = userRepository.saveAndFlush(user);
         if (listener != null && !java.util.Objects.equals(previousTimezone, saved.getTimezone())) {
             listener.timezoneChanged(userId);
+        } else if (listener != null && (!java.util.Objects.equals(previousStart, saved.getPlanningStart())
+                || !java.util.Objects.equals(previousEnd, saved.getPlanningEnd()))) {
+            // SCH-PW: available time = availability ∩ planning window, so a new window re-checks the sessions. A
+            // timezone change above already re-checks them against the new window (the row is flushed first).
+            listener.planningWindowChanged(userId);
         }
         return UserMapper.toResponse(saved);
     }

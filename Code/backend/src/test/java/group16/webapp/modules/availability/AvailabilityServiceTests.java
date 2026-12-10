@@ -160,6 +160,76 @@ class AvailabilityServiceTests {
                 new TimeRange(Instant.parse("2026-11-23T03:00:00Z"), Instant.parse("2026-11-23T05:00:00Z")));
     }
 
+    // ---------- SCH-PW: availability ∩ planning window ----------
+
+    @Test
+    void rulesAreCutToThePlanningWindow() {
+        Long userId = 8L;
+        stubWindow(userId, "Asia/Ho_Chi_Minh", "08:00", "18:00");
+        when(ruleRepository.findByUserIdAndActiveTrue(userId)).thenReturn(List.of(
+                rule(60L, userId, 1, "07:00", "20:00", true)));   // Monday, wider than the window
+
+        List<TimeRange> intervals = availabilityService.availableIntervals(userId,
+                Instant.parse("2026-11-22T17:00:00Z"), Instant.parse("2026-11-23T17:00:00Z"));
+
+        // Mon 2026-11-23 08:00-18:00 (+07).
+        assertThat(intervals).containsExactly(
+                new TimeRange(Instant.parse("2026-11-23T01:00:00Z"), Instant.parse("2026-11-23T11:00:00Z")));
+    }
+
+    @Test
+    void ruleOutsideTheWindowIsDroppedAndAPartialOneIsCut() {
+        Long userId = 9L;
+        stubWindow(userId, "Asia/Ho_Chi_Minh", "08:00", "18:00");
+        when(ruleRepository.findByUserIdAndActiveTrue(userId)).thenReturn(List.of(
+                rule(70L, userId, 1, "06:00", "08:00", true),    // ends exactly at the window start: nothing
+                rule(71L, userId, 1, "17:00", "21:00", true),    // only 17:00-18:00 is left
+                rule(72L, userId, 1, "19:00", "22:00", true)));  // fully outside
+
+        List<TimeRange> intervals = availabilityService.availableIntervals(userId,
+                Instant.parse("2026-11-22T17:00:00Z"), Instant.parse("2026-11-23T17:00:00Z"));
+
+        assertThat(intervals).containsExactly(
+                new TimeRange(Instant.parse("2026-11-23T10:00:00Z"), Instant.parse("2026-11-23T11:00:00Z")));
+    }
+
+    @Test
+    void planningWindowOnADstDayKeepsTheRealDuration() {
+        Long userId = 10L;
+        stubWindow(userId, "America/New_York", "01:00", "04:00");
+        // 2026-03-08 (Sunday): local 02:00 jumps to 03:00 EDT.
+        when(ruleRepository.findByUserIdAndActiveTrue(userId)).thenReturn(List.of(
+                rule(80L, userId, 7, "00:00", "06:00", true)));
+
+        List<TimeRange> intervals = availabilityService.availableIntervals(userId,
+                Instant.parse("2026-03-08T05:00:00Z"), Instant.parse("2026-03-09T04:00:00Z"));
+
+        // 01:00 EST (06:00Z) .. 04:00 EDT (08:00Z): two real hours.
+        assertThat(intervals).containsExactly(
+                new TimeRange(Instant.parse("2026-03-08T06:00:00Z"), Instant.parse("2026-03-08T08:00:00Z")));
+    }
+
+    @Test
+    void theWindowAppliesOnEveryDayOfTheQuery() {
+        Long userId = 11L;
+        stubWindow(userId, "Asia/Ho_Chi_Minh", "09:00", "12:00");
+        when(ruleRepository.findByUserIdAndActiveTrue(userId)).thenReturn(List.of(
+                rule(90L, userId, 1, "08:00", "10:00", true),     // Monday -> 09:00-10:00
+                rule(91L, userId, 2, "11:00", "15:00", true)));   // Tuesday -> 11:00-12:00
+
+        List<TimeRange> intervals = availabilityService.availableIntervals(userId,
+                Instant.parse("2026-11-22T17:00:00Z"), Instant.parse("2026-11-24T17:00:00Z"));
+
+        assertThat(intervals).containsExactly(
+                new TimeRange(Instant.parse("2026-11-23T02:00:00Z"), Instant.parse("2026-11-23T03:00:00Z")),
+                new TimeRange(Instant.parse("2026-11-24T04:00:00Z"), Instant.parse("2026-11-24T05:00:00Z")));
+    }
+
+    private void stubWindow(Long userId, String zone, String windowStart, String windowEnd) {
+        when(userApi.findById(userId)).thenReturn(Optional.of(new UserSummary(userId, "u" + userId + "@test.com",
+                "User", zone, true, LocalTime.parse(windowStart), LocalTime.parse(windowEnd))));
+    }
+
     private void stubZone(Long userId, String zone) {
         when(userApi.findById(userId)).thenReturn(
                 Optional.of(new UserSummary(userId, "u" + userId + "@test.com", "User", zone, true)));

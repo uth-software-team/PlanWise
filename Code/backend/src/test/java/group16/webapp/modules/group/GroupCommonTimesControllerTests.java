@@ -333,7 +333,10 @@ class GroupCommonTimesControllerTests extends AuthenticatedMvcTest {
 	}
 
 	private User newUser(String email, String timezone) {
-		User user = userRepository.save(new User(email, "$2a$10$hash", "User " + email, timezone));
+		User unsaved = new User(email, "$2a$10$hash", "User " + email, timezone);
+		// Whole-day planning window: these tests declare hours outside the 08:00-18:00 default (SCH-PW).
+		unsaved.updatePlanningWindow(LocalTime.MIDNIGHT, LocalTime.of(23, 59, 59));
+		User user = userRepository.save(unsaved);
 		extraUserIds.add(user.getId());
 		return user;
 	}

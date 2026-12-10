@@ -74,6 +74,7 @@ Modular Monolith + Layered: Controller -> Service -> Repository -> PostgreSQL.
 
 **Scheduling**
 - Only within valid availability; no overlap with fixed events or CONFIRMED sessions; never past deadline.
+- Available time = active availability rules cut to the owner's daily planning window (`users.planning_start/end`, local time) on every local date (SCH-PW, TV1 2026-12-10). Done once in `AvailabilityService.availableIntervals`, so Generate, Confirm/edit checks, alternatives, manual placement, conflict re-checks, AI free time and group common times all agree. A profile update that changes the window (timezone unchanged) calls `TimezoneChangeListener.planningWindowChanged` → re-check with cause `AVAILABILITY`. No data migration: users on the 08:00–18:00 default lose evening rules until they widen the window.
 - Order: priority desc, then deadline asc (ties: remaining duration, created time, taskId). MVP: at most one continuous session per task per batch (BR-08); no splitting.
 - Intervals are half-open `[startAt, endAt)`: adjacent sessions do not overlap.
 - Not enough time -> return conflict info, never a wrong schedule.
