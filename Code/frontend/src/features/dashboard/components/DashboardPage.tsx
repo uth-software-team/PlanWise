@@ -216,10 +216,7 @@ export function DashboardPage() {
               />
               {t('common.reload')}
             </Button>
-            <Button
-              asChild
-              className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
-            >
+            <Button variant="brand" asChild className="rounded-full">
               <Link to="/tasks">
                 <ListTodo aria-hidden="true" className="size-4" />
                 {t('dashboard.quickActions.tasks')}

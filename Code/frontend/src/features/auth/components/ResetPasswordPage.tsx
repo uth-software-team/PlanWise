@@ -78,8 +78,9 @@ export function ResetPasswordPage() {
           {token ? t('auth.invalidResetLink') : t('auth.missingResetToken')}
         </p>
         <Button
+          variant="brand"
           asChild
-          className="mt-6 h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          className="mt-6 h-12 w-full rounded-full text-base font-semibold shadow-md shadow-primary/25"
         >
           <Link to="/forgot-password">
             {t('auth.requestNewLink')}
@@ -133,8 +134,9 @@ export function ResetPasswordPage() {
         />
         <FormAlert message={formError} />
         <Button
+          variant="brand"
           type="submit"
-          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          className="h-12 w-full rounded-full text-base font-semibold shadow-md shadow-primary/25"
           disabled={submitting}
         >
           {submitting ? t('auth.resetting') : t('auth.resetButton')}
