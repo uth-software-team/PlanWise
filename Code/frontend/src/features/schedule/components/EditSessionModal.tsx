@@ -6,6 +6,8 @@ import { AlertCircle, CalendarClock, Lock, Search, Save, Trash2 } from 'lucide-r
 import { Badge } from '@/components/ui/badge'
 import { ApiError, getAuthToken, type ConflictErrorDto } from '@/lib/apiClient'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { toZonedLocalInput } from '@/lib/zoned-time'
 import {
@@ -199,6 +201,7 @@ function EditSessionBody({
 
   const startId = useId()
   const endId = useId()
+  const replacementId = useId()
 
   const startInput = resolveFormInput(startLocal, session.startAt, timeZone)
   const endInput = resolveFormInput(endLocal, session.endAt, timeZone)
@@ -355,36 +358,30 @@ function EditSessionBody({
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="min-w-0">
-              <label
-                htmlFor={startId}
-                className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-              >
+              <Label htmlFor={startId} className="text-xs font-medium">
                 {t('editSessionModal.gioBatDau')}
-              </label>
-              <input
+              </Label>
+              <Input
                 id={startId}
+                className="mt-1"
                 type="datetime-local"
                 required
                 value={startLocal}
                 onChange={(e) => setStartLocal(e.target.value)}
-                className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
               />
               <RepeatedNote input={startInput} />
             </div>
             <div className="min-w-0">
-              <label
-                htmlFor={endId}
-                className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-              >
+              <Label htmlFor={endId} className="text-xs font-medium">
                 {t('editSessionModal.gioKetThuc')}
-              </label>
-              <input
+              </Label>
+              <Input
                 id={endId}
+                className="mt-1"
                 type="datetime-local"
                 required
                 value={endLocal}
                 onChange={(e) => setEndLocal(e.target.value)}
-                className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
               />
               <RepeatedNote input={endInput} />
             </div>
@@ -410,7 +407,11 @@ function EditSessionBody({
                 {altLoading ? t('editSessionModal.dangTim') : t('editSessionModal.timGioKhac')}
               </Button>
             </div>
-            {altError && <p className="text-xs text-destructive">{altError}</p>}
+            {altError && (
+              <p role="alert" className="text-xs text-destructive">
+                {altError}
+              </p>
+            )}
             {alternatives && (
               <div className="space-y-1.5 text-xs">
                 {alternatives.alternatives.length === 0 ? (
@@ -458,10 +459,11 @@ function EditSessionBody({
           {/* E2: Replace an existing future confirmed session of the same task */}
           {futureCommittedForTask.length > 0 && onSetReplacement && (
             <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3">
-              <label className="block text-xs font-semibold text-foreground">
+              <Label htmlFor={replacementId} className="text-xs font-semibold">
                 {t('editSessionModal.thayThePhienDaChot')}
-              </label>
+              </Label>
               <NativeSelect
+                id={replacementId}
                 value={replacementTargetId ? String(replacementTargetId) : ''}
                 onChange={(e) => {
                   const raw = e.target.value

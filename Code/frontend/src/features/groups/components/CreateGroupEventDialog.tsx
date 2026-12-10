@@ -5,6 +5,7 @@ import { AlertTriangle, CalendarPlus, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { ApiError } from '@/lib/apiClient'
 
 import {
@@ -263,13 +264,13 @@ export function CreateGroupEventDialog({
           <label htmlFor={descId} className="block text-sm font-medium text-foreground">
             {t('createGroupEventDialog.moTaTuyChon')}
           </label>
-          <textarea
+          <Textarea
             id={descId}
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder={t('createGroupEventDialog.noiDungTraoDoiGhi')}
-            className="mt-1.5 w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground hover:border-foreground/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="mt-1.5"
           />
         </div>
 

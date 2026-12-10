@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { fromZonedLocalInput, isValidTimeZone, toZonedLocalInput } from '@/lib/zoned-time'
 import { cn } from '@/lib/utils'
@@ -281,6 +282,8 @@ function PersonalEventBody({
   const endModeLabelId = useId()
   const eventZoneId = useId()
   const scopeLabelId = useId()
+  const untilId = useId()
+  const countId = useId()
 
   function toggleWeekday(day: number) {
     setWeekdays((prev) =>
@@ -530,13 +533,19 @@ function PersonalEventBody({
         </Label>
         <Input
           id={titleId}
+          aria-invalid={formErrors.title ? true : undefined}
+          aria-describedby={fieldDescribedBy(titleId, undefined, formErrors.title)}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={t('personalEventDialog.viDuHopNhomHoac')}
           disabled={isSubmitting}
           className="mt-1"
         />
-        {formErrors.title && <p className="mt-1 text-xs text-destructive">{formErrors.title}</p>}
+        {formErrors.title && (
+          <p id={fieldErrorId(titleId)} className="mt-1 text-xs text-destructive">
+            {formErrors.title}
+          </p>
+        )}
       </div>
 
       {/* Recurrence type */}
@@ -602,6 +611,8 @@ function PersonalEventBody({
               </Label>
               <Input
                 id={startTimeId}
+                aria-invalid={formErrors.startTime ? true : undefined}
+                aria-describedby={fieldDescribedBy(startTimeId, undefined, formErrors.startTime)}
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
@@ -609,7 +620,9 @@ function PersonalEventBody({
                 className="mt-1"
               />
               {formErrors.startTime && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.startTime}</p>
+                <p id={fieldErrorId(startTimeId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.startTime}
+                </p>
               )}
             </div>
             <div>
@@ -618,6 +631,8 @@ function PersonalEventBody({
               </Label>
               <Input
                 id={endTimeId}
+                aria-invalid={formErrors.endTime ? true : undefined}
+                aria-describedby={fieldDescribedBy(endTimeId, undefined, formErrors.endTime)}
                 type="time"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
@@ -625,7 +640,9 @@ function PersonalEventBody({
                 className="mt-1"
               />
               {formErrors.endTime && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.endTime}</p>
+                <p id={fieldErrorId(endTimeId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.endTime}
+                </p>
               )}
             </div>
           </div>
@@ -649,6 +666,12 @@ function PersonalEventBody({
               </Label>
               <Input
                 id={effectiveUntilId}
+                aria-invalid={formErrors.effectiveUntil ? true : undefined}
+                aria-describedby={fieldDescribedBy(
+                  effectiveUntilId,
+                  undefined,
+                  formErrors.effectiveUntil,
+                )}
                 type="date"
                 value={effectiveUntil}
                 onChange={(e) => setEffectiveUntil(e.target.value)}
@@ -656,7 +679,9 @@ function PersonalEventBody({
                 className="mt-1"
               />
               {formErrors.effectiveUntil && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.effectiveUntil}</p>
+                <p id={fieldErrorId(effectiveUntilId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.effectiveUntil}
+                </p>
               )}
             </div>
           </div>
@@ -673,6 +698,8 @@ function PersonalEventBody({
               </Label>
               <Input
                 id={startAtId}
+                aria-invalid={formErrors.startAt ? true : undefined}
+                aria-describedby={fieldDescribedBy(startAtId, undefined, formErrors.startAt)}
                 type="datetime-local"
                 value={startAtLocal}
                 onChange={(e) => setStartAtLocal(e.target.value)}
@@ -680,7 +707,9 @@ function PersonalEventBody({
                 className="mt-1"
               />
               {formErrors.startAt && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.startAt}</p>
+                <p id={fieldErrorId(startAtId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.startAt}
+                </p>
               )}
             </div>
             <div>
@@ -692,6 +721,8 @@ function PersonalEventBody({
               </Label>
               <Input
                 id={endAtId}
+                aria-invalid={formErrors.endAt ? true : undefined}
+                aria-describedby={fieldDescribedBy(endAtId, undefined, formErrors.endAt)}
                 type="datetime-local"
                 value={endAtLocal}
                 onChange={(e) => setEndAtLocal(e.target.value)}
@@ -699,7 +730,9 @@ function PersonalEventBody({
                 className="mt-1"
               />
               {formErrors.endAt && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.endAt}</p>
+                <p id={fieldErrorId(endAtId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.endAt}
+                </p>
               )}
             </div>
           </div>
@@ -725,6 +758,8 @@ function PersonalEventBody({
               </Label>
               <Input
                 id={intervalId}
+                aria-invalid={formErrors.interval ? true : undefined}
+                aria-describedby={fieldDescribedBy(intervalId, undefined, formErrors.interval)}
                 type="number"
                 min={1}
                 max={366}
@@ -734,7 +769,9 @@ function PersonalEventBody({
                 className="mt-1"
               />
               {formErrors.interval && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.interval}</p>
+                <p id={fieldErrorId(intervalId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.interval}
+                </p>
               )}
             </div>
             <div>
@@ -763,6 +800,7 @@ function PersonalEventBody({
               <div
                 role="group"
                 aria-labelledby={weekdaysLabelId}
+                aria-describedby={fieldDescribedBy(weekdaysLabelId, undefined, formErrors.weekdays)}
                 className="mt-1 flex flex-wrap gap-1.5"
               >
                 {DAY_OF_WEEK_OPTIONS.map((d) => {
@@ -787,7 +825,9 @@ function PersonalEventBody({
                 })}
               </div>
               {formErrors.weekdays && (
-                <p className="mt-1 text-xs text-destructive">{formErrors.weekdays}</p>
+                <p id={fieldErrorId(weekdaysLabelId)} className="mt-1 text-xs text-destructive">
+                  {formErrors.weekdays}
+                </p>
               )}
             </div>
           )}
@@ -836,6 +876,8 @@ function PersonalEventBody({
                   </Label>
                   <Input
                     id={monthDayId}
+                    aria-invalid={formErrors.monthDay ? true : undefined}
+                    aria-describedby={fieldDescribedBy(monthDayId, undefined, formErrors.monthDay)}
                     type="number"
                     min={1}
                     max={31}
@@ -844,7 +886,9 @@ function PersonalEventBody({
                     className="mt-1"
                   />
                   {formErrors.monthDay && (
-                    <p className="mt-1 text-xs text-destructive">{formErrors.monthDay}</p>
+                    <p id={fieldErrorId(monthDayId)} className="mt-1 text-xs text-destructive">
+                      {formErrors.monthDay}
+                    </p>
                   )}
                 </div>
               ) : (
@@ -910,6 +954,9 @@ function PersonalEventBody({
             {endMode === 'UNTIL' && (
               <div>
                 <Input
+                  id={untilId}
+                  aria-invalid={formErrors.until ? true : undefined}
+                  aria-describedby={fieldDescribedBy(untilId, undefined, formErrors.until)}
                   aria-label={t('personalEventDialog.denNgay')}
                   type="date"
                   value={until}
@@ -917,13 +964,18 @@ function PersonalEventBody({
                   className="mt-1"
                 />
                 {formErrors.until && (
-                  <p className="mt-1 text-xs text-destructive">{formErrors.until}</p>
+                  <p id={fieldErrorId(untilId)} className="mt-1 text-xs text-destructive">
+                    {formErrors.until}
+                  </p>
                 )}
               </div>
             )}
             {endMode === 'COUNT' && (
               <div>
                 <Input
+                  id={countId}
+                  aria-invalid={formErrors.count ? true : undefined}
+                  aria-describedby={fieldDescribedBy(countId, undefined, formErrors.count)}
                   aria-label={t('personalEventDialog.sauNLan')}
                   type="number"
                   min={1}
@@ -933,7 +985,9 @@ function PersonalEventBody({
                   className="mt-1"
                 />
                 {formErrors.count && (
-                  <p className="mt-1 text-xs text-destructive">{formErrors.count}</p>
+                  <p id={fieldErrorId(countId)} className="mt-1 text-xs text-destructive">
+                    {formErrors.count}
+                  </p>
                 )}
               </div>
             )}
@@ -1060,13 +1114,19 @@ function PersonalEventBody({
           </Label>
           <Input
             id={urlId}
+            aria-invalid={formErrors.url ? true : undefined}
+            aria-describedby={fieldDescribedBy(urlId, undefined, formErrors.url)}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://..."
             disabled={isSubmitting}
             className="mt-1"
           />
-          {formErrors.url && <p className="mt-1 text-xs text-destructive">{formErrors.url}</p>}
+          {formErrors.url && (
+            <p id={fieldErrorId(urlId)} className="mt-1 text-xs text-destructive">
+              {formErrors.url}
+            </p>
+          )}
         </div>
       </div>
 

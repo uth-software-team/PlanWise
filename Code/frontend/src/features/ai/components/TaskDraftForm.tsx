@@ -8,8 +8,8 @@ import { Input } from '@/components/ui/input'
 import { FormAlert } from '@/features/auth/components/FormField'
 
 import { CATEGORY_OPTIONS, PRIORITY_OPTIONS, type DraftErrors, type DraftForm } from '../draft'
-import { CONTROL_CLASS, describedBy } from '../fieldStyles'
-import { Field } from './Field'
+import { Field, fieldDescribedBy } from '@/components/ui/field'
+import { Textarea } from '@/components/ui/textarea'
 
 type TaskDraftFormProps = {
   /** 'ai' = filled from an AI draft; 'manual' = typed by the user (AI not used or unavailable). */
@@ -73,7 +73,7 @@ export function TaskDraftForm({
           value={form.title}
           maxLength={255}
           aria-invalid={errors.title ? true : undefined}
-          aria-describedby={describedBy('draft-title', undefined, errors.title)}
+          aria-describedby={fieldDescribedBy('draft-title', undefined, errors.title)}
           onChange={(event) => set('title', event.target.value)}
         />
       </Field>
@@ -94,7 +94,11 @@ export function TaskDraftForm({
             step={1}
             value={form.durationMinutes}
             aria-invalid={errors.durationMinutes ? true : undefined}
-            aria-describedby={describedBy('draft-duration', durationHint, errors.durationMinutes)}
+            aria-describedby={fieldDescribedBy(
+              'draft-duration',
+              durationHint,
+              errors.durationMinutes,
+            )}
             onChange={(event) =>
               onChange({ ...form, durationMinutes: event.target.value, durationGuessed: false })
             }
@@ -113,7 +117,7 @@ export function TaskDraftForm({
             type="datetime-local"
             value={form.deadline}
             aria-invalid={errors.deadline ? true : undefined}
-            aria-describedby={describedBy('draft-deadline', deadlineHint, errors.deadline)}
+            aria-describedby={fieldDescribedBy('draft-deadline', deadlineHint, errors.deadline)}
             onChange={(event) => set('deadline', event.target.value)}
           />
         </Field>
@@ -123,7 +127,7 @@ export function TaskDraftForm({
             id="draft-priority"
             value={form.priority}
             aria-invalid={errors.priority ? true : undefined}
-            aria-describedby={describedBy('draft-priority', undefined, errors.priority)}
+            aria-describedby={fieldDescribedBy('draft-priority', undefined, errors.priority)}
             onChange={(event) => set('priority', event.target.value as DraftForm['priority'])}
           >
             <option value="">{t('taskDraftForm.chonMucUuTien')}</option>
@@ -140,7 +144,7 @@ export function TaskDraftForm({
             id="draft-category"
             value={form.category}
             aria-invalid={errors.category ? true : undefined}
-            aria-describedby={describedBy('draft-category', undefined, errors.category)}
+            aria-describedby={fieldDescribedBy('draft-category', undefined, errors.category)}
             onChange={(event) => set('category', event.target.value as DraftForm['category'])}
           >
             <option value="">{t('taskDraftForm.chonLoaiCongViec')}</option>
@@ -158,12 +162,12 @@ export function TaskDraftForm({
         label={t('taskDraftForm.moTaKhongBatBuoc')}
         error={errors.description}
       >
-        <textarea
+        <Textarea
+          className="min-h-24"
           id="draft-description"
-          className={`${CONTROL_CLASS} min-h-24`}
           value={form.description}
           aria-invalid={errors.description ? true : undefined}
-          aria-describedby={describedBy('draft-description', undefined, errors.description)}
+          aria-describedby={fieldDescribedBy('draft-description', undefined, errors.description)}
           onChange={(event) => set('description', event.target.value)}
         />
       </Field>

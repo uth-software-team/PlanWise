@@ -3,9 +3,9 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { FormAlert } from '@/features/auth/components/FormField'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
-import { cn } from '@/lib/utils'
 
 import { normalizeReason } from '../api/assignmentsApi'
 
@@ -99,16 +99,12 @@ export function ReasonActionDialog({
         <FormAlert message={error} />
         <div className="space-y-2">
           <Label htmlFor={inputId}>{reasonLabel}</Label>
-          <textarea
+          <Textarea
             id={inputId}
             rows={3}
             value={reason}
             placeholder={reasonPlaceholder}
             onChange={(event) => setReason(event.target.value)}
-            className={cn(
-              'w-full rounded-md border border-muted-foreground/70 bg-background p-3 text-sm outline-none',
-              'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-            )}
           />
         </div>
         <div className="flex justify-end gap-2 pt-2">

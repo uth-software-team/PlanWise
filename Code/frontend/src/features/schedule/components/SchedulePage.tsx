@@ -55,9 +55,12 @@ import { GenerateScheduleModal } from './GenerateScheduleModal'
 import { ManualScheduleDialog } from './ManualScheduleDialog'
 import { ProposalReviewBar } from './ProposalReviewBar'
 
-/** A week of seven columns does not fit a phone: start on the day view below the `md` breakpoint. */
+/**
+ * A week of seven columns does not fit next to the sidebar below `lg` (phones and portrait tablets):
+ * start on the day view there; the week view stays one click away (sticky hour column, RESP-02).
+ */
 function defaultViewMode(): ViewMode {
-  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches
+  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches
     ? 'day'
     : 'week'
 }

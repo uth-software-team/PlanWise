@@ -3,6 +3,8 @@ import i18n from 'i18next'
 import { useId, useState, type FormEvent } from 'react'
 import { Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { toZonedLocalInput } from '@/lib/zoned-time'
 import { defaultGenerateWindow, resolveFormInput, type FormInput } from '../calendarTime'
@@ -123,37 +125,31 @@ export function GenerateScheduleModal({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="min-w-0">
-            <label
-              htmlFor={startId}
-              className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-            >
+            <Label htmlFor={startId} className="text-xs font-medium">
               {t('generateScheduleModal.thoiDiemBatDau')}
-            </label>
-            <input
+            </Label>
+            <Input
               id={startId}
+              className="mt-1"
               type="datetime-local"
               required
               value={windowStart}
               onChange={(e) => setWindowStart(e.target.value)}
-              className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <RepeatedNote input={resolveFormInput(windowStart, defaults.startIso, timeZone)} />
           </div>
 
           <div className="min-w-0">
-            <label
-              htmlFor={endId}
-              className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-            >
+            <Label htmlFor={endId} className="text-xs font-medium">
               {t('generateScheduleModal.thoiDiemKetThuc')}
-            </label>
-            <input
+            </Label>
+            <Input
               id={endId}
+              className="mt-1"
               type="datetime-local"
               required
               value={windowEnd}
               onChange={(e) => setWindowEnd(e.target.value)}
-              className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <RepeatedNote input={resolveFormInput(windowEnd, defaults.endIso, timeZone)} />
           </div>
@@ -163,19 +159,16 @@ export function GenerateScheduleModal({
         </p>
 
         <div>
-          <label
-            htmlFor={taskFilterId}
-            className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-          >
+          <Label htmlFor={taskFilterId} className="text-xs font-medium">
             {t('generateScheduleModal.idCongViecCuThe')}
-          </label>
-          <input
+          </Label>
+          <Input
             id={taskFilterId}
+            className="mt-1"
             type="text"
             placeholder={t('generateScheduleModal.viDu121520')}
             value={taskFilterRaw}
             onChange={(e) => setTaskFilterRaw(e.target.value)}
-            className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
 
