@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import { useEffect } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink, History, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -53,7 +55,7 @@ function memberDisplayName(
   const found = members.find((member) => member.userId === userId)
   if (found?.fullName?.trim()) return found.fullName.trim()
   if (found?.email?.trim()) return found.email.trim()
-  return `Thành viên #${userId}`
+  return i18n.t('assignmentHistorySection.thanhVienUserid', { userId })
 }
 
 function errorMessageOf(
@@ -63,28 +65,40 @@ function errorMessageOf(
 ): string {
   if (errorCode === 'FORBIDDEN') {
     return mode === 'group'
-      ? 'Chỉ trưởng nhóm mới có quyền xem lịch sử phân công của nhóm này.'
-      : 'Bạn không có quyền xem lịch sử phân công này.'
+      ? i18n.t('assignmentHistorySection.chiTruongNhomMoiCo')
+      : i18n.t('assignmentHistorySection.banKhongCoQuyenXem')
   }
   if (errorCode === 'RESOURCE_NOT_FOUND') {
-    return 'Nhóm này không còn tồn tại.'
+    return i18n.t('assignmentHistorySection.nhomNayKhongConTon')
   }
   if (error instanceof ApiError) {
-    return `Không tải được lịch sử phân công (${error.status}). Vui lòng thử lại.`
+    return i18n.t('assignmentHistorySection.khongTaiDuocLichSu', { errorStatus: error.status })
   }
-  return 'Không thể tải lịch sử phân công. Vui lòng thử lại.'
+  return i18n.t('assignmentHistorySection.khongTheTaiLichSu')
 }
 
 function formatMinutesParts(item: AssignmentHistoryItem): string[] {
   const parts: string[] = []
   if (typeof item.budgetMinutes === 'number' && Number.isFinite(item.budgetMinutes)) {
-    parts.push(`Ngân sách: ${item.budgetMinutes} phút`)
+    parts.push(
+      i18n.t('assignmentHistorySection.nganSachItembudgetminutesPhut', {
+        itemBudgetMinutes: item.budgetMinutes,
+      }),
+    )
   }
   if (typeof item.completedMinutes === 'number' && Number.isFinite(item.completedMinutes)) {
-    parts.push(`Đã hoàn thành: ${item.completedMinutes} phút`)
+    parts.push(
+      i18n.t('assignmentHistorySection.daHoanThanhItemcompletedminutesPhut', {
+        itemCompletedMinutes: item.completedMinutes,
+      }),
+    )
   }
   if (typeof item.sessionMinutes === 'number' && Number.isFinite(item.sessionMinutes)) {
-    parts.push(`Phiên: ${item.sessionMinutes} phút`)
+    parts.push(
+      i18n.t('assignmentHistorySection.phienItemsessionminutesPhut', {
+        itemSessionMinutes: item.sessionMinutes,
+      }),
+    )
   }
   return parts
 }
@@ -95,6 +109,7 @@ function formatMinutesParts(item: AssignmentHistoryItem): string[] {
  * - `mode="group"`: Leader-only history under `/groups/:groupId` (`GET /v1/groups/{groupId}/assignment-history`).
  */
 export function AssignmentHistorySection(props: Props) {
+  const { t } = useTranslation()
   const myState = useMyHistory()
   const groupState = useGroupHistory()
   const currentUser = useCurrentUser()
@@ -144,14 +159,19 @@ export function AssignmentHistorySection(props: Props) {
             className="flex items-center gap-2 text-lg font-semibold text-foreground"
           >
             <History aria-hidden="true" className="size-5 text-primary" />
-            {isPersonal ? 'Lịch sử của tôi' : 'Lịch sử phân công'}
+            {isPersonal
+              ? t('assignmentHistorySection.lichSuCuaToi')
+              : t('assignmentHistorySection.lichSuPhanCong')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
             {isPersonal
-              ? 'Theo dõi các lần được giao việc và biến động trạng thái theo thứ tự mới nhất.'
-              : 'Nhật ký phân công và thay đổi trạng thái trong nhóm (dành cho trưởng nhóm).'}
+              ? t('assignmentHistorySection.theoDoiCacLanDuoc')
+              : t('assignmentHistorySection.nhatKyPhanCongVa')}
             {state.status === 'ready'
-              ? ` · ${state.totalElements} bản ghi · Múi giờ ${timeZone}`
+              ? t('assignmentHistorySection.statetotalelementsBanGhiMuiGio', {
+                  stateTotalElements: state.totalElements,
+                  timeZone,
+                })
               : ''}
           </p>
         </div>
@@ -164,13 +184,13 @@ export function AssignmentHistorySection(props: Props) {
           onClick={reload}
         >
           <RefreshCw aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
-          Tải lại
+          {t('assignmentHistorySection.taiLai')}
         </Button>
       </div>
 
       {loading && state.items.length === 0 && (
         <p role="status" className="mt-4 text-sm text-muted-foreground">
-          Đang tải lịch sử phân công…
+          {t('assignmentHistorySection.dangTaiLichSuPhan')}
         </p>
       )}
 
@@ -182,7 +202,7 @@ export function AssignmentHistorySection(props: Props) {
           <span>{errorMessageOf(props.mode, state.errorCode, state.error)}</span>
           {!blocked && (
             <Button type="button" variant="outline" className="h-11" onClick={reload}>
-              Thử lại
+              {t('assignmentHistorySection.thuLai')}
             </Button>
           )}
         </div>
@@ -190,7 +210,7 @@ export function AssignmentHistorySection(props: Props) {
 
       {state.status === 'ready' && state.items.length === 0 && (
         <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Chưa có lịch sử phân công nào.
+          {t('assignmentHistorySection.chuaCoLichSuPhan')}
         </p>
       )}
 
@@ -216,18 +236,30 @@ export function AssignmentHistorySection(props: Props) {
                       <span className="font-semibold text-foreground">{title}</span>
                       {item.assignmentId !== undefined && (
                         <Badge variant="neutral">
-                          Phân công #{item.assignmentId}
-                          {item.seq !== undefined ? ` · Lần #${item.seq}` : ''}
+                          {t('assignmentHistorySection.phanCongItemassignmentid', {
+                            itemAssignmentId: item.assignmentId,
+                          })}
+                          {item.seq !== undefined
+                            ? t('assignmentHistorySection.lanItemseq', { itemSeq: item.seq })
+                            : ''}
                         </Badge>
                       )}
                       <Badge variant="proposed">{historyEventLabel(item.eventType)}</Badge>
                     </div>
 
                     <p className="text-xs text-muted-foreground">
-                      {isPersonal ? `Nhóm: ${groupName} · ` : ''}
-                      {assigneeName ? `Người được giao: ${assigneeName} · ` : ''}
-                      Thực hiện bởi: {historyActorLabel(item.actorType)} ·{' '}
-                      {formatTaskDateTime(item.occurredAt, timeZone, 'Không rõ thời gian')}
+                      {isPersonal ? t('assignmentHistorySection.nhomGroupname', { groupName }) : ''}
+                      {assigneeName
+                        ? t('assignmentHistorySection.nguoiDuocGiaoAssigneename', { assigneeName })
+                        : ''}
+                      {t('assignmentHistorySection.thucHienBoiItemactortype', {
+                        itemActorType: historyActorLabel(item.actorType),
+                      })}{' '}
+                      {formatTaskDateTime(
+                        item.occurredAt,
+                        timeZone,
+                        t('assignmentHistorySection.khongRoThoiGian'),
+                      )}
                     </p>
                   </div>
 
@@ -236,7 +268,7 @@ export function AssignmentHistorySection(props: Props) {
                       to={liveLink}
                       className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-medium text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
                     >
-                      Mở công việc
+                      {t('assignmentHistorySection.moCongViec')}
                       <ExternalLink aria-hidden="true" className="size-3.5" />
                     </Link>
                   )}
@@ -249,7 +281,7 @@ export function AssignmentHistorySection(props: Props) {
                   <p className="mt-2 text-xs text-muted-foreground">
                     {(item.fromStatus || item.toStatus) && (
                       <span>
-                        Phân công:{' '}
+                        {t('assignmentHistorySection.phanCong')}{' '}
                         {item.fromStatus ? labelOf(ASSIGNMENT_STATUS_LABEL, item.fromStatus) : '—'}{' '}
                         → {item.toStatus ? labelOf(ASSIGNMENT_STATUS_LABEL, item.toStatus) : '—'}
                       </span>
@@ -259,7 +291,7 @@ export function AssignmentHistorySection(props: Props) {
                       ' · '}
                     {(item.taskStatusBefore || item.taskStatusAfter) && (
                       <span>
-                        Công việc:{' '}
+                        {t('assignmentHistorySection.congViec')}{' '}
                         {item.taskStatusBefore
                           ? labelOf(TASK_STATUS_LABEL, item.taskStatusBefore)
                           : '—'}{' '}
@@ -274,7 +306,7 @@ export function AssignmentHistorySection(props: Props) {
 
                 {(reasonLabel || item.reasonText) && (
                   <p className="mt-2 text-sm text-foreground">
-                    <span className="font-medium">Lý do: </span>
+                    <span className="font-medium">{t('assignmentHistorySection.lyDo')} </span>
                     {reasonLabel}
                     {reasonLabel && item.reasonText ? ' — ' : ''}
                     {item.reasonText}
@@ -292,7 +324,7 @@ export function AssignmentHistorySection(props: Props) {
 
       {state.totalPages > 1 && (
         <nav
-          aria-label="Phân trang lịch sử phân công"
+          aria-label={t('assignmentHistorySection.phanTrangLichSuPhan')}
           className="mt-4 flex items-center justify-between gap-3"
         >
           <Button
@@ -303,10 +335,10 @@ export function AssignmentHistorySection(props: Props) {
             onClick={() => goToPage(state.page - 1)}
           >
             <ChevronLeft aria-hidden="true" />
-            Trang trước
+            {t('assignmentHistorySection.trangTruoc')}
           </Button>
           <span className="text-sm text-muted-foreground" aria-live="polite">
-            Trang {state.page + 1} / {state.totalPages}
+            {t('common.pageOf', { page: state.page + 1, total: state.totalPages })}
           </span>
           <Button
             type="button"
@@ -315,7 +347,7 @@ export function AssignmentHistorySection(props: Props) {
             disabled={loading || state.page >= lastPage}
             onClick={() => goToPage(state.page + 1)}
           >
-            Trang sau
+            {t('common.nextPage')}
             <ChevronRight aria-hidden="true" />
           </Button>
         </nav>

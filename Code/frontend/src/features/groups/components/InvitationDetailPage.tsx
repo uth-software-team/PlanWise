@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next'
+import { useAccountZone } from '@/features/auth/session'
+import { formatInstant } from '@/lib/datetime'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, RefreshCw, Undo2, X } from 'lucide-react'
@@ -20,12 +23,6 @@ import {
 } from '../invitationDetailStore'
 import { invitationStatusLabel, invitationStatusVariant } from '../labels'
 
-function formatTime(iso: string | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('vi-VN')
-}
-
 /** Message for a finished action: null = success, or nothing to say (dropped, ignored, busy). */
 function actionMessage(result: InvitationActionResult): string | null {
   if (result.status === 'error' || result.status === 'recovered') {
@@ -35,13 +32,14 @@ function actionMessage(result: InvitationActionResult): string | null {
 }
 
 function BackLink() {
+  const { t } = useTranslation()
   return (
     <Link
       to="/groups/invitations"
       className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
     >
       <ArrowLeft aria-hidden="true" className="size-4" />
-      Tất cả lời mời
+      {t('invitationDetailPage.tatCaLoiMoi')}
     </Link>
   )
 }
@@ -61,10 +59,15 @@ export function InvitationDetailPage() {
 }
 
 function Message({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  const { t } = useTranslation()
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-3xl">
       <BackLink />
-      <PageHeader className="mt-2" eyebrow="Không gian cộng tác" title="Lời mời vào nhóm" />
+      <PageHeader
+        className="mt-2"
+        eyebrow={t('invitationDetailPage.khongGianCongTac')}
+        title={t('invitationDetailPage.loiMoiVaoNhom')}
+      />
       <div
         role="alert"
         className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-6"
@@ -73,11 +76,11 @@ function Message({ text, onRetry }: { text: string; onRetry?: () => void }) {
         {onRetry ? (
           <Button variant="outline" className="h-11" onClick={onRetry}>
             <RefreshCw aria-hidden="true" />
-            Thử lại
+            {t('invitationDetailPage.thuLai')}
           </Button>
         ) : (
           <Button asChild variant="outline" className="h-11">
-            <Link to="/groups">Về danh sách nhóm</Link>
+            <Link to="/groups">{t('invitationDetailPage.veDanhSachNhom')}</Link>
           </Button>
         )}
       </div>
@@ -86,6 +89,7 @@ function Message({ text, onRetry }: { text: string; onRetry?: () => void }) {
 }
 
 function InvitationDetail({ invitationId }: { invitationId: number | null }) {
+  const { t } = useTranslation()
   const { status, invitation, error, busy } = useInvitation()
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -94,21 +98,25 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
     return openInvitation(invitationId)
   }, [invitationId])
 
-  if (invitationId === null) return <Message text="Lời mời không khả dụng." />
+  if (invitationId === null) return <Message text={t('invitationDetailPage.loiMoiKhongKhaDung')} />
   if (status === 'idle' || (status === 'loading' && !invitation)) {
     return (
       <section aria-labelledby="page-title" aria-busy="true" className="mx-auto w-full max-w-3xl">
         <BackLink />
-        <PageHeader className="mt-2" eyebrow="Không gian cộng tác" title="Lời mời vào nhóm" />
+        <PageHeader
+          className="mt-2"
+          eyebrow={t('invitationDetailPage.khongGianCongTac')}
+          title={t('invitationDetailPage.loiMoiVaoNhom')}
+        />
         <p className="mt-6 rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-          Đang tải lời mời…
+          {t('invitationDetailPage.dangTaiLoiMoi')}
         </p>
       </section>
     )
   }
   if (status === 'unavailable') {
     // 403/404: no invitation data stays on screen (unknown id, someone else's, or a former LEADER).
-    return <Message text="Lời mời không khả dụng hoặc bạn không có quyền xem lời mời này." />
+    return <Message text={t('invitationDetailPage.loiMoiKhongKhaDung2')} />
   }
   if (status === 'error' && !invitation) {
     return <Message text={invitationLoadErrorOf(error)} onRetry={reloadInvitation} />
@@ -129,9 +137,13 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
       <BackLink />
       <PageHeader
         className="mt-2"
-        eyebrow="Không gian cộng tác"
-        title={invitation.groupName || 'Lời mời vào nhóm'}
-        description={isLeaderView ? 'Lời mời do bạn quản lý.' : 'Bạn được mời tham gia nhóm này.'}
+        eyebrow={t('invitationDetailPage.khongGianCongTac')}
+        title={invitation.groupName || t('invitationDetailPage.loiMoiVaoNhom')}
+        description={
+          isLeaderView
+            ? t('invitationDetailPage.loiMoiDoBanQuan')
+            : t('invitationDetailPage.banDuocMoiThamGia')
+        }
         actions={
           <Badge variant={invitationStatusVariant(invitation.status)}>
             {invitationStatusLabel(invitation.status)}
@@ -146,7 +158,7 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
         <p role="alert" className="text-sm text-destructive">
           {invitationLoadErrorOf(error)}{' '}
           <button type="button" className="text-primary underline" onClick={reloadInvitation}>
-            Thử lại
+            {t('invitationDetailPage.thuLai')}
           </button>
         </p>
       )}
@@ -162,7 +174,7 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
               onClick={() => void run(acceptCurrent)}
             >
               <Check aria-hidden="true" />
-              {busy ? 'Đang xử lý…' : 'Chấp nhận'}
+              {busy ? t('invitationDetailPage.dangXuLy') : t('invitationDetailPage.chapNhan')}
             </Button>
             <Button
               variant="outline"
@@ -171,7 +183,7 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
               onClick={() => void run(declineCurrent)}
             >
               <X aria-hidden="true" />
-              Từ chối
+              {t('invitationDetailPage.tuChoi')}
             </Button>
           </div>
         )}
@@ -185,29 +197,32 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
               onClick={() => void run(revokeCurrent)}
             >
               <Undo2 aria-hidden="true" />
-              Thu hồi lời mời
+              {t('invitationDetailPage.thuHoiLoiMoi')}
             </Button>
           </div>
         )}
 
         {!pending && (
           <p className="mt-6 text-sm text-muted-foreground">
-            Lời mời này đã kết thúc ({invitationStatusLabel(invitation.status).toLowerCase()}),
-            không thể thao tác thêm.
+            {t('invitationDetailPage.loiMoiNayDaKet', {
+              statusToLowerCase: invitationStatusLabel(invitation.status).toLowerCase(),
+            })}
           </p>
         )}
 
         {isLeaderView && typeof invitation.groupId === 'number' && (
           <div className="mt-6">
             <Button asChild variant="outline" className="h-11">
-              <Link to={`/groups/${invitation.groupId}`}>Về danh sách lời mời của nhóm</Link>
+              <Link to={`/groups/${invitation.groupId}`}>
+                {t('invitationDetailPage.veDanhSachLoiMoi')}
+              </Link>
             </Button>
           </div>
         )}
         {!isLeaderView && accepted && typeof invitation.groupId === 'number' && (
           <div className="mt-6">
             <Button asChild className="h-11">
-              <Link to={`/groups/${invitation.groupId}`}>Mở nhóm</Link>
+              <Link to={`/groups/${invitation.groupId}`}>{t('invitationDetailPage.moNhom')}</Link>
             </Button>
           </div>
         )}
@@ -223,21 +238,23 @@ function DetailRows({
   invitation: GroupInvitation
   leaderView: boolean
 }) {
+  const { t } = useTranslation()
+  const zone = useAccountZone()
   const rows: Array<[string, string | undefined]> = [
-    ['Nhóm', invitation.groupName],
-    ['Mô tả', invitation.groupDescription],
-    ['Người mời', invitation.inviterDisplayName],
+    [t('invitationDetailPage.nhom'), invitation.groupName],
+    [t('invitationDetailPage.moTa'), invitation.groupDescription],
+    [t('invitationDetailPage.nguoiMoi'), invitation.inviterDisplayName],
     ...(leaderView
       ? ([
-          ['Người được mời', invitation.recipientFullName],
+          [t('invitationDetailPage.nguoiDuocMoi'), invitation.recipientFullName],
           ['Email', invitation.recipientEmail],
         ] as Array<[string, string | undefined]>)
       : []),
-    ['Gửi lúc', formatTime(invitation.createdAt)],
-    ['Phản hồi lúc', formatTime(invitation.resolvedAt)],
+    [t('invitationDetailPage.guiLuc'), formatInstant(invitation.createdAt, zone)],
+    [t('invitationDetailPage.phanHoiLuc'), formatInstant(invitation.resolvedAt, zone)],
   ]
   return (
-    <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-[10rem_1fr]">
       {rows
         .filter(([, value]) => value)
         .map(([label, value]) => (

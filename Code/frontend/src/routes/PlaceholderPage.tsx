@@ -15,7 +15,11 @@ export function PlaceholderPage({ eyebrow, title, description, note }: Placehold
 
   return (
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl">
-      <PageHeader eyebrow={eyebrow} title={title} description={description} />
+      <PageHeader
+        eyebrow={eyebrow ?? t('common.personalSpace')}
+        title={title}
+        description={description}
+      />
       <div className="mt-8 rounded-2xl border border-dashed border-border bg-card p-8 text-center text-sm text-muted-foreground shadow-2xs">
         {note ?? t('common.placeholderNote')}
       </div>

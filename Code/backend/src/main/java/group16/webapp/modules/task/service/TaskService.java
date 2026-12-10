@@ -7,6 +7,8 @@ import group16.webapp.modules.task.api.GroupTaskUpdateCommand;
 import group16.webapp.modules.task.api.GroupTaskUpdateResult;
 import group16.webapp.modules.task.api.GroupTaskView;
 import group16.webapp.modules.task.api.ReferenceLink;
+import group16.webapp.modules.task.api.TaskLimits;
+import group16.webapp.modules.task.api.TaskProgressView;
 import group16.webapp.modules.task.api.TaskScheduleImpactListener;
 import group16.webapp.modules.task.entity.TaskReferenceLink;
 import group16.webapp.modules.task.repository.TaskReferenceLinkRepository;
@@ -19,7 +21,10 @@ import group16.webapp.modules.task.api.TaskCategory;
 import group16.webapp.modules.task.api.TaskPriority;
 import group16.webapp.modules.task.api.TaskStatus;
 import group16.webapp.modules.task.api.TaskSummary;
+import group16.webapp.modules.task.dto.TaskAncestorResponse;
 import group16.webapp.modules.task.dto.TaskCreateRequest;
+import group16.webapp.modules.task.dto.TaskMoveRequest;
+import group16.webapp.modules.task.dto.TaskProgressResponse;
 import group16.webapp.modules.task.dto.TaskResponse;
 import group16.webapp.modules.task.dto.TaskStatusRequest;
 import group16.webapp.modules.task.dto.TaskUpdateRequest;
@@ -58,6 +63,7 @@ public class TaskService implements TaskApi {
 
     private final TaskRepository taskRepository;
     private final TaskReferenceLinkRepository linkRepository;
+    private final TaskHierarchyService hierarchy;
     private final Clock clock;
 
     /** Schedule module callback (WP-5); null in plain unit tests and until the schedule module is wired. */
@@ -68,13 +74,16 @@ public class TaskService implements TaskApi {
     private EntityManager entityManager;
 
     @Autowired
-    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository) {
-        this(taskRepository, linkRepository, Clock.systemUTC());
+    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository,
+                       TaskHierarchyService hierarchy) {
+        this(taskRepository, linkRepository, hierarchy, Clock.systemUTC());
     }
 
-    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository, Clock clock) {
+    public TaskService(TaskRepository taskRepository, TaskReferenceLinkRepository linkRepository,
+                       TaskHierarchyService hierarchy, Clock clock) {
         this.taskRepository = taskRepository;
         this.linkRepository = linkRepository;
+        this.hierarchy = hierarchy;
         this.clock = clock;
     }
 
@@ -96,8 +105,30 @@ public class TaskService implements TaskApi {
             Instant deadlineTo,
             int page,
             int size) {
+        return listTasks(userId, status, priority, deadlineFrom, deadlineTo, null, false, page, size);
+    }
+
+    /**
+     * Task hierarchy filters (PR-T03): {@code parentTaskId} = the direct children of that task (an id that is not one
+     * of the caller's personal tasks simply matches nothing), {@code rootOnly} = tasks without a parent; both together
+     * are 400 INVALID_INPUT. Items carry their progress (computed for the page ids only) but no ancestors.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<TaskResponse> listTasks(
+            Long userId,
+            TaskStatus status,
+            TaskPriority priority,
+            Instant deadlineFrom,
+            Instant deadlineTo,
+            Long parentTaskId,
+            boolean rootOnly,
+            int page,
+            int size) {
         if (deadlineFrom != null && deadlineTo != null && deadlineFrom.isAfter(deadlineTo)) {
             throw new AppException(ErrorCode.INVALID_TIME_RANGE);
+        }
+        if (parentTaskId != null && rootOnly) {
+            throw new AppException(ErrorCode.INVALID_INPUT);
         }
 
         Specification<TaskEntity> spec = (root, query, cb) -> {
@@ -119,6 +150,12 @@ public class TaskService implements TaskApi {
             if (deadlineTo != null) {
                 predicates.add(cb.lessThan(root.get("deadline"), deadlineTo));
             }
+            if (parentTaskId != null) {
+                predicates.add(cb.equal(root.get("parentTaskId"), parentTaskId));
+            }
+            if (rootOnly) {
+                predicates.add(cb.isNull(root.get("parentTaskId")));
+            }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
@@ -127,16 +164,33 @@ public class TaskService implements TaskApi {
                 size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         Instant now = Instant.now(clock);
-        Page<TaskResponse> result = taskRepository.findAll(spec, pageable)
-                .map(entity -> toResponse(entity, now));
+        Page<TaskEntity> entities = taskRepository.findAll(spec, pageable);
+        // One childStats query for the page ids only (at most the page size).
+        Map<Long, TaskHierarchyService.Progress> progress =
+                hierarchy.progressOf(entities.getContent().stream().map(TaskEntity::getId).toList());
+        Page<TaskResponse> result = entities.map(entity -> toResponse(entity, now, progress.get(entity.getId()), null));
         return PageResponse.from(result);
     }
 
     @Transactional
     public TaskResponse createTask(Long userId, TaskCreateRequest request) {
+        Long parentId = request.parentTaskId();
+        TaskScheduleImpactListener listener = impactListener();
+        boolean parentIsNew = false;
+        if (parentId != null) {
+            // Task hierarchy (PR-T03): same lock order as updateTask (owner schedule lock, then task rows); every task
+            // of the tree shares this owner, so the checks and the Q5 release cannot race another change of the tree.
+            if (listener != null) {
+                listener.lockOwner(userId);
+            }
+            // Personal scope only (groupId null): a group task as parent is 404, never the group tripwire.
+            hierarchy.checkNewParent(userId, null, parentId);
+            parentIsNew = !hierarchy.isParent(parentId);
+        }
         TaskEntity entity = new TaskEntity();
         entity.setOwnerUserId(userId);
         entity.setGroupId(null);
+        entity.setParentTaskId(parentId);
         entity.setTitle(request.title().trim());
         entity.setDescription(request.description() == null ? "" : request.description());
         entity.setDeadline(request.deadline());
@@ -146,7 +200,11 @@ public class TaskService implements TaskApi {
         entity.setStatus(TaskStatus.TODO);
 
         TaskEntity saved = taskRepository.saveAndFlush(entity);
-        return toResponse(saved, Instant.now(clock));
+        if (parentIsNew && listener != null) {
+            // Q5: a task that becomes a parent is not worked on directly; its future time is released.
+            listener.taskBecameParent(userId, parentId);
+        }
+        return toDetailResponse(saved, Instant.now(clock));
     }
 
     @Override
@@ -170,7 +228,35 @@ public class TaskService implements TaskApi {
     @Transactional(readOnly = true)
     public TaskResponse getTask(Long userId, Long taskId) {
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
-        return toResponse(entity, Instant.now(clock));
+        return toDetailResponse(entity, Instant.now(clock));
+    }
+
+    /**
+     * Moves a personal task under another of the caller's personal tasks, or to root ({@code parentTaskId} null; also
+     * the repair of a broken parent link). Keeping the current parent changes nothing (no version bump). The new
+     * parent's future time is released when it gets its first child (Q5).
+     */
+    @Transactional
+    public TaskResponse moveTask(Long userId, Long taskId, TaskMoveRequest request) {
+        TaskScheduleImpactListener listener = impactListener();
+        if (listener != null) {
+            listener.lockOwner(userId);
+        }
+        TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        checkVersion(entity, request.version());
+        Long newParentId = request.parentTaskId();
+        if (Objects.equals(newParentId, entity.getParentTaskId())) {
+            return toDetailResponse(entity, Instant.now(clock));
+        }
+        // Personal task only (findOwnedActiveTask): never reaches the group tripwire.
+        hierarchy.checkMove(entity, newParentId);
+        boolean parentIsNew = newParentId != null && !hierarchy.isParent(newParentId);
+        entity.setParentTaskId(newParentId);
+        TaskEntity saved = taskRepository.saveAndFlush(entity);
+        if (parentIsNew && listener != null) {
+            listener.taskBecameParent(userId, newParentId);
+        }
+        return toDetailResponse(saved, Instant.now(clock));
     }
 
     @Transactional
@@ -200,7 +286,7 @@ public class TaskService implements TaskApi {
                 || !Objects.equals(previousEstimate, saved.getEstimatedDurationMinutes()))) {
             listener.taskInputsChanged(userId, taskId);
         }
-        return toResponse(saved, Instant.now(clock));
+        return toListedResponse(saved, Instant.now(clock));
     }
 
     @Transactional
@@ -212,6 +298,8 @@ public class TaskService implements TaskApi {
             listener.lockOwner(userId);
         }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
+        // Task hierarchy (Q9, Q11): only a leaf whose parent is not frozen; checked under the owner lock.
+        hierarchy.checkDelete(entity);
         entity.setDeletedAt(Instant.now(clock));
         taskRepository.saveAndFlush(entity);
         if (listener != null) {
@@ -221,12 +309,25 @@ public class TaskService implements TaskApi {
 
     @Transactional
     public TaskResponse changeStatus(Long userId, Long taskId, TaskStatusRequest request) {
+        // Audit TGE-01: same lock order as updateTask/deleteTask (owner schedule lock, then the task row), so ending a
+        // task and a Confirm of this owner are serialized; the time the task's sessions still occupy is released.
+        TaskScheduleImpactListener listener = impactListener();
+        if (listener != null) {
+            listener.lockOwner(userId);
+        }
         TaskEntity entity = findOwnedActiveTask(userId, taskId);
         checkVersion(entity, request.version());
+        // Task hierarchy (Q1–Q4, Q11): checked under the owner lock, which every task of the tree shares.
+        hierarchy.checkStatusChange(entity, request.status());
+        TaskStatus previous = entity.getStatus();
 
         entity.setStatus(request.status());
         TaskEntity saved = taskRepository.saveAndFlush(entity);
-        return toResponse(saved, Instant.now(clock));
+        boolean ended = saved.getStatus() == TaskStatus.COMPLETED || saved.getStatus() == TaskStatus.CANCELLED;
+        if (listener != null && ended && previous != saved.getStatus()) {
+            listener.taskEnded(userId, taskId, saved.getStatus());
+        }
+        return toListedResponse(saved, Instant.now(clock));
     }
 
     @Override
@@ -250,6 +351,15 @@ public class TaskService implements TaskApi {
     }
 
     @Override
+    public void validateNewGroupTask(NewGroupTaskCommand command) {
+        TaskContentNormalizer content = new TaskContentNormalizer("newTask.");
+        content.description(command.description(), true);
+        content.otherLabel(command.category(), command.categoryOtherLabel(), command.category() == TaskCategory.OTHER);
+        content.links(command.referenceLinks());
+        content.throwIfInvalid();
+    }
+
+    @Override
     @Transactional
     public Long createGroupTask(Long groupId, Long creatorUserId, NewGroupTaskCommand command) {
         // WP-5: new group tasks get the description limit, the OTHER label rule and the link rules (400 fieldErrors).
@@ -259,10 +369,14 @@ public class TaskService implements TaskApi {
                 command.category() == TaskCategory.OTHER);
         List<ReferenceLink> links = content.links(command.referenceLinks());
         content.throwIfInvalid();
+        // Task hierarchy (PR-T04): checked again here (the assignment module already called checkNewGroupParent under
+        // the group FOR UPDATE lock), so no caller can write an unchecked parent link.
+        hierarchy.checkNewParent(creatorUserId, groupId, command.parentTaskId());
 
         TaskEntity entity = new TaskEntity();
         entity.setOwnerUserId(creatorUserId);
         entity.setGroupId(groupId);
+        entity.setParentTaskId(command.parentTaskId());
         entity.setTitle(command.title().trim());
         entity.setDescription(description);
         entity.setCategoryOtherLabel(otherLabel);
@@ -321,6 +435,9 @@ public class TaskService implements TaskApi {
         }
         if (command.estimatedDurationMinutes() <= 0) {
             content.error("estimatedDurationMinutes", "must be positive");
+        } else if (command.estimatedDurationMinutes() > TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) {
+            content.error("estimatedDurationMinutes",
+                    "must be at most " + TaskLimits.ESTIMATED_DURATION_MAX_MINUTES);
         }
         // Required for a new OTHER label, when switching to OTHER, and for an OTHER task that already has one;
         // an existing unlabeled OTHER task (legacy) stays editable without it.
@@ -405,22 +522,6 @@ public class TaskService implements TaskApi {
                 .toList();
     }
 
-    @Override
-    @Transactional
-    public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
-        TaskEntity entity = taskRepository.findByIdAndGroupIdIsNotNullAndDeletedAtIsNull(taskId)
-                .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        if (entity.getStatus() == TaskStatus.CANCELLED) {
-            // Only the LEADER may end a group task (A2); the assignee cannot reopen a cancelled one.
-            throw new AppException(ErrorCode.DATA_CONFLICT);
-        }
-        checkVersion(entity, expectedVersion);
-
-        entity.setStatus(status);
-        // The UPDATE carries "WHERE version = ?": a concurrent change that won fails here (409 STALE_VERSION).
-        return toSummary(taskRepository.saveAndFlush(entity));
-    }
-
     /** Locks the group task row and re-reads it, so a copy managed before the lock cannot hide a committed change. */
     private TaskEntity lockedGroupTask(Long taskId) {
         TaskEntity entity = taskRepository.findGroupTaskForUpdate(taskId)
@@ -442,7 +543,7 @@ public class TaskService implements TaskApi {
     public TaskSummary transitionGroupTask(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
                                            Integer expectedVersion) {
         TaskEntity entity = lockedGroupTask(taskId);
-        // Status first, like changeGroupTaskStatus: a task in the wrong state is 409 DATA_CONFLICT even for a stale
+        // Status first: a task in the wrong state is 409 DATA_CONFLICT even for a stale
         // version, so a retry of a transition that already happened is never mistaken for a fresh one.
         if (!allowedFrom.contains(entity.getStatus())) {
             throw new AppException(ErrorCode.DATA_CONFLICT);
@@ -450,6 +551,9 @@ public class TaskService implements TaskApi {
         if (expectedVersion != null) {
             checkVersion(entity, expectedVersion);
         }
+        // Task hierarchy (Q1–Q4, Q11), under A′ (PR-T04): a parent's completion holds the group FOR UPDATE, every other
+        // group status path at least FOR SHARE, and a child is only created under the group FOR UPDATE.
+        hierarchy.checkStatusChange(entity, to);
         entity.setStatus(to);
         return toSummary(taskRepository.saveAndFlush(entity));
     }
@@ -501,6 +605,24 @@ public class TaskService implements TaskApi {
         return taskRepository.findActiveIdsByGroupId(groupId);
     }
 
+    /** Ids per {@link TaskRepository#findParentIdsAmong} statement, far below the driver's 65535 bind parameters. */
+    private static final int PARENT_LOOKUP_CHUNK = 1000;
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<Long> parentTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> ids = taskIds.stream().filter(Objects::nonNull).distinct().toList();
+        Set<Long> parents = new java.util.HashSet<>();
+        for (int from = 0; from < ids.size(); from += PARENT_LOOKUP_CHUNK) {
+            parents.addAll(taskRepository.findParentIdsAmong(
+                    ids.subList(from, Math.min(ids.size(), from + PARENT_LOOKUP_CHUNK))));
+        }
+        return parents;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<TaskSummary> personalTaskSummaries(Long userId) {
@@ -521,17 +643,39 @@ public class TaskService implements TaskApi {
     @Override
     @Transactional(readOnly = true)
     public Page<GroupTaskView> groupTasks(Long groupId, Pageable pageable) {
-        return taskRepository.findByGroupIdAndDeletedAtIsNull(groupId, pageable).map(TaskService::toGroupView);
+        return groupTasks(groupId, null, null, false, pageable);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Pageable pageable) {
-        if (status == null) {
-            return groupTasks(groupId, pageable);
-        }
-        return taskRepository.findByGroupIdAndStatusAndDeletedAtIsNull(groupId, status, pageable)
-                .map(TaskService::toGroupView);
+        return groupTasks(groupId, status, null, false, pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<GroupTaskView> groupTasks(Long groupId, TaskStatus status, Long parentTaskId, boolean rootOnly,
+                                          Pageable pageable) {
+        Specification<TaskEntity> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(cb.equal(root.get("groupId"), groupId));
+            predicates.add(cb.isNull(root.get("deletedAt")));
+            if (status != null) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            if (parentTaskId != null) {
+                predicates.add(cb.equal(root.get("parentTaskId"), parentTaskId));
+            }
+            if (rootOnly) {
+                predicates.add(cb.isNull(root.get("parentTaskId")));
+            }
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+        Page<TaskEntity> entities = taskRepository.findAll(spec, pageable);
+        // One childStats query for the page ids only (at most the page size).
+        Map<Long, TaskHierarchyService.Progress> progress =
+                hierarchy.progressOf(entities.getContent().stream().map(TaskEntity::getId).toList());
+        return entities.map(t -> toGroupView(t, List.of(), progress.get(t.getId())));
     }
 
     @Override
@@ -541,17 +685,48 @@ public class TaskService implements TaskApi {
             return Optional.empty();
         }
         return taskRepository.findByIdAndGroupIdAndDeletedAtIsNull(taskId, groupId)
-                .map(t -> toGroupView(t, linksOf(t.getId())));
+                .map(t -> toGroupView(t, linksOf(t.getId()),
+                        hierarchy.progressOf(List.of(t.getId())).get(t.getId())));
     }
 
-    private static GroupTaskView toGroupView(TaskEntity t) {
-        return toGroupView(t, List.of());
+    // ------------------------------------------------------------------------------- task hierarchy (PR-T04)
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasLiveChildren(Long taskId) {
+        return taskId != null && hierarchy.isParent(taskId);
     }
 
-    private static GroupTaskView toGroupView(TaskEntity t, List<ReferenceLink> links) {
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean checkNewGroupParent(Long groupId, Long creatorUserId, Long parentTaskId) {
+        if (groupId == null || parentTaskId == null) {
+            throw new IllegalArgumentException("groupId and parentTaskId are required");
+        }
+        hierarchy.checkNewParent(creatorUserId, groupId, parentTaskId);
+        return !hierarchy.isParent(parentTaskId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void precheckGroupTransition(Long taskId, Set<TaskStatus> allowedFrom, TaskStatus to,
+                                        Integer expectedVersion) {
+        // Read without a lock; transitionGroupTask locks, refreshes and checks again. Same order of errors as there:
+        // status, then version, then the hierarchy rules.
+        taskRepository.findById(taskId)
+                .filter(t -> t.getDeletedAt() == null && t.getGroupId() != null)
+                .filter(t -> allowedFrom.contains(t.getStatus()))
+                .filter(t -> expectedVersion == null || expectedVersion.equals(t.getVersion()))
+                .ifPresent(t -> hierarchy.checkStatusChange(t, to));
+    }
+
+    private static GroupTaskView toGroupView(TaskEntity t, List<ReferenceLink> links,
+                                             TaskHierarchyService.Progress progress) {
         return new GroupTaskView(t.getId(), t.getTitle(), t.getDescription(), t.getDeadline(), t.getPriority(),
                 t.getStatus(), t.getEstimatedDurationMinutes(), t.getVersion(), t.getCategory(),
-                t.getCategoryOtherLabel(), links);
+                t.getCategoryOtherLabel(), links, t.getParentTaskId(), progress == null ? null
+                : new TaskProgressView(progress.total(), progress.completed(), progress.cancelled(),
+                progress.percent(), progress.completionEligible()));
     }
 
     private TaskEntity findOwnedActiveTask(Long userId, Long taskId) {
@@ -576,7 +751,21 @@ public class TaskService implements TaskApi {
         }
     }
 
-    private static TaskResponse toResponse(TaskEntity entity, Instant now) {
+    /** Single-task response with progress and ancestors (get, create, move). */
+    private TaskResponse toDetailResponse(TaskEntity entity, Instant now) {
+        List<TaskAncestorResponse> ancestors = hierarchy.ancestorsForDisplay(entity).stream()
+                .map(a -> new TaskAncestorResponse(a.id(), a.title()))
+                .toList();
+        return toResponse(entity, now, hierarchy.progressOf(List.of(entity.getId())).get(entity.getId()), ancestors);
+    }
+
+    /** Response with progress, without ancestors (as in lists). */
+    private TaskResponse toListedResponse(TaskEntity entity, Instant now) {
+        return toResponse(entity, now, hierarchy.progressOf(List.of(entity.getId())).get(entity.getId()), null);
+    }
+
+    private static TaskResponse toResponse(TaskEntity entity, Instant now, TaskHierarchyService.Progress progress,
+                                           List<TaskAncestorResponse> ancestors) {
         boolean overdue = entity.getDeadline() != null
                 && entity.getDeadline().isBefore(now)
                 && entity.getStatus() != TaskStatus.COMPLETED
@@ -596,6 +785,10 @@ public class TaskService implements TaskApi {
                 overdue,
                 entity.getVersion(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt());
+                entity.getUpdatedAt(),
+                entity.getParentTaskId(),
+                progress == null ? null : new TaskProgressResponse(progress.total(), progress.completed(),
+                        progress.cancelled(), progress.percent(), progress.completionEligible()),
+                ancestors);
     }
 }

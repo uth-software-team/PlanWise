@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
@@ -60,12 +61,12 @@ function parsePageParam(raw: string | null): number {
 }
 
 function tasksErrorMessage(errorCode: DashboardTasksErrorCode | undefined, error: unknown): string {
-  if (errorCode === 'FORBIDDEN') return 'Bạn không có quyền xem danh sách công việc này.'
-  if (errorCode === 'RESOURCE_NOT_FOUND') return 'Không tìm thấy dữ liệu công việc yêu cầu.'
+  if (errorCode === 'FORBIDDEN') return i18n.t('dashboardPage.banKhongCoQuyenXem')
+  if (errorCode === 'RESOURCE_NOT_FOUND') return i18n.t('dashboardPage.khongTimThayDuLieu')
   if (error instanceof ApiError) {
-    return `Không tải được danh sách công việc (${error.status}). Vui lòng thử lại.`
+    return i18n.t('dashboardPage.khongTaiDuocDanhSach', { errorStatus: error.status })
   }
-  return 'Không thể tải danh sách công việc. Vui lòng thử lại.'
+  return i18n.t('dashboardPage.khongTheTaiDanhSach')
 }
 
 export function DashboardPage() {
@@ -109,9 +110,7 @@ export function DashboardPage() {
       (error: unknown) => {
         if (requestSeqRef.current !== seq || getToken() !== tokenAtStart) return
         const message =
-          error instanceof ApiError
-            ? error.message
-            : 'Không thể tải dữ liệu tổng quan công việc. Vui lòng thử lại.'
+          error instanceof ApiError ? error.message : i18n.t('dashboardPage.khongTheTaiDuLieu')
         setState({ status: 'error', message })
       },
     )
@@ -231,7 +230,11 @@ export function DashboardPage() {
       />
 
       {state.status === 'loading' && (
-        <div role="status" aria-live="polite" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div
+          role="status"
+          aria-live="polite"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5"
+        >
           {Array.from({ length: 5 }).map((_, index) => (
             <div
               key={index}
@@ -254,7 +257,7 @@ export function DashboardPage() {
             <div className="flex items-start gap-3">
               <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
               <div>
-                <h2 className="font-semibold">Không tải được thống kê tổng quan</h2>
+                <h2 className="font-semibold">{t('dashboardPage.khongTaiDuocThongKe')}</h2>
                 <p className="mt-1 text-sm opacity-90">{state.message}</p>
               </div>
             </div>
@@ -267,7 +270,7 @@ export function DashboardPage() {
 
       {state.status === 'ready' && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <button
               type="button"
               aria-pressed={requestedMetric === 'TOTAL'}
@@ -288,7 +291,9 @@ export function DashboardPage() {
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.total}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Cá nhân &amp; việc nhóm đã nhận</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('dashboardPage.caNhanAmpViecNhom')}
+              </p>
             </button>
 
             <button
@@ -312,7 +317,7 @@ export function DashboardPage() {
                 {state.summary.completed}
               </p>
               <p className="mt-1 text-xs text-success-soft-foreground">
-                Tỷ lệ hoàn thành {completionRate}%
+                {t('dashboardPage.tyLeHoanThanhCompletionrate', { completionRate })}
               </p>
             </button>
 
@@ -336,7 +341,9 @@ export function DashboardPage() {
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.inProgress}
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">Trạng thái đang làm</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t('dashboardPage.trangThaiDangLam')}
+              </p>
             </button>
 
             <button
@@ -359,7 +366,9 @@ export function DashboardPage() {
               <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
                 {state.summary.dueSoon}
               </p>
-              <p className="mt-1 text-xs text-warning-soft-foreground">Cần ưu tiên hoàn tất sớm</p>
+              <p className="mt-1 text-xs text-warning-soft-foreground">
+                {t('dashboardPage.canUuTienHoanTat')}
+              </p>
             </button>
 
             <button
@@ -383,7 +392,7 @@ export function DashboardPage() {
                 {state.summary.overdue}
               </p>
               <p className="mt-1 text-xs text-destructive-soft-foreground">
-                Chưa hoàn thành sau deadline
+                {t('dashboardPage.chuaHoanThanhSauDeadline')}
               </p>
             </button>
           </div>
@@ -404,8 +413,11 @@ export function DashboardPage() {
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
                     {tasksState.status === 'ready'
-                      ? `${tasksState.totalElements} công việc · Múi giờ ${timeZone}`
-                      : `Múi giờ ${timeZone}`}
+                      ? t('dashboardPage.tasksstatetotalelementsCongViecMuiGio', {
+                          tasksStateTotalElements: tasksState.totalElements,
+                          timeZone,
+                        })
+                      : t('dashboardPage.muiGioTimezone', { timeZone })}
                   </p>
                 </div>
 
@@ -422,7 +434,7 @@ export function DashboardPage() {
 
               {listLoading && tasksState.items.length === 0 && (
                 <p role="status" className="mt-4 text-sm text-muted-foreground">
-                  Đang tải danh sách công việc…
+                  {t('dashboardPage.dangTaiDanhSachCong')}
                 </p>
               )}
 
@@ -439,7 +451,7 @@ export function DashboardPage() {
                       className="h-11"
                       onClick={reloadDashboardTasks}
                     >
-                      Thử lại
+                      {t('dashboardPage.thuLai')}
                     </Button>
                   )}
                 </div>
@@ -447,7 +459,7 @@ export function DashboardPage() {
 
               {tasksState.status === 'ready' && tasksState.items.length === 0 && (
                 <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                  Không có công việc nào thuộc mục này.
+                  {t('dashboardPage.khongCoCongViecNao')}
                 </p>
               )}
 
@@ -464,23 +476,29 @@ export function DashboardPage() {
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-medium text-foreground">
-                              {item.title?.trim() || 'Không có tiêu đề'}
+                              {item.title?.trim() || t('dashboardPage.khongCoTieuDe')}
                             </span>
                             <Badge variant="neutral">
-                              {isPersonal ? 'Công việc cá nhân' : 'Công việc nhóm'}
+                              {isPersonal
+                                ? t('dashboardPage.congViecCaNhan')
+                                : t('dashboardPage.congViecNhom')}
                             </Badge>
                             {item.status && <StatusBadge status={item.status} />}
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Hạn chót:{' '}
-                            {formatTaskDateTime(item.deadline, timeZone, 'Không đặt hạn chót')}
+                            {t('dashboardPage.hanChot')}{' '}
+                            {formatTaskDateTime(
+                              item.deadline,
+                              timeZone,
+                              t('dashboardPage.khongDatHanChot'),
+                            )}
                           </p>
                         </div>
 
                         {dest && (
                           <Button asChild variant="outline" size="sm" className="h-10">
                             <Link to={dest}>
-                              Xem chi tiết
+                              {t('dashboardPage.xemChiTiet')}
                               <ExternalLink aria-hidden="true" className="size-3.5" />
                             </Link>
                           </Button>
@@ -493,7 +511,7 @@ export function DashboardPage() {
 
               {tasksState.totalPages > 1 && (
                 <nav
-                  aria-label="Phân trang danh sách công việc tổng quan"
+                  aria-label={t('dashboardPage.phanTrangDanhSachCong')}
                   className="mt-4 flex items-center justify-between gap-3"
                 >
                   <Button
@@ -504,10 +522,13 @@ export function DashboardPage() {
                     onClick={() => handlePageChange(tasksState.page - 1)}
                   >
                     <ChevronLeft aria-hidden="true" />
-                    Trang trước
+                    {t('dashboardPage.trangTruoc')}
                   </Button>
                   <span className="text-sm text-muted-foreground" aria-live="polite">
-                    Trang {tasksState.page + 1} / {tasksState.totalPages}
+                    {t('common.pageOf', {
+                      page: tasksState.page + 1,
+                      total: tasksState.totalPages,
+                    })}
                   </span>
                   <Button
                     type="button"
@@ -516,7 +537,7 @@ export function DashboardPage() {
                     disabled={listLoading || tasksState.page >= lastPage}
                     onClick={() => handlePageChange(tasksState.page + 1)}
                   >
-                    Trang sau
+                    {t('common.nextPage')}
                     <ChevronRight aria-hidden="true" />
                   </Button>
                 </nav>
@@ -530,36 +551,37 @@ export function DashboardPage() {
                 <Layers aria-hidden="true" className="size-6" />
               </div>
               <h2 className="mt-4 text-lg font-semibold text-foreground">
-                Chưa có công việc nào trong không gian của bạn
+                {t('dashboardPage.chuaCoCongViecNao')}
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                Bắt đầu bằng cách tạo công việc mới hoặc dùng Trợ lý AI để phân tích nhanh kế hoạch
-                học tập và làm việc.
+                {t('dashboardPage.batDauBangCachTao')}
+                {t('dashboardPage.hocTapVaLamViec')}
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <Button asChild>
                   <Link to="/tasks">
-                    Tạo công việc đầu tiên
-                    <ArrowRight aria-hidden="true" className="size-4" />
+                    {t('dashboardPage.taoCongViecDauTien')}
+                    <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
                   </Link>
                 </Button>
                 <Button asChild variant="outline">
                   <Link to="/ai">
                     <Sparkles aria-hidden="true" className="size-4" />
-                    Tạo bằng Trợ lý AI
+                    {t('dashboardPage.taoBangTroLyAi')}
                   </Link>
                 </Button>
               </div>
             </div>
           ) : (
-            <div className="grid gap-6 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[repeat(3,minmax(0,1fr))]">
               <div className="rounded-xl border border-border bg-card p-6 lg:col-span-2">
                 <div className="flex items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-base font-semibold text-foreground">Tiến độ hoàn thành</h2>
+                    <h2 className="text-base font-semibold text-foreground">
+                      {t('dashboardPage.tienDoHoanThanh')}
+                    </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Tổng hợp dựa trên danh sách công việc cá nhân và công việc nhóm đã chấp nhận
-                      (BR-15).
+                      {t('dashboardPage.tongHopDuaTrenDanh')} (BR-15).
                     </p>
                   </div>
                   <span className="rounded-full bg-success-soft px-3 py-1 text-sm font-semibold text-success-soft-foreground">
@@ -572,7 +594,7 @@ export function DashboardPage() {
                   aria-valuenow={completionRate}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label="Tỷ lệ hoàn thành công việc"
+                  aria-label={t('dashboardPage.tyLeHoanThanhCong')}
                   className="mt-5 h-3 w-full overflow-hidden rounded-full bg-muted"
                 >
                   <div
@@ -583,19 +605,19 @@ export function DashboardPage() {
 
                 <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-4 text-sm sm:grid-cols-4">
                   <div>
-                    <dt className="text-muted-foreground">Tổng số</dt>
+                    <dt className="text-muted-foreground">{t('dashboardPage.tongSo')}</dt>
                     <dd className="mt-1 font-semibold text-foreground">{state.summary.total}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Hoàn thành</dt>
+                    <dt className="text-muted-foreground">{t('dashboardPage.hoanThanh')}</dt>
                     <dd className="mt-1 font-semibold text-success">{state.summary.completed}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Sắp đến hạn</dt>
+                    <dt className="text-muted-foreground">{t('dashboardPage.sapDenHan')}</dt>
                     <dd className="mt-1 font-semibold text-warning">{state.summary.dueSoon}</dd>
                   </div>
                   <div>
-                    <dt className="text-muted-foreground">Quá hạn</dt>
+                    <dt className="text-muted-foreground">{t('dashboardPage.quaHan')}</dt>
                     <dd className="mt-1 font-semibold text-destructive">{state.summary.overdue}</dd>
                   </div>
                 </dl>
@@ -603,37 +625,51 @@ export function DashboardPage() {
 
               <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-6">
                 <div>
-                  <h2 className="text-base font-semibold text-foreground">Thao tác nhanh</h2>
+                  <h2 className="text-base font-semibold text-foreground">
+                    {t('dashboardPage.thaoTacNhanh')}
+                  </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Chuyển nhanh sang các phân hệ chính để sắp xếp lịch và xử lý công việc.
+                    {t('dashboardPage.chuyenNhanhSangCacPhan')}
                   </p>
                 </div>
                 <div className="mt-6 space-y-3">
-                  <Button asChild variant="outline" className="w-full justify-between">
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-auto min-h-11 w-full justify-between py-2 whitespace-normal"
+                  >
                     <Link to="/tasks">
-                      <span className="flex items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-2">
                         <ListTodo aria-hidden="true" className="size-4 text-primary" />
-                        Xem danh sách công việc
+                        {t('dashboardPage.xemDanhSachCongViec')}
                       </span>
-                      <ArrowRight aria-hidden="true" className="size-4" />
+                      <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
                     </Link>
                   </Button>
-                  <Button asChild variant="outline" className="w-full justify-between">
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-auto min-h-11 w-full justify-between py-2 whitespace-normal"
+                  >
                     <Link to="/schedule">
-                      <span className="flex items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-2">
                         <CalendarDays aria-hidden="true" className="size-4 text-primary" />
-                        Lập lịch thông minh
+                        {t('dashboardPage.lapLichThongMinh')}
                       </span>
-                      <ArrowRight aria-hidden="true" className="size-4" />
+                      <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
                     </Link>
                   </Button>
-                  <Button asChild variant="outline" className="w-full justify-between">
+                  <Button
+                    asChild
+                    variant="outline"
+                    className="h-auto min-h-11 w-full justify-between py-2 whitespace-normal"
+                  >
                     <Link to="/ai">
-                      <span className="flex items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-2">
                         <Sparkles aria-hidden="true" className="size-4 text-primary" />
-                        Phân tích việc bằng AI
+                        {t('dashboardPage.phanTichViecBangAi')}
                       </span>
-                      <ArrowRight aria-hidden="true" className="size-4" />
+                      <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
                     </Link>
                   </Button>
                 </div>

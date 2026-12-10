@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -11,6 +12,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import group16.webapp.modules.task.api.ReferenceLink;
+import group16.webapp.modules.task.api.TaskLimits;
 
 import java.time.Instant;
 import java.util.List;
@@ -65,18 +67,31 @@ public record AssignmentCreateRequest(
             @Schema(allowableValues = {"LOW", "MEDIUM", "HIGH", "URGENT"}) String priority,
             @NotNull @Pattern(regexp = "STUDY|WORK|PERSONAL|PROJECT|OTHER")
             @Schema(allowableValues = {"STUDY", "WORK", "PERSONAL", "PROJECT", "OTHER"}) String category,
-            @NotNull @Positive Integer estimatedDurationMinutes,
+            @NotNull @Positive @Max(TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) Integer estimatedDurationMinutes,
             @Schema(description = "Required, nonblank and at most 80 characters when category is OTHER; "
                     + "not allowed for any other category (400 fieldErrors['newTask.categoryOtherLabel'])")
             String categoryOtherLabel,
             @Schema(description = "Ordered reference links, at most 10 (absolute http(s) URL up to 2048 characters, "
                     + "optional label up to 120); errors are keyed 'newTask.referenceLinks[i].url|label'")
-            List<ReferenceLink> referenceLinks
+            List<ReferenceLink> referenceLinks,
+            @Schema(description = "Task hierarchy (PR-T04): optional parent, a non-deleted task of the same group "
+                    + "(else 404); a COMPLETED or CANCELLED parent is 409 PARENT_FROZEN, a too deep tree 409 "
+                    + "HIERARCHY_DEPTH_EXCEEDED. The parent's first child cancels the sessions of the "
+                    + "parent's assignee that have not ended, in progress included (TASK_BECAME_PARENT). Null or omitted creates a root task.")
+            Long parentTaskId
     ) {
         /** Without a label and links: every existing caller. */
         public NewGroupTask(Long groupId, String title, String description, Instant deadline, String priority,
                             String category, Integer estimatedDurationMinutes) {
             this(groupId, title, description, deadline, priority, category, estimatedDurationMinutes, null, null);
+        }
+
+        /** A root task (no parent): callers written before PR-T04. */
+        public NewGroupTask(Long groupId, String title, String description, Instant deadline, String priority,
+                            String category, Integer estimatedDurationMinutes, String categoryOtherLabel,
+                            List<ReferenceLink> referenceLinks) {
+            this(groupId, title, description, deadline, priority, category, estimatedDurationMinutes,
+                    categoryOtherLabel, referenceLinks, null);
         }
     }
 }

@@ -128,6 +128,22 @@ class GroupTaskUpdateControllerTests extends AuthenticatedMvcTest {
 		assertThat(deadlineOf(id)).isNull();
 	}
 
+	/** Audit TGE-10: estimatedDurationMinutes is at most 1440 (one day); 1440 itself is accepted. */
+	@Test
+	void anEstimateOver1440Is400AndChangesNothing() throws Exception {
+		Long id = task("Old", TaskCategory.STUDY, null, 3);
+
+		put(leader, id, body(0, "T", "d", "null", "HIGH", "STUDY", null, 1441, "[]"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+				.andExpect(jsonPath("$.data.estimatedDurationMinutes").exists());
+		assertThat(jdbc.queryForObject("SELECT version FROM tasks WHERE id = ?", Integer.class, id)).isZero();
+
+		put(leader, id, body(0, "T", "d", "null", "HIGH", "STUDY", null, 1440, "[]"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.estimatedDurationMinutes").value(1440));
+	}
+
 	@Test
 	void everyOtherFieldIsRequired() throws Exception {
 		Long id = task("Old", TaskCategory.STUDY, null, 3);

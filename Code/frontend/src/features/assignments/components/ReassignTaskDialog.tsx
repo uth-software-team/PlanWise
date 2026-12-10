@@ -1,3 +1,6 @@
+import { networkMessage } from '@/i18n/messages'
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { RefreshCw, Send } from 'lucide-react'
 
@@ -20,25 +23,23 @@ import {
 } from '../groupAssignmentsStore'
 import { MemberCombobox } from './MemberCombobox'
 
-const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
-
 function reassignErrorText(error: unknown): string {
-  if (!(error instanceof ApiError)) return NETWORK
+  if (!(error instanceof ApiError)) return networkMessage()
   switch (error.code) {
     case 'INVALID_INPUT':
       return error.message
-        ? `Không giao lại được việc: ${error.message}`
-        : 'Không giao lại được việc. Hãy kiểm tra người nhận hoặc thời lượng còn lại.'
+        ? i18n.t('reassignTaskDialog.khongGiaoLaiDuocViec', { errorMessage: error.message })
+        : i18n.t('reassignTaskDialog.khongGiaoLaiDuocViec2')
     case 'FORBIDDEN':
-      return 'Bạn không còn là trưởng nhóm. Thông tin nhóm đã được tải lại.'
+      return i18n.t('reassignTaskDialog.banKhongConLaTruong')
     case 'RESOURCE_NOT_FOUND':
-      return 'Không tìm thấy công việc hoặc nhóm. Danh sách đã được tải lại.'
+      return i18n.t('reassignTaskDialog.khongTimThayCongViec')
     case 'ASSIGNMENT_ALREADY_ACTIVE':
-      return 'Công việc này đang có người nhận. Danh sách đã được tải lại.'
+      return i18n.t('reassignTaskDialog.congViecNayDangCo')
     case 'DATA_CONFLICT':
-      return 'Trạng thái công việc vừa thay đổi nên chưa thể giao lại. Danh sách đã được tải lại.'
+      return i18n.t('reassignTaskDialog.trangThaiCongViecVua')
     default:
-      return `Không giao lại được việc (${error.status}). Vui lòng thử lại.`
+      return i18n.t('reassignTaskDialog.khongGiaoLaiDuocViec3', { errorStatus: error.status })
   }
 }
 
@@ -90,6 +91,7 @@ export function ReassignTaskDialog({
   onReassigned,
   focusFallback,
 }: ReassignTaskDialogProps) {
+  const { t } = useTranslation()
   const [assigneeId, setAssigneeId] = useState<number | null>(null)
   const [remaining, setRemaining] = useState('')
   const [assigneeError, setAssigneeError] = useState<string | undefined>()
@@ -128,13 +130,13 @@ export function ReassignTaskDialog({
       if (seq !== loadSeqRef.current || getToken() !== sentToken) return
       const message =
         error instanceof ApiError && error.status === 403
-          ? 'Bạn không có quyền xem yêu cầu giao lại của công việc này.'
+          ? t('reassignTaskDialog.banKhongCoQuyenXem')
           : error instanceof ApiError && error.status === 404
-            ? 'Không tìm thấy công việc trong nhóm.'
-            : 'Không tải được yêu cầu thời lượng còn lại. Vui lòng thử lại.'
+            ? t('reassignTaskDialog.khongTimThayCongViec2')
+            : t('reassignTaskDialog.khongTaiDuocYeuCau')
       setReqState({ status: 'error', message })
     }
-  }, [open, groupId, taskId])
+  }, [open, groupId, taskId, t])
 
   useEffect(() => {
     if (open && taskId) {
@@ -177,7 +179,7 @@ export function ReassignTaskDialog({
     setRemainingError(undefined)
 
     if (assigneeId === null || !candidates.some((member) => member.userId === assigneeId)) {
-      setAssigneeError('Chọn người nhận việc.')
+      setAssigneeError(t('reassignTaskDialog.chonNguoiNhanViec'))
       return
     }
 
@@ -209,9 +211,9 @@ export function ReassignTaskDialog({
       onOpenChange(false)
       onReassigned(result.listRefresh)
     } else if (result.status === 'busy') {
-      setFormError('Đang tải lại danh sách. Vui lòng đợi rồi gửi lại.')
+      setFormError(t('reassignTaskDialog.dangTaiLaiDanhSach'))
     } else if (result.status === 'locked') {
-      setFormError('Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.')
+      setFormError(t('reassignTaskDialog.quyenCuaBanDangDuoc'))
     } else if (result.status === 'unconfirmed') {
       setUnconfirmed(true)
     } else if (result.status === 'error') {
@@ -236,11 +238,11 @@ export function ReassignTaskDialog({
       resetForm()
       onOpenChange(false)
     } else if (result === 'locked') {
-      setRefreshNote('Quyền của bạn đang được kiểm tra lại. Vui lòng thử lại sau giây lát.')
+      setRefreshNote(t('reassignTaskDialog.quyenCuaBanDangDuoc'))
     } else if (result === 'error') {
-      setRefreshNote('Chưa tải lại được danh sách. Vui lòng thử lại.')
+      setRefreshNote(t('reassignTaskDialog.chuaTaiLaiDuocDanh'))
     } else if (result === 'lost') {
-      setRefreshNote('Bạn không còn quyền xem danh sách giao việc của nhóm này.')
+      setRefreshNote(t('reassignTaskDialog.banKhongConQuyenXem'))
     }
   }
 
@@ -250,11 +252,11 @@ export function ReassignTaskDialog({
     <GroupDialog
       open={open}
       onOpenChange={handleOpenChange}
-      title="Giao lại công việc"
+      title={t('reassignTaskDialog.giaoLaiCongViec')}
       description={
         target?.task?.title
-          ? `Chọn thành viên mới cho "${target.task.title}".`
-          : 'Chọn thành viên mới cho công việc này.'
+          ? t('reassignTaskDialog.chonThanhVienMoiCho', { taskTitle: target.task.title })
+          : t('reassignTaskDialog.chonThanhVienMoiCho2')
       }
       focusFallback={focusFallback}
     >
@@ -265,10 +267,7 @@ export function ReassignTaskDialog({
             role="alert"
             className="space-y-3 rounded-md border border-border bg-muted p-4 text-sm text-foreground"
           >
-            <p>
-              Chưa xác nhận được kết quả từ máy chủ. Hãy tải lại danh sách để kiểm tra trước khi gửi
-              lại.
-            </p>
+            <p>{t('reassignTaskDialog.chuaXacNhanDuocKet')}</p>
             {refreshNote && <p className="text-destructive">{refreshNote}</p>}
             <Button
               type="button"
@@ -278,14 +277,16 @@ export function ReassignTaskDialog({
               onClick={() => void handleRefresh()}
             >
               <RefreshCw aria-hidden="true" />
-              {refreshing ? 'Đang tải lại…' : 'Tải lại danh sách'}
+              {refreshing
+                ? t('reassignTaskDialog.dangTaiLai')
+                : t('reassignTaskDialog.taiLaiDanhSach')}
             </Button>
           </div>
         )}
 
         <MemberCombobox
           id="reassign-assignee"
-          label="Người nhận"
+          label={t('reassignTaskDialog.nguoiNhan')}
           members={members}
           myUserId={myUserId}
           selectedUserId={assigneeId}
@@ -299,7 +300,7 @@ export function ReassignTaskDialog({
 
         {reqState.status === 'loading' && (
           <p role="status" className="text-sm text-muted-foreground">
-            Đang kiểm tra điều kiện giao lại…
+            {t('reassignTaskDialog.dangKiemTraDieuKien')}
           </p>
         )}
 
@@ -315,7 +316,7 @@ export function ReassignTaskDialog({
               size="sm"
               onClick={() => void loadRequirement()}
             >
-              Thử lại
+              {t('reassignTaskDialog.thuLai')}
             </Button>
           </div>
         )}
@@ -324,7 +325,7 @@ export function ReassignTaskDialog({
           <div className="space-y-1.5">
             <FormField
               id="reassign-remaining-minutes"
-              label="Thời lượng còn lại (phút)"
+              label={t('reassignTaskDialog.thoiLuongConLaiPhut')}
               type="number"
               min={reqState.reassign.remainingMinutesMin}
               max={reqState.reassign.remainingMinutesMax}
@@ -337,8 +338,12 @@ export function ReassignTaskDialog({
               error={remainingError}
             />
             <p className="text-xs text-muted-foreground">
-              Công việc đã có tiến độ trước đó. Nhập từ {reqState.reassign.remainingMinutesMin} đến{' '}
-              {reqState.reassign.remainingMinutesMax} phút.
+              {t('reassignTaskDialog.congViecDaCoTien', {
+                reassignRemainingMinutesMin: reqState.reassign.remainingMinutesMin,
+              })}{' '}
+              {t('reassignTaskDialog.reassignremainingminutesmaxPhut', {
+                reassignRemainingMinutesMax: reqState.reassign.remainingMinutesMax,
+              })}
             </p>
           </div>
         )}
@@ -351,7 +356,7 @@ export function ReassignTaskDialog({
             disabled={submitting}
             onClick={() => handleOpenChange(false)}
           >
-            Hủy
+            {t('reassignTaskDialog.huy')}
           </Button>
           <Button
             type="submit"
@@ -361,7 +366,7 @@ export function ReassignTaskDialog({
             }
           >
             <Send aria-hidden="true" />
-            {submitting ? 'Đang giao lại…' : 'Giao lại'}
+            {submitting ? t('reassignTaskDialog.dangGiaoLai') : t('reassignTaskDialog.giaoLai')}
           </Button>
         </div>
       </form>

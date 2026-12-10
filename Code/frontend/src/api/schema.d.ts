@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/assignments/tasks/{taskId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reopenGroupTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/assignments/{id}": {
         parameters: {
             query?: never;
@@ -444,7 +460,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description The current LEADER (title, time, status and every response), the original organizer or an invitee with group access (description and url, contentVisible=true; an invitee also sees their own response). Anyone else, a withdrawn invitee or a former member: 403. */
+        /** @description The current LEADER (title, time, status and every response), the original organizer or an invitee with group access (description and url, contentVisible=true; an invitee also sees their own response). Another member of the group or a withdrawn invitee: 403. A caller who is not an ACTIVE member of the event's group (former member, outsider) gets 404, like an unknown id. */
         get: operations["get"];
         put?: never;
         post?: never;
@@ -480,7 +496,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description An invitee with group access accepts or declines. Repeating the same decision changes nothing. ACCEPT rechecks conflicts under the owner lock: 409 DATA_CONFLICT (data.reason BUSY_CONFLICT) when fixed events, committed sessions or another accepted event overlap. 409 when the event is cancelled or over. 403 when not invited, withdrawn or no longer in the group. */
+        /** @description An invitee with group access accepts or declines. Repeating the same decision changes nothing. ACCEPT is possible only before startAt: afterwards 409 DATA_CONFLICT (data.reason EVENT_STARTED); DECLINE stays possible until endAt. ACCEPT rechecks conflicts under the owner lock: 409 DATA_CONFLICT (data.reason BUSY_CONFLICT) when fixed events, committed sessions or another accepted event overlap. 409 when the event is cancelled or over. 403 when not invited, withdrawn or no longer in the group. */
         post: operations["respond"];
         delete?: never;
         options?: never;
@@ -632,7 +648,7 @@ export interface paths {
         /** @description ACTIVE LEADER only. The group's invitations in one state (default PENDING), newest first, with the recipient's identity. */
         get: operations["listGroupInvitations"];
         put?: never;
-        /** @description ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient. */
+        /** @description ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient. 429 TOO_MANY_REQUESTS after 20 attempts per inviting user per hour (every attempt counts, 404 and 409 included). */
         post: operations["invite"];
         delete?: never;
         options?: never;
@@ -749,7 +765,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** @description Removal (userId is not the caller): ACTIVE LEADER only; expectedSuccessorUserId must be absent (400 INVALID_INPUT); the LEADER cannot be removed (409 DATA_CONFLICT). Self-leave (userId = caller): a MEMBER sends no expectedSuccessorUserId; the LEADER must send the group's successorUserId and that member becomes LEADER; 409 DATA_CONFLICT when the group has no successor. 409 STALE_VERSION, with no change, when the caller's role or the successor no longer matches. */
+        /** @description Removal (userId is not the caller): ACTIVE LEADER only; expectedSuccessorUserId must be absent (400 INVALID_INPUT); the LEADER cannot be removed (409 DATA_CONFLICT). Self-leave (userId = caller): a MEMBER sends no expectedSuccessorUserId; the LEADER must send the group's successorUserId and that member becomes LEADER. A LEADER who is the only ACTIVE member sends none and leaves: the group then has no member, the LEADER's pending invitations are revoked and the group's events that have not ended are cancelled; 409 DATA_CONFLICT when there is no successor but other ACTIVE members (inactive accounts) remain. 409 STALE_VERSION, with no change, when the caller's role or the successor no longer matches. */
         delete: operations["removeMember"];
         options?: never;
         head?: never;
@@ -1029,6 +1045,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/v1/tasks/{id}/parent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["moveTask"];
         trace?: never;
     };
     "/v1/tasks/{id}/status": {
@@ -2066,8 +2098,11 @@ export interface components {
             estimatedDurationMinutes?: number;
             /** Format: int64 */
             id?: number;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            progress?: components["schemas"]["TaskProgressView"];
             reassign?: components["schemas"]["Reassign"];
             referenceLinks?: components["schemas"]["ReferenceLink"][];
             /** @enum {string} */
@@ -2084,8 +2119,11 @@ export interface components {
             estimatedDurationMinutes?: number;
             /** Format: int64 */
             id?: number;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            progress?: components["schemas"]["TaskProgressView"];
             /** @enum {string} */
             status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
             title?: string;
@@ -2181,6 +2219,11 @@ export interface components {
             estimatedDurationMinutes: number;
             /** Format: int64 */
             groupId: number;
+            /**
+             * Format: int64
+             * @description Task hierarchy (PR-T04): optional parent, a non-deleted task of the same group (else 404); a COMPLETED or CANCELLED parent is 409 PARENT_FROZEN, a too deep tree 409 HIERARCHY_DEPTH_EXCEEDED. The parent's first child cancels the sessions of the parent's assignee that have not ended, in progress included (TASK_BECAME_PARENT). Null or omitted creates a root task.
+             */
+            parentTaskId?: number;
             /** @enum {string} */
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             /** @description Ordered reference links, at most 10 (absolute http(s) URL up to 2048 characters, optional label up to 120); errors are keyed 'newTask.referenceLinks[i].url|label' */
@@ -2519,6 +2562,11 @@ export interface components {
             code?: "SESSION_OVERLAP" | "FIXED_EVENT_OVERLAP" | "OUTSIDE_AVAILABILITY" | "DEADLINE_EXCEEDED" | "PAST_TIME" | "DURATION_EXCEEDED" | "TASK_NOT_SCHEDULABLE" | "INVALID_TIME_RANGE";
             message?: string;
         };
+        TaskAncestorResponse: {
+            /** Format: int64 */
+            id?: number;
+            title?: string;
+        };
         TaskCreateRequest: {
             /** @enum {string} */
             category: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
@@ -2527,6 +2575,8 @@ export interface components {
             description?: string;
             /** Format: int32 */
             estimatedDurationMinutes: number;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             title: string;
@@ -2543,12 +2593,50 @@ export interface components {
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
             title?: string;
         };
+        TaskMoveRequest: {
+            /**
+             * Format: int64
+             * @description New parent; null makes the task a root
+             */
+            parentTaskId: number | null;
+            /** Format: int32 */
+            version: number;
+        };
         TaskParseRequest: {
             text: string;
+        };
+        TaskProgressResponse: {
+            /** Format: int32 */
+            cancelled?: number;
+            /** Format: int32 */
+            completed?: number;
+            completionEligible?: boolean;
+            /**
+             * Format: int32
+             * @description completed / (total - cancelled), rounded down; null when every child is CANCELLED
+             */
+            percent?: number | null;
+            /** Format: int32 */
+            total?: number;
+        };
+        TaskProgressView: {
+            /** Format: int32 */
+            cancelled?: number;
+            /** Format: int32 */
+            completed?: number;
+            completionEligible?: boolean;
+            /**
+             * Format: int32
+             * @description completed / (total - cancelled), rounded down; null when every child is CANCELLED
+             */
+            percent?: number | null;
+            /** Format: int32 */
+            total?: number;
         };
         TaskResponse: {
             /** Format: int32 */
             actualDurationMinutes?: number;
+            ancestors?: components["schemas"]["TaskAncestorResponse"][];
             /** @enum {string} */
             category?: "STUDY" | "WORK" | "PERSONAL" | "PROJECT" | "OTHER";
             /** Format: date-time */
@@ -2563,8 +2651,11 @@ export interface components {
             /** Format: int64 */
             id?: number;
             overdue?: boolean;
+            /** Format: int64 */
+            parentTaskId?: number;
             /** @enum {string} */
             priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+            progress?: components["schemas"]["TaskProgressResponse"];
             /** @enum {string} */
             status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
             title?: string;
@@ -2796,6 +2887,32 @@ export interface operations {
         };
     };
     cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignmentReopenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseAssignmentTaskSummary"];
+                };
+            };
+        };
+    };
+    reopenGroupTask: {
         parameters: {
             query?: never;
             header?: never;
@@ -3835,6 +3952,8 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "TODO" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+                parentTaskId?: number;
+                rootOnly?: boolean;
                 page?: number;
                 size?: number;
             };
@@ -4486,6 +4605,8 @@ export interface operations {
                 priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
                 deadlineFrom?: string;
                 deadlineTo?: string;
+                parentTaskId?: number;
+                rootOnly?: boolean;
                 page?: number;
                 size?: number;
             };
@@ -4595,6 +4716,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    moveTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseTaskResponse"];
+                };
             };
         };
     };

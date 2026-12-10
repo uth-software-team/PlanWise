@@ -1,39 +1,62 @@
+import i18n from 'i18next'
 import { ApiError } from '@/lib/apiClient'
 
 const FIELD_MESSAGES: Record<string, string> = {
-  title: 'Tiêu đề sự kiện không được để trống (tối đa 255 ký tự).',
-  note: 'Ghi chú không hợp lệ.',
-  recurrenceType: 'Vui lòng chọn kiểu lặp lại hợp lệ.',
-  dayOfWeek: 'Vui lòng chọn thứ trong tuần hợp lệ.',
-  startTime: 'Giờ bắt đầu không hợp lệ.',
-  endTime: 'Giờ kết thúc không hợp lệ.',
-  startAt: 'Thời điểm bắt đầu không hợp lệ.',
-  endAt: 'Thời điểm kết thúc không hợp lệ.',
-  effectiveFrom: 'Ngày bắt đầu hiệu lực không hợp lệ.',
-  effectiveUntil: 'Ngày kết thúc hiệu lực không hợp lệ.',
-  active: 'Trạng thái kích hoạt không hợp lệ.',
+  get title() {
+    return i18n.t('availabilityErrors.tieuDeSuKienKhong')
+  },
+  get note() {
+    return i18n.t('availabilityErrors.ghiChuKhongHopLe')
+  },
+  get recurrenceType() {
+    return i18n.t('availabilityErrors.vuiLongChonKieuLap')
+  },
+  get dayOfWeek() {
+    return i18n.t('availabilityErrors.vuiLongChonThuTrong')
+  },
+  get startTime() {
+    return i18n.t('availabilityErrors.gioBatDauKhongHop')
+  },
+  get endTime() {
+    return i18n.t('availabilityErrors.gioKetThucKhongHop')
+  },
+  get startAt() {
+    return i18n.t('availabilityErrors.thoiDiemBatDauKhong')
+  },
+  get endAt() {
+    return i18n.t('availabilityErrors.thoiDiemKetThucKhong')
+  },
+  get effectiveFrom() {
+    return i18n.t('availabilityErrors.ngayBatDauHieuLuc')
+  },
+  get effectiveUntil() {
+    return i18n.t('availabilityErrors.ngayKetThucHieuLuc')
+  },
+  get active() {
+    return i18n.t('availabilityErrors.trangThaiKichHoatKhong')
+  },
 }
 
 export function availabilityErrorMessageOf(error: unknown): string {
   if (!(error instanceof ApiError)) {
-    return 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+    return i18n.t('availabilityErrors.khongKetNoiDuocMay')
   }
   switch (error.code) {
     case 'INVALID_TIME_RANGE':
-      return 'Khoảng thời gian không hợp lệ. Thời điểm kết thúc phải sau thời điểm bắt đầu.'
+      return i18n.t('availabilityErrors.khoangThoiGianKhongHop')
     case 'INVALID_INPUT':
-      return 'Dữ liệu nhập chưa hợp lệ. Vui lòng kiểm tra lại các trường thông tin được đánh dấu.'
+      return i18n.t('availabilityErrors.duLieuNhapChuaHop')
     case 'RESOURCE_NOT_FOUND':
-      return 'Không tìm thấy mục này hoặc dữ liệu đã bị xóa trước đó.'
+      return i18n.t('availabilityErrors.khongTimThayMucNay')
     case 'STALE_VERSION':
     case 'DATA_CONFLICT':
-      return 'Dữ liệu đã thay đổi ở phiên khác. Vui lòng tải lại danh sách và thử lại.'
+      return i18n.t('availabilityErrors.duLieuDaThayDoi')
     case 'UNAUTHENTICATED':
-      return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'
+      return i18n.t('availabilityErrors.phienDangNhapDaHet')
     default:
       return error.status === 409
-        ? 'Dữ liệu xung đột với trạng thái hiện tại. Vui lòng tải lại và thử lại.'
-        : `Đã có lỗi xảy ra (${error.status}). Vui lòng thử lại.`
+        ? i18n.t('availabilityErrors.duLieuXungDotVoi')
+        : i18n.t('availabilityErrors.daCoLoiXayRa', { errorStatus: error.status })
   }
 }
 

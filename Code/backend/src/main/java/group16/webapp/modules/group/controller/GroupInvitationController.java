@@ -38,7 +38,9 @@ public class GroupInvitationController {
 
     @Operation(description = "ACTIVE LEADER only. Saves a PENDING invitation for an active registered account and "
             + "notifies it; membership is unchanged. 404 when the email has no active account; 409 DATA_CONFLICT for "
-            + "a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient.")
+            + "a self-invite, an ACTIVE member or a second PENDING invitation for the same group and recipient. "
+            + "429 TOO_MANY_REQUESTS after 20 attempts per inviting user per hour (every attempt counts, 404 and 409 "
+            + "included).")
     @PostMapping("/groups/{groupId}/invitations")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<GroupInvitationResponse> invite(@PathVariable Long groupId,

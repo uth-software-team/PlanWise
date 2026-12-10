@@ -1,9 +1,12 @@
+import { networkMessage } from '@/i18n/messages'
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useEffect, useState } from 'react'
 import { Eye } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { CONTROL_CLASS } from '@/features/ai/fieldStyles'
 import { useCurrentUser } from '@/features/auth/session'
 import { GroupTaskDetailDialog } from '@/features/groups/components/GroupTaskDetailDialog'
 import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
@@ -28,37 +31,48 @@ import {
   useAcceptedTasks,
   type ChangeResult,
 } from '../acceptedTasksStore'
+import { hierarchyErrorText } from '@/features/groups/groupTaskHierarchy'
 
 export const ACCEPTED_HEADING_ID = 'accepted-heading'
-const NETWORK = 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
 
 function listErrorText(error: unknown): string {
   if (error instanceof ApiError) {
-    return `Không tải được danh sách việc đã nhận (${error.status}). Vui lòng thử lại.`
+    return i18n.t('acceptedTasksSection.khongTaiDuocDanhSach', { errorStatus: error.status })
   }
-  return error === undefined ? 'Không tải được danh sách việc đã nhận.' : NETWORK
+  return error === undefined
+    ? i18n.t('acceptedTasksSection.khongTaiDuocDanhSach2')
+    : networkMessage()
 }
 
 /** Message for a finished status change; null = nothing to say (ignored, dropped). */
 function resultMessage(result: ChangeResult, title: string): string | null {
   switch (result.status) {
     case 'ok':
-      return `Đã cập nhật "${title}": ${labelOf(TASK_STATUS_LABEL, result.item.task?.taskStatus)}.`
+      return i18n.t('acceptedTasksSection.daCapNhatTitleTasktaskstatus', {
+        title,
+        taskTaskStatus: labelOf(TASK_STATUS_LABEL, result.item.task?.taskStatus),
+      })
     case 'error':
       return result.error instanceof ApiError
-        ? `Không đổi được trạng thái (${result.error.status}). Vui lòng thử lại.`
-        : NETWORK
+        ? (hierarchyErrorText(result.error) ??
+            i18n.t('acceptedTasksSection.khongDoiDuocTrangThai', {
+              errorStatus: result.error.status,
+            }))
+        : networkMessage()
     case 'recovered': {
       if (result.outcome === 'unknown') {
-        return 'Chưa xác nhận được trạng thái của việc này. Hãy bấm "Tải lại" để kiểm tra.'
+        return i18n.t('acceptedTasksSection.chuaXacNhanDuocTrang')
       }
       if (result.outcome === 'gone') {
-        return `"${title}" không còn được giao cho bạn. Danh sách đã được tải lại.`
+        return i18n.t('acceptedTasksSection.titleKhongConDuocGiao', { title })
       }
+      // A parent completed too early (PARENT_NOT_ELIGIBLE / TASK_HAS_OPEN_CHILDREN) keeps its own text.
+      const hierarchy = hierarchyErrorText(result.error)
+      if (hierarchy) return hierarchy
       const stale = result.error instanceof ApiError && result.error.code === 'STALE_VERSION'
       return stale
-        ? `"${title}" vừa được cập nhật ở nơi khác. Danh sách đã được tải lại; hãy kiểm tra rồi chọn lại.`
-        : `Không đổi được trạng thái của "${title}". Danh sách đã được tải lại.`
+        ? i18n.t('acceptedTasksSection.titleVuaDuocCapNhat', { title })
+        : i18n.t('acceptedTasksSection.khongDoiDuocTrangThai2', { title })
     }
     default:
       return null
@@ -70,6 +84,7 @@ function resultMessage(result: ChangeResult, title: string): string | null {
  * Clicking a title or "Xem chi tiết" opens the shared Group Task detail via `task.groupId` and `task.taskId`.
  */
 export function AcceptedTasksSection() {
+  const { t } = useTranslation()
   const { status, items, error, busyIds, lockedIds, detail } = useAcceptedTasks()
   const currentUser = useCurrentUser()
   const timeZone = resolveTaskTimeZone(
@@ -82,7 +97,7 @@ export function AcceptedTasksSection() {
   async function change(item: Assignment, value: string) {
     if (item.id === undefined || !isAssigneeTaskStatus(value)) return
     setNotice(null)
-    const title = item.task?.title ?? 'Công việc không có tiêu đề'
+    const title = item.task?.title ?? t('acceptedTasksSection.congViecKhongCoTieu')
     const result = await changeTaskStatus(item.id, value)
     setNotice(resultMessage(result, title))
   }
@@ -92,11 +107,10 @@ export function AcceptedTasksSection() {
   return (
     <section aria-labelledby={ACCEPTED_HEADING_ID} className="mt-10">
       <h2 id={ACCEPTED_HEADING_ID} className="text-xl font-semibold text-foreground">
-        Việc nhóm đã nhận
+        {t('acceptedTasksSection.viecNhomDaNhan')}
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Các việc nhóm bạn đã nhận. Mở chi tiết hoặc cập nhật trạng thái khi bạn bắt đầu hoặc hoàn
-        thành.
+        {t('acceptedTasksSection.cacViecNhomBanDa')}
       </p>
 
       <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm text-foreground">
@@ -115,13 +129,13 @@ export function AcceptedTasksSection() {
 
         {loading && (
           <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-            Đang tải danh sách việc đã nhận…
+            {t('acceptedTasksSection.dangTaiDanhSachViec')}
           </p>
         )}
 
         {status === 'ready' && items.length === 0 && (
           <p className="rounded-xl border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
-            Bạn chưa nhận việc nhóm nào.
+            {t('acceptedTasksSection.banChuaNhanViecNhom')}
           </p>
         )}
 
@@ -132,7 +146,7 @@ export function AcceptedTasksSection() {
               const busy = busyIds.includes(id)
               const locked = lockedIds.includes(id)
               const changeable = canChangeTaskStatus(item)
-              const title = item.task?.title ?? 'Công việc không có tiêu đề'
+              const title = item.task?.title ?? t('acceptedTasksSection.congViecKhongCoTieu')
               const canOpenDetail =
                 isValidAssignmentId(item.task?.groupId) && isValidAssignmentId(item.task?.taskId)
               const selectId = `task-status-${id}`
@@ -152,12 +166,18 @@ export function AcceptedTasksSection() {
                       <p className="font-medium text-foreground">{title}</p>
                     )}
                     <p className="text-sm text-muted-foreground">
-                      Ưu tiên {labelOf(PRIORITY_LABEL, item.task?.priority)} ·{' '}
-                      {formatTaskDateTime(item.task?.deadline, timeZone, 'Không có hạn chót')}
+                      {t('acceptedTasksSection.uuTienTaskpriority', {
+                        taskPriority: labelOf(PRIORITY_LABEL, item.task?.priority),
+                      })}{' '}
+                      {formatTaskDateTime(
+                        item.task?.deadline,
+                        timeZone,
+                        t('acceptedTasksSection.khongCoHanChot'),
+                      )}
                     </p>
                     {locked && (
                       <p className="text-sm text-foreground">
-                        Chưa xác nhận được trạng thái. Hãy bấm &quot;Tải lại&quot; để kiểm tra.
+                        {t('acceptedTasksSection.chuaXacNhanDuocTrang2')}
                       </p>
                     )}
                   </div>
@@ -168,23 +188,24 @@ export function AcceptedTasksSection() {
                         variant="outline"
                         className="h-11"
                         disabled={busy}
-                        aria-label={`Xem chi tiết ${title}`}
+                        aria-label={t('acceptedTasksSection.xemChiTietTitle', { title })}
                         onClick={() => void openAcceptedDetail(id)}
                       >
                         <Eye aria-hidden="true" />
-                        Chi tiết
+                        {t('acceptedTasksSection.chiTiet')}
                       </Button>
                     )}
                     <div className="w-full space-y-1 sm:w-48">
                       {changeable ? (
-                        <Label htmlFor={selectId}>Trạng thái</Label>
+                        <Label htmlFor={selectId}>{t('acceptedTasksSection.trangThai')}</Label>
                       ) : (
-                        <p className="text-sm font-medium text-foreground">Trạng thái</p>
+                        <p className="text-sm font-medium text-foreground">
+                          {t('acceptedTasksSection.trangThai')}
+                        </p>
                       )}
                       {changeable ? (
-                        <select
+                        <NativeSelect
                           id={selectId}
-                          className={`${CONTROL_CLASS} h-11`}
                           value={taskStatus}
                           disabled={busy || locked}
                           aria-describedby={busy ? `${selectId}-saving` : undefined}
@@ -195,7 +216,7 @@ export function AcceptedTasksSection() {
                               {labelOf(TASK_STATUS_LABEL, value)}
                             </option>
                           ))}
-                        </select>
+                        </NativeSelect>
                       ) : (
                         <p className="flex h-11 items-center text-sm text-muted-foreground">
                           {labelOf(TASK_STATUS_LABEL, taskStatus)}
@@ -203,7 +224,7 @@ export function AcceptedTasksSection() {
                       )}
                       {busy && (
                         <p id={`${selectId}-saving`} className="text-xs text-muted-foreground">
-                          Đang lưu…
+                          {t('acceptedTasksSection.dangLuu')}
                         </p>
                       )}
                     </div>

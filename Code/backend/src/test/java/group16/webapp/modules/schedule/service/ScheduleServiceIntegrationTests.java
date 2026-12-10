@@ -131,9 +131,6 @@ class ScheduleServiceIntegrationTests {
                 }
                 public Optional<Long> findActiveGroupTaskGroupId(Long taskId) { return Optional.empty(); }
                 public List<Long> groupTaskIds(Long groupId) { return List.of(); }
-                public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
-                    throw new UnsupportedOperationException();
-                }
             };
         }
     }

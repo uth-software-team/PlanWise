@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -47,6 +48,7 @@ export function ReasonActionDialog({
   onConfirm,
   focusFallback,
 }: ReasonActionDialogProps) {
+  const { t } = useTranslation()
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const submittingRef = useRef(false)
@@ -117,7 +119,7 @@ export function ReasonActionDialog({
             disabled={busy}
             onClick={() => handleOpenChange(false)}
           >
-            Hủy
+            {t('reasonActionDialog.huy')}
           </Button>
           <Button
             type="submit"
@@ -125,7 +127,7 @@ export function ReasonActionDialog({
             className="h-11 focus-visible:ring-ring"
             disabled={busy}
           >
-            {busy ? 'Đang xử lý…' : confirmLabel}
+            {busy ? t('reasonActionDialog.dangXuLy') : confirmLabel}
           </Button>
         </div>
       </form>

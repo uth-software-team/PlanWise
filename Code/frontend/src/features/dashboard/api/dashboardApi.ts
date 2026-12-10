@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import type { components, operations } from '@/api/schema'
 import { apiRequest } from '@/lib/apiClient'
 
@@ -25,11 +26,21 @@ export const DASHBOARD_METRICS: readonly DashboardMetric[] = [
 ]
 
 export const DASHBOARD_METRIC_LABELS: Record<DashboardMetric, string> = {
-  TOTAL: 'Tổng công việc',
-  COMPLETED: 'Đã hoàn thành',
-  IN_PROGRESS: 'Đang thực hiện',
-  DUE_SOON: 'Sắp đến hạn (24h)',
-  OVERDUE: 'Quá hạn',
+  get TOTAL() {
+    return i18n.t('dashboardApi.tongCongViec')
+  },
+  get COMPLETED() {
+    return i18n.t('dashboardApi.daHoanThanh')
+  },
+  get IN_PROGRESS() {
+    return i18n.t('dashboardApi.dangThucHien')
+  },
+  get DUE_SOON() {
+    return i18n.t('dashboardApi.sapDenHan24h')
+  },
+  get OVERDUE() {
+    return i18n.t('dashboardApi.quaHan')
+  },
 }
 
 export function isDashboardMetric(value: unknown): value is DashboardMetric {

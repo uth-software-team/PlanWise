@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { NativeSelect } from '@/components/ui/native-select'
 import { useState, type FormEvent } from 'react'
 import { CalendarPlus, RefreshCw, X } from 'lucide-react'
 
@@ -37,6 +39,8 @@ interface TaskFormDialogProps {
   }) => Promise<void>
   onUpdate: (taskId: number, payload: TaskUpdateRequest) => Promise<void>
   onReloadLatest: (taskId: number) => Promise<void>
+  /** Create mode only: the new task becomes a subtask of this task (the page adds parentTaskId). */
+  parent?: { id: number; title: string } | null
 }
 
 function defaultSlotBounds(timeZone: string): { startLocal: string; endLocal: string } {
@@ -58,7 +62,9 @@ export function TaskFormDialog({
   onCreateWithSchedule,
   onUpdate,
   onReloadLatest,
+  parent = null,
 }: TaskFormDialogProps) {
+  const { t } = useTranslation()
   const isEdit = mode === 'edit' && task !== null
 
   const [title, setTitle] = useState<string>(() => (isEdit ? task.title : ''))
@@ -94,25 +100,25 @@ export function TaskFormDialog({
     const trimmedTitle = title.trim()
 
     if (!trimmedTitle) {
-      nextErrors.title = 'Tiêu đề công việc không được để trống.'
+      nextErrors.title = t('taskFormDialog.tieuDeCongViecKhong')
     } else if (trimmedTitle.length > 255) {
-      nextErrors.title = 'Tiêu đề tối đa 255 ký tự.'
+      nextErrors.title = t('taskFormDialog.tieuDeToiDa255')
     }
 
     const est = Number(estimatedMinutes)
     if (!estimatedMinutes.trim() || !Number.isInteger(est) || est <= 0) {
-      nextErrors.estimatedDurationMinutes = 'Thời lượng ước tính phải là số nguyên lớn hơn 0 phút.'
+      nextErrors.estimatedDurationMinutes = t('taskFormDialog.thoiLuongUocTinhPhai')
     }
 
     if (isEdit && actualMinutes.trim() !== '') {
       const actual = Number(actualMinutes)
       if (!Number.isInteger(actual) || actual < 0) {
-        nextErrors.actualDurationMinutes = 'Thời lượng thực tế phải là số nguyên từ 0 phút trở lên.'
+        nextErrors.actualDurationMinutes = t('taskFormDialog.thoiLuongThucTePhai')
       }
     }
 
     if (deadlineLocal.trim() !== '' && deadlineFromInput(deadlineLocal, timeZone) === null) {
-      nextErrors.deadline = `Hạn chót không hợp lệ hoặc không tồn tại ở múi giờ ${timeZone}.`
+      nextErrors.deadline = t('taskFormDialog.hanChotKhongHopLe', { timeZone })
     }
 
     if (!isEdit && scheduleNow) {
@@ -121,19 +127,19 @@ export function TaskFormDialog({
       if (!('iso' in startInput)) {
         nextErrors.startAt =
           startInput.kind === 'missing'
-            ? 'Giờ bắt đầu không tồn tại do đổi giờ (DST).'
-            : 'Giờ bắt đầu không hợp lệ.'
+            ? t('taskFormDialog.gioBatDauKhongTon')
+            : t('taskFormDialog.gioBatDauKhongHop')
       }
       if (!('iso' in endInput)) {
         nextErrors.endAt =
           endInput.kind === 'missing'
-            ? 'Giờ kết thúc không tồn tại do đổi giờ (DST).'
-            : 'Giờ kết thúc không hợp lệ.'
+            ? t('taskFormDialog.gioKetThucKhongTon')
+            : t('taskFormDialog.gioKetThucKhongHop')
       }
       if ('iso' in startInput && 'iso' in endInput) {
         const range = validateManualRange(startInput.iso, endInput.iso, timeZone)
         if (!range.ok) {
-          nextErrors.endAt = range.message ?? 'Khoảng thời gian xếp lịch không hợp lệ.'
+          nextErrors.endAt = range.message ?? t('taskFormDialog.khoangThoiGianXepLich')
         }
       }
     }
@@ -226,11 +232,15 @@ export function TaskFormDialog({
       onOpenChange={(nextOpen) => {
         if (!nextOpen && !isSubmitting && !isReloading) onClose()
       }}
-      title={isEdit ? 'Chỉnh sửa công việc' : 'Tạo công việc mới'}
-      description={
+      title={
         isEdit
-          ? 'Cập nhật thông tin chi tiết, thời lượng hoặc hạn chót của công việc.'
-          : 'Nhập thông tin công việc cá nhân để đưa vào danh sách và xếp lịch tự động.'
+          ? t('taskFormDialog.chinhSuaCongViec')
+          : parent
+            ? t('taskHierarchy.createSubtaskOf', { title: parent.title })
+            : t('taskFormDialog.taoCongViecMoi')
+      }
+      description={
+        isEdit ? t('taskFormDialog.capNhatThongTinChi') : t('taskFormDialog.nhapThongTinCongViec')
       }
       focusFallback={focusFallback}
     >
@@ -251,7 +261,7 @@ export function TaskFormDialog({
                   onClick={() => void handleReload()}
                 >
                   <RefreshCw className={isReloading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
-                  Tải bản mới nhất
+                  {t('taskFormDialog.taiBanMoiNhat')}
                 </Button>
               )}
             </div>
@@ -259,13 +269,13 @@ export function TaskFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="task-form-title">
-              Tiêu đề <span className="text-destructive">*</span>
+              {t('taskFormDialog.tieuDe')} <span className="text-destructive">*</span>
             </Label>
             <Input
               id="task-form-title"
               value={title}
               maxLength={255}
-              placeholder="Ví dụ: Ôn tập Mạng máy tính"
+              placeholder={t('taskFormDialog.viDuOnTapMang')}
               aria-invalid={fieldErrors.title ? true : undefined}
               onChange={(e) => setTitle(e.target.value)}
             />
@@ -273,12 +283,12 @@ export function TaskFormDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="task-form-description">Mô tả</Label>
+            <Label htmlFor="task-form-description">{t('taskFormDialog.moTa')}</Label>
             <textarea
               id="task-form-description"
               rows={3}
               value={description}
-              placeholder="Ghi chú chi tiết hoặc các bước cần thực hiện..."
+              placeholder={t('taskFormDialog.ghiChuChiTietHoac')}
               onChange={(e) => setDescription(e.target.value)}
               className="w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
@@ -290,20 +300,19 @@ export function TaskFormDialog({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="task-form-priority">
-                Mức độ ưu tiên <span className="text-destructive">*</span>
+                {t('taskFormDialog.mucDoUuTien')} <span className="text-destructive">*</span>
               </Label>
-              <select
+              <NativeSelect
                 id="task-form-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {TASK_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
                     {PRIORITY_LABELS[p]}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {fieldErrors.priority && (
                 <p className="text-sm text-destructive">{fieldErrors.priority}</p>
               )}
@@ -311,20 +320,19 @@ export function TaskFormDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="task-form-category">
-                Danh mục <span className="text-destructive">*</span>
+                {t('taskFormDialog.danhMuc')} <span className="text-destructive">*</span>
               </Label>
-              <select
+              <NativeSelect
                 id="task-form-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value as TaskCategory)}
-                className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {TASK_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {CATEGORY_LABELS[c]}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {fieldErrors.category && (
                 <p className="text-sm text-destructive">{fieldErrors.category}</p>
               )}
@@ -334,7 +342,8 @@ export function TaskFormDialog({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="task-form-estimated">
-                Thời lượng ước tính (phút) <span className="text-destructive">*</span>
+                {t('taskFormDialog.thoiLuongUocTinhPhut')}{' '}
+                <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="task-form-estimated"
@@ -352,13 +361,13 @@ export function TaskFormDialog({
 
             {isEdit && (
               <div className="space-y-1.5">
-                <Label htmlFor="task-form-actual">Thời lượng thực tế (phút)</Label>
+                <Label htmlFor="task-form-actual">{t('taskFormDialog.thoiLuongThucTePhut')}</Label>
                 <Input
                   id="task-form-actual"
                   type="number"
                   min={0}
                   step={5}
-                  placeholder="Để trống nếu chưa ghi nhận"
+                  placeholder={t('taskFormDialog.deTrongNeuChuaGhi')}
                   value={actualMinutes}
                   aria-invalid={fieldErrors.actualDurationMinutes ? true : undefined}
                   onChange={(e) => setActualMinutes(e.target.value)}
@@ -372,7 +381,7 @@ export function TaskFormDialog({
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <Label htmlFor="task-form-deadline">Hạn chót (tùy chọn)</Label>
+              <Label htmlFor="task-form-deadline">{t('taskFormDialog.hanChotTuyChon')}</Label>
               {deadlineLocal && (
                 <button
                   type="button"
@@ -380,7 +389,7 @@ export function TaskFormDialog({
                   className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-3.5 w-3.5" />
-                  Xóa hạn chót
+                  {t('taskFormDialog.xoaHanChot')}
                 </button>
               )}
             </div>
@@ -393,7 +402,7 @@ export function TaskFormDialog({
               onChange={(e) => setDeadlineLocal(e.target.value)}
             />
             <p id="task-form-deadline-zone" className="text-xs text-muted-foreground">
-              Theo múi giờ tài khoản: {timeZone}
+              {t('taskFormDialog.theoMuiGioTaiKhoan', { timeZone })}
             </p>
             {fieldErrors.deadline && (
               <p className="text-sm text-destructive">{fieldErrors.deadline}</p>
@@ -410,15 +419,15 @@ export function TaskFormDialog({
                   className="h-4 w-4 rounded border-muted-foreground/70 accent-primary"
                 />
                 <CalendarPlus aria-hidden="true" className="h-4 w-4 text-primary" />
-                <span>Xếp lịch ngay</span>
+                <span>{t('taskFormDialog.xepLichNgay')}</span>
               </label>
 
               {scheduleNow && (
                 <div className="space-y-2 pt-1">
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="task-form-slot-start" className="text-xs font-medium">
-                        Bắt đầu ({timeZone})
+                        {t('taskFormDialog.batDauTimezone', { timeZone })}
                       </Label>
                       <Input
                         id="task-form-slot-start"
@@ -434,7 +443,7 @@ export function TaskFormDialog({
                     </div>
                     <div>
                       <Label htmlFor="task-form-slot-end" className="text-xs font-medium">
-                        Kết thúc ({timeZone})
+                        {t('taskFormDialog.ketThucTimezone', { timeZone })}
                       </Label>
                       <Input
                         id="task-form-slot-end"
@@ -450,8 +459,7 @@ export function TaskFormDialog({
                     </div>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Công việc và phiên đầu tiên được tạo trong cùng một giao dịch. Nếu khung giờ
-                    trùng lịch hoặc ngoài giờ rảnh, hệ thống vẫn lưu và báo cảnh báo nhẹ.
+                    {t('taskFormDialog.congViecVaPhienDau')}
                   </p>
                 </div>
               )}
@@ -465,10 +473,14 @@ export function TaskFormDialog({
               onClick={onClose}
               disabled={isSubmitting || isReloading}
             >
-              Hủy
+              {t('taskFormDialog.huy')}
             </Button>
             <Button type="submit" disabled={isSubmitting || isReloading}>
-              {isSubmitting ? 'Đang lưu...' : isEdit ? 'Lưu thay đổi' : 'Tạo công việc'}
+              {isSubmitting
+                ? t('taskFormDialog.dangLuu')
+                : isEdit
+                  ? t('taskFormDialog.luuThayDoi')
+                  : t('taskFormDialog.taoCongViec')}
             </Button>
           </div>
         </form>

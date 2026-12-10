@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Shared group events. Errors: 401 inactive caller, 403 not permitted (not the current LEADER, not invited, no group
  * access), 404 missing group or event, 400 {@code INVALID_INPUT} / {@code INVALID_TIME_RANGE}, 409
  * {@code DATA_CONFLICT} (create: data.reason AVAILABILITY_CHANGED, PARTIAL_NOT_CONFIRMED, IDEMPOTENCY_KEY_REUSED;
- * respond: BUSY_CONFLICT or the event is cancelled or over).
+ * respond: BUSY_CONFLICT, EVENT_STARTED or the event is cancelled or over).
  */
 @RestController
 @RequestMapping("/v1")
@@ -78,16 +78,18 @@ public class GroupEventController {
 
     @Operation(description = "The current LEADER (title, time, status and every response), the original organizer or "
             + "an invitee with group access (description and url, contentVisible=true; an invitee also sees their "
-            + "own response). Anyone else, a withdrawn invitee or a former member: 403.")
+            + "own response). Another member of the group or a withdrawn invitee: 403. A caller who is not an ACTIVE "
+            + "member of the event's group (former member, outsider) gets 404, like an unknown id.")
     @GetMapping("/group-events/{eventId}")
     public ApiResponse<GroupEventDetailResponse> get(@PathVariable Long eventId) {
         return ApiResponse.ok(service.get(SecurityUtils.requireCurrentUserId(), eventId));
     }
 
     @Operation(description = "An invitee with group access accepts or declines. Repeating the same decision changes "
-            + "nothing. ACCEPT rechecks conflicts under the owner lock: 409 DATA_CONFLICT (data.reason "
-            + "BUSY_CONFLICT) when fixed events, committed sessions or another accepted event overlap. 409 when the "
-            + "event is cancelled or over. 403 when not invited, withdrawn or no longer in the group.")
+            + "nothing. ACCEPT is possible only before startAt: afterwards 409 DATA_CONFLICT (data.reason "
+            + "EVENT_STARTED); DECLINE stays possible until endAt. ACCEPT rechecks conflicts under the owner lock: "
+            + "409 DATA_CONFLICT (data.reason BUSY_CONFLICT) when fixed events, committed sessions or another accepted "
+            + "event overlap. 409 when the event is cancelled or over. 403 when not invited, withdrawn or no longer in the group.")
     @PostMapping("/group-events/{eventId}/respond")
     public ApiResponse<GroupEventDetailResponse> respond(@PathVariable Long eventId,
                                                          @Valid @RequestBody GroupEventRespondRequest request) {

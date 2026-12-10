@@ -213,6 +213,45 @@ Owner: TV1 + TV4. Liên quan: leader chỉ thấy khoảng BUSY/FREE; không l�
 | 7.6 | C (ngoài nhóm) gọi availability của nhóm (sửa URL) | Bị chặn 403 | | |
 | 7.7 | A chọn khoảng > 366 ngày (nếu UI cho chọn) | Bị từ chối, 400 `INVALID_TIME_RANGE` | | |
 
+## 7a. Luồng 7 — Việc con (Task Hierarchy, D19)
+
+Owner: TV1. Liên quan: D19 (`Code/backend/CLAUDE.md`), Q1–Q14 của design "Task Hierarchy v4". Luồng bổ sung sau release v1.0.0, **không** thuộc gate 6 luồng ở [mục 9](#9-tiêu-chí-gate-it-gate-11-30).
+Quy tắc chính: cha và con cùng phạm vi (cùng chủ, việc cá nhân; hoặc cùng nhóm); tối đa 64 cấp; tiến độ cha = hoàn thành / (tổng − đã hủy), tính khi đọc, không lưu; hủy hết việc con thì `percent` = null và cha chỉ còn đường hủy (Q2); cha COMPLETED/CANCELLED khóa việc con trực tiếp (Q11); việc là cha không được xếp lịch; dashboard chỉ đếm việc lá (Q6).
+Điều kiện trước: đăng nhập A; luồng 4 bước 4.1–4.2 xong (A là LEADER, B là MEMBER); `develop` có T03–T08a (#150–#164).
+
+| # | Thao tác (UI) | Kết quả mong đợi | KQ | Ghi chú |
+|---|---|---|---|---|
+| 7a.1 | A tạo việc **R** "Đồ án môn học" (MEDIUM, PROJECT, 60 phút) | Có trong danh sách gốc `/tasks` (`GET /v1/tasks?rootOnly=true`), không có thanh tiến độ | | |
+| 7a.2 | Mở R → "Thêm việc con": **C1** "Viết báo cáo", **C2** "Làm slide" | R hiện thanh tiến độ "0/2 việc con hoàn thành (0%)"; C1, C2 không có ở cấp gốc | | |
+| 7a.3 | Bấm vào R trong danh sách | Breadcrumb "Công việc gốc › Đồ án môn học", liệt kê đúng C1, C2 (`?parentTaskId=`) | | |
+| 7a.4 | Mở chi tiết C1 | Đường dẫn cha hiện R (ancestors, gốc trước) | | |
+| 7a.5 | Đổi R sang COMPLETED khi C1, C2 còn mở | Báo lỗi riêng cho việc con (409 `PARENT_NOT_ELIGIBLE`), không hiện "dữ liệu đã thay đổi" | | |
+| 7a.6 | C1 → COMPLETED | R: "1/2 việc con hoàn thành (50%)" | | |
+| 7a.7 | C2 → CANCELLED | R: "1/1 việc con hoàn thành (100%) · 1 việc con đã hủy" | | |
+| 7a.8 | R → COMPLETED | Thành công; thêm việc con vào R bị chặn (409 `PARENT_FROZEN`) | | |
+| 7a.9 | Tạo **R2** với một con **D1**, rồi hủy D1 | R2: thanh trống, chữ "— (cả 1 việc con đã hủy)"; R2 → COMPLETED bị chặn (409 `PARENT_NOT_ELIGIBLE`) | | T07c / T08a |
+| 7a.10 | Xóa R2 | Bị chặn (409 `TASK_HAS_CHILDREN`) | | |
+| 7a.11 | Tạo **R3** › **E1** › **E2**. "Chuyển cha" E1, chọn E2 | E2 không có trong danh sách chọn, hoặc backend chặn (409 `HIERARCHY_CYCLE`) | | |
+| 7a.12 | "Chuyển cha" E2, chọn "Không có cha" | E2 thành việc gốc (`PATCH /v1/tasks/{id}/parent` `{parentTaskId: null}` 200) | | |
+| 7a.13 | Ghi số "Tổng" trên dashboard; tạo việc lá **L**; thêm một việc con vào L | Tổng +1 sau khi tạo L, không đổi sau khi thêm con (L thành cha, chỉ đếm việc lá) | | Q6 |
+| 7a.14 | Generate lịch tuần D | Không có session cho R, R2, R3 hay L (việc là cha không được xếp lịch) | | |
+| 7a.15 | A (LEADER) "Giao việc mới" cho B: **GP** "Chuẩn bị demo" | B thấy GP trong inbox | | |
+| 7a.16 | A "Giao việc mới" cho B: **GC** "Quay video", chọn "Công việc cha" = GP | Danh sách nhóm: GC có "Việc con của: Chuẩn bị demo"; GP có tiến độ 0/1 | | |
+| 7a.17 | Mở lịch sử giao việc của nhóm | Có dòng `TASK_BECAME_PARENT` cho GP (nhãn tiếng Việt), không có thông báo mới | | Q14 |
+| 7a.18 | A hủy GC (có lý do) | GP: "— (cả 1 việc con đã hủy)" | | |
+| 7a.19 | Dashboard nhóm | Chỉ đếm việc lá: GP không được tính | | Q6 |
+
+### Kiểm tra bằng API (không tính là PASS qua UI)
+
+Script `th_e2e.py` (curl tương đương bằng Python `urllib`), không commit. Chạy trên PostgreSQL 16 tạm (Flyway V1–V24, `ddl-auto=validate`), Mailpit để lấy link xác thực email.
+Không chạy được trên H2: khóa owner dùng `INSERT … ON CONFLICT DO NOTHING` (chỉ có trên PostgreSQL), nên tạo việc con trả 500 trên H2.
+
+| Lần chạy | Ngày | Mã chạy | Bước được kiểm | Kết quả | Người chạy |
+|---|---|---|---|---|---|
+| API-1 | 2026-12-10 | `develop` a3b5127 + T08a (working tree, sau commit 1646202; chỉ annotation OpenAPI và kiểu FE, không đổi hành vi) | 7a.1–7a.13 (API), 7a.15–7a.19 (API) | 23/23 PASS; 7a.5 trả `PARENT_NOT_ELIGIBLE` | Claude (TV1 duyệt) |
+
+Chưa chạy: toàn bộ các bước qua UI (trình duyệt), 7a.14 (generate).
+
 ## 8. Bug log
 
 | ID | Luồng/bước | Mô tả (thực tế vs mong đợi) | Mức (Blocker/Major/Minor) | Owner (theo module, D3) | Hạn | Trạng thái |

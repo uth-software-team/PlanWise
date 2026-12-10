@@ -19,4 +19,22 @@ public interface TaskScheduleImpactListener {
      * are resolved. Ended and COMPLETED sessions are kept.
      */
     void taskDeleted(Long ownerUserId, Long taskId);
+
+    /**
+     * The personal task moved to {@code endStatus} (COMPLETED or CANCELLED) in the same transaction, after
+     * {@link #lockOwner} and the task row write: its time is released with the same policy as {@link #taskDeleted}.
+     */
+    void taskEnded(Long ownerUserId, Long taskId, TaskStatus endStatus);
+
+    /**
+     * The personal task got its first live child (task hierarchy Q5, PR-T03) in the same transaction, after
+     * {@link #lockOwner} and the child row write: a parent is never worked on directly, so its time is released with
+     * the same policy as {@link #taskDeleted}.
+     *
+     * <p>Lock order: like {@link #taskDeleted} and {@link #taskEnded}, this takes the owner's proposal and the session
+     * rows after the caller wrote a task row, which differs from the D17 rank (proposal before task row). It is safe
+     * only because the caller already holds the owner lock, which every proposal/session writer of the same owner
+     * takes first; a new writer of these rows must take {@link #lockOwner} first too.
+     */
+    void taskBecameParent(Long ownerUserId, Long taskId);
 }

@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { useSyncExternalStore } from 'react'
 
 import { ApiError } from '@/lib/apiClient'
@@ -662,33 +663,37 @@ export function eventActionErrorMessage(
   reason?: string,
 ): string {
   if (!(error instanceof ApiError)) {
-    return 'Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'
+    return i18n.t('groupEventsStore.khongKetNoiDuocMay')
   }
   if (action === 'respond') {
     if (reason === 'BUSY_CONFLICT') {
-      return 'Bạn có lịch bận trùng vào khung giờ này nên chưa thể xác nhận tham gia.'
+      return i18n.t('groupEventsStore.banCoLichBanTrung')
+    }
+    if (reason === 'EVENT_STARTED') {
+      // Audit TGE-11: ACCEPT only before the start; DECLINE stays possible until the end.
+      return i18n.t('groupEventsStore.suKienDaBatDau')
     }
     if (error.status === 409 || error.code === 'DATA_CONFLICT') {
-      return 'Sự kiện đã bị hủy hoặc đã kết thúc.'
+      return i18n.t('groupEventsStore.suKienDaBiHuy')
     }
     if (error.status === 403 || error.code === 'FORBIDDEN') {
-      return 'Bạn không còn quyền phản hồi lời mời sự kiện này.'
+      return i18n.t('groupEventsStore.banKhongConQuyenPhan')
     }
     if (error.status === 404) {
-      return 'Không tìm thấy sự kiện.'
+      return i18n.t('groupEventsStore.khongTimThaySuKien')
     }
-    return `Không phản hồi được sự kiện (${error.status}). Vui lòng thử lại.`
+    return i18n.t('groupEventsStore.khongPhanHoiDuocSu', { errorStatus: error.status })
   }
   if (error.status === 403 || error.code === 'FORBIDDEN') {
-    return 'Chỉ trưởng nhóm hiện tại mới có quyền hủy sự kiện này.'
+    return i18n.t('groupEventsStore.chiTruongNhomHienTai')
   }
   if (error.status === 409 || error.code === 'DATA_CONFLICT') {
-    return 'Không thể hủy sự kiện đã kết thúc.'
+    return i18n.t('groupEventsStore.khongTheHuySuKien')
   }
   if (error.status === 404) {
-    return 'Không tìm thấy sự kiện.'
+    return i18n.t('groupEventsStore.khongTimThaySuKien')
   }
-  return `Không hủy được sự kiện (${error.status}). Vui lòng thử lại.`
+  return i18n.t('groupEventsStore.khongHuyDuocSuKien', { errorStatus: error.status })
 }
 
 /**

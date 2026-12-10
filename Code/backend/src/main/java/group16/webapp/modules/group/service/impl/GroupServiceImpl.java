@@ -152,7 +152,7 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
                 throw new AppException(ErrorCode.DATA_CONFLICT);
             }
             // WP-4: the member's assignments end (and their schedules are reconciled) with the group still locked.
-            notifyMembershipEnding(groupId, userId, GroupMembershipEndListener.Kind.REMOVED, callerId);
+            notifyMembershipEnding(groupId, userId, GroupMembershipEndListener.Kind.REMOVED, callerId, callerId);
             target.deactivate(now());
             memberRepository.saveAndFlush(target);
             return;
@@ -163,7 +163,8 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
                 // The client still believes the caller is the LEADER.
                 throw new AppException(ErrorCode.STALE_VERSION);
             }
-            notifyMembershipEnding(groupId, callerId, GroupMembershipEndListener.Kind.LEFT, callerId);
+            notifyMembershipEnding(groupId, callerId, GroupMembershipEndListener.Kind.LEFT, callerId,
+                    activeLeaderId(groupId).orElse(null));
             caller.deactivate(now());
             memberRepository.saveAndFlush(caller);
             return;
@@ -171,7 +172,8 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         ActiveMembers active = loadActiveMembers(groupId);
         Long successorId = pickSuccessor(active.members(), active.users(), callerId);
         if (successorId == null) {
-            throw new AppException(ErrorCode.DATA_CONFLICT);
+            leaveAsLastMember(groupId, caller, active, expectedSuccessorUserId);
+            return;
         }
         if (!successorId.equals(expectedSuccessorUserId)) {
             throw new AppException(ErrorCode.STALE_VERSION);
@@ -184,6 +186,28 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
     }
 
     /**
+     * Audit TGE-03 (TV1 2026-12-08): a LEADER who is the group's only ACTIVE member may leave; the group is then left
+     * with no ACTIVE member (D16 allows that), the invitations the LEADER issued are revoked and the listeners get
+     * {@code leaderAfterUserId = null} (the group event module cancels the group's events that have not ended).
+     * Other ACTIVE members whose accounts are inactive still block the leave (409 DATA_CONFLICT), because the group
+     * would keep members without a LEADER. A client that names a successor is stale (409 STALE_VERSION).
+     */
+    private void leaveAsLastMember(Long groupId, GroupMember caller, ActiveMembers active,
+                                   Long expectedSuccessorUserId) {
+        if (active.members().size() != 1) {
+            throw new AppException(ErrorCode.DATA_CONFLICT);
+        }
+        if (expectedSuccessorUserId != null) {
+            throw new AppException(ErrorCode.STALE_VERSION);
+        }
+        invitationService.revokePendingIssuedBy(groupId, caller.getUserId());
+        notifyMembershipEnding(groupId, caller.getUserId(), GroupMembershipEndListener.Kind.LEFT,
+                caller.getUserId(), null);
+        caller.deactivate(now());
+        memberRepository.saveAndFlush(caller);
+    }
+
+    /**
      * The old LEADER is demoted (or deactivated when leaving) and flushed before the new one is promoted, because
      * the V11 partial unique index allows one ACTIVE LEADER per group and is not deferrable.
      */
@@ -192,7 +216,7 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
         invitationService.revokePendingIssuedBy(oldLeader.getGroupId(), oldLeader.getUserId());
         if (oldLeaderLeaves) {
             notifyMembershipEnding(oldLeader.getGroupId(), oldLeader.getUserId(),
-                    GroupMembershipEndListener.Kind.LEFT, oldLeader.getUserId());
+                    GroupMembershipEndListener.Kind.LEFT, oldLeader.getUserId(), newLeader.getUserId());
             oldLeader.deactivate(now());
         } else {
             oldLeader.changeRole(GroupRole.MEMBER);
@@ -204,9 +228,10 @@ public class GroupServiceImpl implements GroupService, GroupAccessApi {
 
     /** Group row already locked FOR UPDATE by the caller; listeners lock assignments and reconcile schedules. */
     private void notifyMembershipEnding(Long groupId, Long userId, GroupMembershipEndListener.Kind kind,
-                                        Long actorUserId) {
+                                        Long actorUserId, Long leaderAfterUserId) {
         membershipEndListeners.orderedStream()
-                .forEach(listener -> listener.onMembershipEnding(groupId, userId, kind, actorUserId));
+                .forEach(listener -> listener.onMembershipEnding(groupId, userId, kind, actorUserId,
+                        leaderAfterUserId));
     }
 
     // ---------- GroupAccessApi ----------

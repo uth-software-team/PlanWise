@@ -168,6 +168,38 @@ class AssignmentLifecycleCommandsPgTests extends PostgresContainerTest {
         assertThat(taskStatus(a.task().taskId())).as("the completed task is kept").isEqualTo("COMPLETED");
     }
 
+    /**
+     * Audit TGE-04 (TV1 2026-12-08): once the assignee who completed the task has left, the LEADER reopens the task
+     * itself (POST /v1/assignments/tasks/{taskId}/reopen); while the assignment is in effect that path is 409.
+     */
+    @Test
+    void leaderReopensACompletedTaskWhoseAssignmentEnded() {
+        AssignmentResponse a = acceptedByService(f.member);
+        long taskId = a.task().taskId();
+        assignmentService.changeTaskStatus(f.member, a.id(), status(TaskStatus.COMPLETED, 0));
+        assertThat(outcome(() -> assignmentService.reopenTask(f.leader, taskId, new AssignmentReopenRequest(REASON, 1))))
+                .as("an eligible assignment is in effect").isEqualTo(ErrorCode.DATA_CONFLICT.name());
+        groupService.removeMember(f.leader, f.groupId, f.member, null);
+
+        assertThat(outcome(() -> assignmentService.reopenTask(f.member, taskId, new AssignmentReopenRequest(REASON, 1))))
+                .isEqualTo(ErrorCode.FORBIDDEN.name());
+        assertThat(outcome(() -> assignmentService.reopenTask(f.leader, taskId, new AssignmentReopenRequest(REASON, 0))))
+                .isEqualTo(ErrorCode.STALE_VERSION.name());
+        assertThat(taskStatus(taskId)).isEqualTo("COMPLETED");
+
+        assertThat(assignmentService.reopenTask(f.leader, taskId, new AssignmentReopenRequest(REASON, 1)).taskStatus())
+                .isEqualTo("TODO");
+
+        assertThat(taskStatus(taskId)).isEqualTo("TODO");
+        assertThat(f.assignmentStatus(a.id())).as("the ended assignment stays ended").isEqualTo("REVOKED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assignment_history WHERE assignment_id = ? "
+                + "AND event_type = 'TASK_REOPENED' AND actor_user_id = ? AND reason_text = ? "
+                + "AND task_status_before = 'COMPLETED' AND task_status_after = 'TODO'",
+                Integer.class, a.id(), f.leader, REASON)).isEqualTo(1);
+        assertThat(outcome(() -> assignmentService.reopenTask(f.leader, taskId, new AssignmentReopenRequest(REASON, 2))))
+                .as("no longer COMPLETED").isEqualTo(ErrorCode.DATA_CONFLICT.name());
+    }
+
     // ------------------------------------------------------------------------ complete versus cancel/revoke
 
     @Test
@@ -385,5 +417,23 @@ class AssignmentLifecycleCommandsPgTests extends PostgresContainerTest {
         assertThat(notifications(f.other, "ASSIGNMENT_MEMBERSHIP_ENDED")).isEmpty();
         assertThat(jdbc.queryForObject("SELECT ended_by_user_id FROM task_assignments WHERE id = ?", Long.class,
                 mine.id())).isEqualTo(f.leader);
+    }
+
+    /** Audit TGE-05: the successor, not the leaving LEADER, is told that the old LEADER's assignments ended. */
+    @Test
+    void aLeaderLeavingWithAssignmentsNotifiesTheSuccessor() {
+        AssignmentResponse own = acceptedByService(f.leader);
+        Long successor = groupService.getGroup(f.leader, f.groupId).successorUserId();
+        assertThat(successor).isNotNull().isNotEqualTo(f.leader);
+
+        groupService.removeMember(f.leader, f.groupId, f.leader, successor);
+
+        assertThat(f.assignmentStatus(own.id())).isEqualTo("REVOKED");
+        assertThat(jdbc.queryForObject("SELECT ended_reason_code FROM task_assignments WHERE id = ?", String.class,
+                own.id())).isEqualTo("MEMBERSHIP_ENDED");
+        assertThat(notifications(successor, "ASSIGNMENT_MEMBERSHIP_ENDED")).hasSize(1);
+        assertThat(notifications(f.leader, "ASSIGNMENT_MEMBERSHIP_ENDED")).isEmpty();
+        long notSuccessor = successor == f.member ? f.other : f.member;
+        assertThat(notifications(notSuccessor, "ASSIGNMENT_MEMBERSHIP_ENDED")).isEmpty();
     }
 }

@@ -1,3 +1,5 @@
+import i18n from 'i18next'
+import { useTranslation } from 'react-i18next'
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronDown, Tag } from 'lucide-react'
 
@@ -31,7 +33,7 @@ type CategoryComboboxProps = {
  */
 export function CategoryCombobox({
   id,
-  label = 'Loại công việc',
+  label = i18n.t('categoryCombobox.loaiCongViec'),
   category,
   categoryOtherLabel,
   onChange,
@@ -40,19 +42,24 @@ export function CategoryCombobox({
   disabled = false,
   legacyOtherWithoutLabel = false,
 }: CategoryComboboxProps) {
+  const { t } = useTranslation()
   const listboxId = useId()
   const otherInputId = `${id}-other-label`
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   const displayOfCurrent = useMemo(() => {
     if (category === 'OTHER') {
-      return categoryOtherLabel.trim() ? `Khác: ${categoryOtherLabel.trim()}` : 'Khác'
+      return categoryOtherLabel.trim()
+        ? t('categoryCombobox.khacCategoryotherlabeltrim', {
+            categoryOtherLabelTrim: categoryOtherLabel.trim(),
+          })
+        : t('categoryCombobox.khac')
     }
     if ((TASK_CATEGORIES as readonly string[]).includes(category)) {
       return CATEGORY_LABELS[category as TaskCategory]
     }
     return ''
-  }, [category, categoryOtherLabel])
+  }, [category, categoryOtherLabel, t])
 
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState(displayOfCurrent)
@@ -80,11 +87,11 @@ export function CategoryCombobox({
       standard.push({
         kind: 'custom-other',
         customLabel: trimmed,
-        label: `Dùng "${trimmed}" làm loại Khác`,
+        label: t('categoryCombobox.dungTrimmedLamLoaiKhac', { trimmed }),
       })
     }
     return standard
-  }, [editingText, query])
+  }, [editingText, query, t])
 
   const safeActiveIndex = options.length > 0 ? Math.min(activeIndex, options.length - 1) : -1
 
@@ -94,7 +101,13 @@ export function CategoryCombobox({
     if (option.kind === 'standard') {
       if (option.value === 'OTHER') {
         onChange('OTHER', categoryOtherLabel)
-        setQuery(categoryOtherLabel.trim() ? `Khác: ${categoryOtherLabel.trim()}` : 'Khác')
+        setQuery(
+          categoryOtherLabel.trim()
+            ? t('categoryCombobox.khacCategoryotherlabeltrim', {
+                categoryOtherLabelTrim: categoryOtherLabel.trim(),
+              })
+            : t('categoryCombobox.khac'),
+        )
       } else {
         // Selecting a standard category clears the custom label.
         onChange(option.value, '')
@@ -103,7 +116,7 @@ export function CategoryCombobox({
       return
     }
     onChange('OTHER', option.customLabel)
-    setQuery(`Khác: ${option.customLabel}`)
+    setQuery(t('categoryCombobox.khacOptioncustomlabel', { optionCustomLabel: option.customLabel }))
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -169,7 +182,7 @@ export function CategoryCombobox({
           aria-describedby={categoryError ? `${id}-error` : undefined}
           disabled={disabled}
           value={inputValue}
-          placeholder="Chọn hoặc gõ tên loại..."
+          placeholder={t('categoryCombobox.chonHoacGoTenLoai')}
           className="h-11 pr-9"
           onFocus={() => {
             if (disabled) return
@@ -188,7 +201,7 @@ export function CategoryCombobox({
           type="button"
           tabIndex={-1}
           disabled={disabled}
-          aria-label="Mở danh sách loại công việc"
+          aria-label={t('categoryCombobox.moDanhSachLoaiCong')}
           onClick={() => {
             if (disabled) return
             setOpen((prev) => !prev)
@@ -207,7 +220,7 @@ export function CategoryCombobox({
           >
             {options.length === 0 ? (
               <li className="px-2.5 py-2 text-xs text-muted-foreground">
-                Không có kết quả phù hợp.
+                {t('categoryCombobox.khongCoKetQuaPhu')}
               </li>
             ) : (
               options.map((opt, idx) => {
@@ -249,8 +262,11 @@ export function CategoryCombobox({
         <div className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor={otherInputId} className="text-xs">
-              Tên loại tùy chỉnh ({legacyOtherWithoutLabel ? 'tùy chọn với dữ liệu cũ' : 'bắt buộc'}
-              )
+              {t('categoryCombobox.customName', {
+                kind: legacyOtherWithoutLabel
+                  ? t('categoryCombobox.optionalLegacy')
+                  : t('categoryCombobox.required'),
+              })}
             </Label>
             <span className="text-xs text-muted-foreground">
               {codePointCount(categoryOtherLabel.trim())}/{GROUP_TASK_OTHER_LABEL_MAX}
@@ -260,7 +276,11 @@ export function CategoryCombobox({
             id={otherInputId}
             value={categoryOtherLabel}
             disabled={disabled}
-            placeholder={legacyOtherWithoutLabel ? 'Khác (có thể giữ trống)' : 'Ví dụ: Nghiên cứu'}
+            placeholder={
+              legacyOtherWithoutLabel
+                ? t('categoryCombobox.khacCoTheGiuTrong')
+                : t('categoryCombobox.viDuNghienCuu')
+            }
             aria-invalid={otherLabelError ? true : undefined}
             aria-describedby={otherLabelError ? `${otherInputId}-error` : undefined}
             onChange={(event) => onChange('OTHER', event.target.value)}

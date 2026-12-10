@@ -4,6 +4,7 @@ import group16.webapp.common.exception.AppException;
 import group16.webapp.common.exception.ErrorCode;
 import group16.webapp.modules.ai.dto.TaskDraftResponse;
 import group16.webapp.modules.task.api.TaskCategory;
+import group16.webapp.modules.task.api.TaskLimits;
 import group16.webapp.modules.task.api.TaskPriority;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +28,7 @@ import java.util.stream.Collectors;
  * {@code AI_UNAVAILABLE} (503): unknown field, explicit null, wrong type, unknown enum name, value out of range,
  * trailing tokens, or only one of estimatedDurationMinutes / estimatedDurationGuessed. Absent fields stay absent.
  * Field rules match POST /v1/tasks: title not blank and at most 255 chars on the raw value, then trimmed like
- * TaskService; duration a positive int; deadline an ISO-8601 date-time with offset (a past deadline is allowed,
+ * TaskService; duration an int from 1 to 1440 (TaskLimits); deadline an ISO-8601 date-time with offset (a past deadline is allowed,
  * the user reviews the draft).
  */
 @Component
@@ -139,7 +140,7 @@ public class TaskDraftValidator {
         if (!node.isIntegralNumber() || !node.canConvertToInt()) {
             throw invalid("duration_type");
         }
-        if (node.intValue() <= 0) {
+        if (node.intValue() <= 0 || node.intValue() > TaskLimits.ESTIMATED_DURATION_MAX_MINUTES) {
             throw invalid("duration_value");
         }
         return node.intValue();

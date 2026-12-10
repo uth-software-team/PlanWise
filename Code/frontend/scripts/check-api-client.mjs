@@ -45,10 +45,17 @@
 //         re-read the proposal by its ID only (write never resent; gone → dropped + Calendar reload), edit reasons of a
 //         409 CONSTRAINT_VIOLATION kept for the form, rejected-Confirm conflicts cleared by a successful Calendar load,
 //         and a failed refresh keeps the last active conflicts of the same range marked outdated.
+//     T41 subtask progress (T07c): text over children not cancelled, every child cancelled (percent null) shown as "—"
+//         with an empty bar, group progress kept with a null percent only when all children are cancelled.
+//     T40 group task hierarchy (T07b): parentTaskId/progress read from the group list (unreadable values dropped), the
+//         parent line, parent candidates, newTask.parentTaskId, hierarchy 409 texts, TASK_BECAME_PARENT history label.
 //     T35 AI assistant chat (phase 1): USER/ADVICE/DATA wire messages (DATA text never sent), history trimming
 //         (newest question kept, oldest whole pairs dropped at 20 messages / 12000 code points), the longest ADVICE answer
 //         sent back verbatim, 400 on the conversation → new conversation, 429/503 keep the session, complete answers only.
 //         Pure logic and requests; page rendering is a manual check.
+//     T39 task hierarchy (T07a): root/children list filters (never both), subtask create with parentTaskId, move to
+//         root sends parentTaskId null, the six hierarchy 409 texts (not stale copies), drill-down/ancestor/candidate
+//         helpers. Requests and pure logic only; the page is a manual check.
 //   npm run check:api-client -- --base http://localhost:5173/api/v1
 //     I2–I3 against a running backend through that base URL. Reads PLANWISE_CHECK_TOKEN (a valid
 //     token) and PLANWISE_CHECK_EMAIL from the environment; the token is never printed.
@@ -127,6 +134,12 @@ async function load(server) {
   const authApi = await server.ssrLoadModule('/src/features/auth/api/authApi.ts')
   const authErrors = await server.ssrLoadModule('/src/features/auth/errors.ts')
   const verifyLink = await server.ssrLoadModule('/src/features/auth/verify-link.ts')
+  // UI text comes from the i18next singleton: initialise it once, in Vietnamese (the app default), before any module that translates.
+  if (!globalThis.__planwiseI18nReady) {
+    const i18nModule = await server.ssrLoadModule('/src/i18n/index.ts')
+    await i18nModule.default.changeLanguage('vi')
+    globalThis.__planwiseI18nReady = true
+  }
   const calendarTime = await server.ssrLoadModule('/src/features/schedule/calendarTime.ts')
   const scheduleApi = await server.ssrLoadModule('/src/features/schedule/api/scheduleApi.ts')
   const notifications = await server.ssrLoadModule(
@@ -5338,7 +5351,7 @@ async function unitChecks() {
     await check('T28b', 'group tasks: labels, null assignee text and error messages', async () => {
       reset()
       const { groupTaskLabels, api } = await load(server)
-      expectEqual(groupTaskLabels.UNASSIGNED_LABEL, 'Chưa phân công', 'unassigned')
+      expectEqual(groupTaskLabels.unassignedLabel(), 'Chưa phân công', 'unassigned')
       expectEqual(groupTaskLabels.assignmentStatusLabel('PENDING'), 'Chờ chấp nhận', 'pending')
       expectEqual(groupTaskLabels.assignmentStatusLabel('ACCEPTED'), 'Đã chấp nhận', 'accepted')
       const forbiddenError = new api.ApiError(403, 'FORBIDDEN', 'x')
@@ -6176,6 +6189,55 @@ async function unitChecks() {
           const gone = await m.assignments.cancelTask(77, 'Hủy lần nữa', 3)
           expectEqual(gone.status, 'error', 'cancel 404 status')
           expectEqual(gone.kind, 'task-missing', 'task-missing classified')
+        } finally {
+          closeAll(m)
+        }
+      },
+    )
+
+    await check(
+      'T30h',
+      'lifecycle (TGE-04): task reopen sends POST /assignments/tasks/{taskId}/reopen {reason, version} and classifies 409',
+      async () => {
+        let lists = 0
+        const m = await openLeader((req) => {
+          if (isList(req)) {
+            lists += 1
+            return lists === 1
+              ? listBody({
+                  id: 5,
+                  assigneeUserId: 2,
+                  assignmentStatus: 'REVOKED',
+                  task: { taskId: 77, title: 'T', taskStatus: 'COMPLETED', taskVersion: 4 },
+                })
+              : listBody()
+          }
+          if (req.method === 'POST' && req.url === '/api/v1/assignments/tasks/77/reopen') {
+            return lists === 1
+              ? json(200, {
+                  success: true,
+                  data: { taskId: 77, title: 'T', taskStatus: 'TODO', taskVersion: 5 },
+                })
+              : json(409, { success: false, code: 'DATA_CONFLICT', message: 'Conflict' })
+          }
+        })
+        try {
+          expectEqual(
+            (await m.assignments.reopenTask(77, '  ', 4)).status,
+            'invalid',
+            'blank reason rejected',
+          )
+          const ok = await m.assignments.reopenTask(77, '  Giao lại cho người khác  ', 4)
+          expectEqual(ok.status, 'ok', 'task reopen ok')
+          const post = calls.find((c) => c.url === '/api/v1/assignments/tasks/77/reopen')
+          expectEqual(
+            post.body,
+            JSON.stringify({ reason: 'Giao lại cho người khác', version: 4 }),
+            'task reopen body uses taskVersion',
+          )
+          const again = await m.assignments.reopenTask(77, 'Lần nữa', 5)
+          expectEqual(again.status, 'error', 'second reopen status')
+          expectEqual(again.kind, 'conflict', 'DATA_CONFLICT classified')
         } finally {
           closeAll(m)
         }
@@ -11069,6 +11131,424 @@ async function unitChecks() {
           '1000,1500,20,12000',
           'AssistantLimits',
         )
+      },
+    )
+
+    // ---------- T37: shared date-time text (lib/datetime.ts) ----------
+
+    await check(
+      'T37a',
+      'datetime: an instant is shown in the account zone (never the browser zone) and follows the UI language',
+      async () => {
+        const dt = await server.ssrLoadModule('/src/lib/datetime.ts')
+        const iso = '2026-12-03T11:05:00Z'
+        expectEqual(
+          dt.formatInstant(iso, 'Asia/Ho_Chi_Minh', '', 'vi'),
+          '18:05 03/12/2026',
+          'vi, +07',
+        )
+        expectEqual(
+          dt.formatInstant(iso, 'Asia/Ho_Chi_Minh', '', 'en'),
+          '03/12/2026, 18:05',
+          'en, +07',
+        )
+        expectEqual(
+          dt.formatInstant(iso, 'America/New_York', '', 'vi'),
+          '06:05 03/12/2026',
+          'New York, -05',
+        )
+        expectEqual(
+          dt.formatInstant('2026-12-03T17:30:00Z', 'Asia/Ho_Chi_Minh', '', 'vi'),
+          '00:30 04/12/2026',
+          'past midnight',
+        )
+        expectEqual(
+          dt.formatInstant('2026-12-03T17:00:00Z', 'Asia/Ho_Chi_Minh', '', 'vi'),
+          '00:00 04/12/2026',
+          'midnight is 00:00, not 24:00',
+        )
+      },
+    )
+
+    await check('T37b', 'datetime: empty, unreadable and unknown-zone values', async () => {
+      const dt = await server.ssrLoadModule('/src/lib/datetime.ts')
+      expectEqual(dt.formatInstant(null, 'Asia/Ho_Chi_Minh', '—', 'vi'), '—', 'null → empty text')
+      expectEqual(dt.formatInstant(undefined, 'Asia/Ho_Chi_Minh', '', 'vi'), '', 'undefined → ""')
+      expectEqual(
+        dt.formatInstant('not a date', 'Asia/Ho_Chi_Minh', '', 'vi'),
+        'not a date',
+        'unreadable kept',
+      )
+      expectEqual(
+        dt.formatInstant('2026-12-03T11:05:00Z', 'Nowhere/Land', '', 'vi'),
+        '18:05 03/12/2026',
+        'unknown zone falls back to Asia/Ho_Chi_Minh',
+      )
+      expectEqual(dt.resolveZone(''), 'Asia/Ho_Chi_Minh', 'empty zone')
+      expectEqual(dt.resolveZone('Europe/Paris'), 'Europe/Paris', 'valid zone kept')
+    })
+
+    await check(
+      'T37c',
+      'calendar texts follow the UI language (weekday, duration, kind label) and come back to Vietnamese',
+      async () => {
+        const i18n = (await server.ssrLoadModule('/src/i18n/index.ts')).default
+        const ct = await server.ssrLoadModule('/src/features/schedule/calendarTime.ts')
+        try {
+          await i18n.changeLanguage('en')
+          expectEqual(ct.weekdayLabel('2026-12-07'), 'Mon', 'en weekday')
+          expectEqual(ct.durationText(90 * 60_000), '1 h 30 min', 'en duration')
+          expectEqual(ct.KIND_LABELS.proposed, 'Proposed', 'en kind')
+        } finally {
+          await i18n.changeLanguage('vi')
+        }
+        expectEqual(ct.weekdayLabel('2026-12-07'), 'T2', 'vi weekday')
+        expectEqual(ct.durationText(90 * 60_000), '1 giờ 30 phút', 'vi duration')
+      },
+    )
+
+    await check(
+      'T41',
+      'subtask progress (T07c): count over children not cancelled, every child cancelled = percent null shown as —',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { groupTasksApi } = await load(server)
+        const h = await server.ssrLoadModule('/src/features/tasks/hierarchy.ts')
+        const allCancelled = {
+          total: 2,
+          completed: 0,
+          cancelled: 2,
+          percent: null,
+          completionEligible: false,
+        }
+        expectEqual(h.progressText(allCancelled), '— (cả 2 việc con đã hủy)', 'all cancelled text')
+        expectEqual(h.progressWidth(allCancelled), 0, 'all cancelled bar')
+        const half = {
+          total: 3,
+          completed: 1,
+          cancelled: 1,
+          percent: 50,
+          completionEligible: false,
+        }
+        expectEqual(
+          h.progressText(half),
+          '1/2 việc con hoàn thành (50%) · 1 việc con đã hủy',
+          'count over children not cancelled',
+        )
+        const none = { total: 2, completed: 0, cancelled: 0, percent: 0, completionEligible: false }
+        expectEqual(h.progressText(none), '0/2 việc con hoàn thành (0%)', 'no cancelled suffix')
+        expectEqual(h.progressWidth({ percent: 140 }), 100, 'bar width capped')
+
+        const read = groupTasksApi.toProgress
+        expectEqual(
+          read(allCancelled)?.percent,
+          null,
+          'group: all cancelled kept with null percent',
+        )
+        expectEqual(read(half)?.percent, 50, 'group: percent kept')
+        expectEqual(
+          read({ ...allCancelled, percent: 0 }),
+          null,
+          'group: all cancelled with a percent dropped',
+        )
+        expectEqual(read({ ...half, percent: null }), null, 'group: missing percent dropped')
+        expectEqual(read({ ...half, completed: 3 }), null, 'group: counts above total dropped')
+        expectEqual(read({ ...half, percent: 101 }), null, 'group: percent above 100 dropped')
+      },
+    )
+
+    await check(
+      'T40',
+      'group task hierarchy (T07b): parent/progress read, newTask.parentTaskId, 409 texts, parent line, history label',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { api, groupTasksApi, assignmentsApi, assignmentHistoryStore } = await load(server)
+        const h = await server.ssrLoadModule('/src/features/groups/groupTaskHierarchy.ts')
+        const row = (extra) => ({
+          id: 3,
+          title: 'Child',
+          priority: 'HIGH',
+          status: 'TODO',
+          estimatedDurationMinutes: 30,
+          ...extra,
+        })
+        const progress = {
+          total: 3,
+          completed: 1,
+          cancelled: 1,
+          percent: 50,
+          completionEligible: false,
+        }
+        useFakeFetch(() =>
+          json(200, {
+            success: true,
+            data: {
+              content: [
+                row({ parentTaskId: 2, progress: null }),
+                row({ id: 2, title: 'Parent', parentTaskId: null, progress }),
+                row({ id: 4, parentTaskId: -1, progress: { ...progress, percent: 140 } }),
+              ],
+              page: 0,
+              size: 20,
+              totalElements: 3,
+              totalPages: 1,
+              last: true,
+            },
+          }),
+        )
+        const page = await groupTasksApi.listGroupTasks(7, 0)
+        expectEqual(page.content[0].parentTaskId, 2, 'parent id read')
+        expectEqual(page.content[0].progress, null, 'leaf has no progress')
+        expectEqual(page.content[1].progress?.completed, 1, 'progress read')
+        expectEqual(page.content[2].parentTaskId, null, 'invalid parent id dropped')
+        expectEqual(page.content[2].progress, null, 'unreadable progress dropped')
+        expectEqual(
+          calls[0].url.endsWith('/groups/7/tasks?page=0&size=20'),
+          true,
+          'list URL unchanged',
+        )
+
+        expectEqual(
+          h.parentLine(page.content[0], page.content),
+          'Việc con của: Parent',
+          'parent named',
+        )
+        expectEqual(
+          h.parentLine({ parentTaskId: 99 }, page.content),
+          'Việc con của công việc #99',
+          'parent off page',
+        )
+        expectEqual(h.parentLine({ parentTaskId: null }, page.content), null, 'root task')
+        expectEqual(
+          h.progressLine(progress),
+          '1/2 việc con hoàn thành (50%) · 1 việc con đã hủy',
+          'progress text',
+        )
+        const candidates = h.parentCandidates([
+          { id: 1, status: 'TODO' },
+          { id: 2, status: 'COMPLETED' },
+          { id: 3, status: 'CANCELLED' },
+          { id: 4, status: 'IN_PROGRESS' },
+        ])
+        expectEqual(candidates.map((c) => c.id).join(','), '1,4', 'frozen tasks are not parents')
+
+        const form = {
+          title: 'Child',
+          priority: 'HIGH',
+          category: 'STUDY',
+          duration: '30',
+          deadline: '',
+        }
+        const withParent = assignmentsApi.buildNewTask({ ...form, parentTaskId: '12' }, 7)
+        expectEqual(withParent.ok && withParent.task.parentTaskId, 12, 'parent sent as a number')
+        for (const raw of ['', '0', 'abc', undefined]) {
+          const built = assignmentsApi.buildNewTask({ ...form, parentTaskId: raw }, 7)
+          expectEqual(built.ok && 'parentTaskId' in built.task, false, 'no parent for ' + raw)
+        }
+
+        expectEqual(
+          h.hierarchyErrorText(new api.ApiError(409, 'TASK_HAS_OPEN_CHILDREN', 'x')),
+          'Hãy hoàn thành hoặc hủy các việc con đang mở trước.',
+          'open children text',
+        )
+        expectEqual(
+          h.hierarchyErrorText(new api.ApiError(409, 'PARENT_FROZEN', 'x')),
+          'Công việc cha đã hoàn thành hoặc đã hủy nên không nhận thêm việc con.',
+          'frozen parent text',
+        )
+        expectEqual(
+          h.hierarchyErrorText(new api.ApiError(409, 'STALE_VERSION', 'x')),
+          null,
+          'other 409',
+        )
+        expectEqual(h.hierarchyErrorText(new Error('net')), null, 'network error')
+        expectEqual(
+          assignmentHistoryStore.historyEventLabel('TASK_BECAME_PARENT'),
+          'Trở thành công việc cha',
+          'history label',
+        )
+      },
+    )
+    await check(
+      'T38',
+      'audit TGE follow-ups: task reopen offer, invite 429 text, EVENT_STARTED text and sole-LEADER leave',
+      async () => {
+        const { api } = await load(server)
+        const a = await server.ssrLoadModule('/src/features/assignments/api/assignmentsApi.ts')
+        const groupErrors = await server.ssrLoadModule('/src/features/groups/errors.ts')
+        const events = await server.ssrLoadModule('/src/features/groups/groupEventsStore.ts')
+        const done = (id, status, taskStatus = 'COMPLETED') => ({
+          id,
+          assignmentStatus: status,
+          task: { taskId: 10, taskStatus, taskVersion: 3 },
+        })
+        const ended = [done(6, 'REVOKED'), done(5, 'DECLINED')]
+        expectEqual(a.canReopenTask(ended[0], ended), true, 'ended assignment: task reopen offered')
+        expectEqual(a.canReopenTask(ended[1], ended), false, 'second row deduplicated')
+        const accepted = [done(7, 'ACCEPTED'), done(6, 'REVOKED')]
+        expectEqual(
+          a.canReopenTask(accepted[1], accepted),
+          false,
+          'not while an assignment is in effect',
+        )
+        expectEqual(a.canReopen(accepted[0]), true, 'per-assignment reopen still offered')
+        const open = [done(6, 'REVOKED', 'TODO')]
+        expectEqual(a.canReopenTask(open[0], open), false, 'TODO task not reopened')
+
+        const tooMany = new api.ApiError(429, 'TOO_MANY_REQUESTS', 'x')
+        expectEqual(
+          groupErrors.inviteErrorOf(tooMany),
+          'Bạn đã gửi quá nhiều lời mời trong một giờ. Vui lòng thử lại sau.',
+          'invite 429 text',
+        )
+        const conflict = new api.ApiError(409, 'DATA_CONFLICT', 'x')
+        expectEqual(
+          events.eventActionErrorMessage(conflict, 'respond', 'EVENT_STARTED'),
+          'Sự kiện đã bắt đầu nên không thể chấp nhận nữa. Bạn vẫn có thể từ chối cho đến khi sự kiện kết thúc.',
+          'EVENT_STARTED text',
+        )
+        expectEqual(
+          events.eventActionErrorMessage(conflict, 'respond', undefined),
+          'Sự kiện đã bị hủy hoặc đã kết thúc.',
+          'other respond 409 unchanged',
+        )
+
+        const labels = await server.ssrLoadModule('/src/features/groups/labels.ts')
+        const leader = { userId: 1, role: 'LEADER' }
+        const member = { userId: 2, role: 'MEMBER' }
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: null, members: [leader] }, 1),
+          'leader-last',
+          'sole LEADER can leave',
+        )
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: null, members: [leader, member] }, 1),
+          'leader-alone',
+          'no successor but other members: blocked',
+        )
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: 2, members: [leader, member] }, 1),
+          'leader',
+          'LEADER with successor',
+        )
+        expectEqual(
+          labels.leaveVariantOf({ successorUserId: 2, members: [leader, member] }, 2),
+          'member',
+          'MEMBER',
+        )
+      },
+    )
+
+    await check(
+      'T39',
+      'task hierarchy (T07a): list level filters, subtask create, move to root with null, 409 texts, helpers',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        const { api } = await load(server)
+        const taskApi = await server.ssrLoadModule('/src/features/tasks/api/taskApi.ts')
+        const errors = await server.ssrLoadModule('/src/features/tasks/errors.ts')
+        const h = await server.ssrLoadModule('/src/features/tasks/hierarchy.ts')
+        const page = { content: [], page: 0, size: 10, totalElements: 0, totalPages: 0, last: true }
+        const task = { id: 9, title: 'Child', status: 'TODO', version: 4, parentTaskId: null }
+        useFakeFetch((req) =>
+          json(200, { success: true, data: req.method === 'GET' ? page : task }),
+        )
+
+        await taskApi.listTasks({ rootOnly: true, page: 0, size: 10 })
+        expectEqual(
+          calls[0].url.endsWith('/tasks?rootOnly=true&page=0&size=10'),
+          true,
+          'root list URL',
+        )
+        await taskApi.listTasks({ parentTaskId: 5, rootOnly: true, status: 'TODO' })
+        expectEqual(
+          calls[1].url.endsWith('/tasks?status=TODO&parentTaskId=5'),
+          true,
+          'children list URL, never both filters: ' + calls[1].url,
+        )
+        await taskApi.createTask({ title: 'Child', parentTaskId: 5 })
+        expectEqual(JSON.parse(calls[2].body).parentTaskId, 5, 'create carries parentTaskId')
+        await taskApi.moveTask(9, { parentTaskId: null, version: 4 })
+        expectEqual(calls[3].method, 'PATCH', 'move method')
+        expectEqual(calls[3].url.endsWith('/tasks/9/parent'), true, 'move URL')
+        expectEqual(
+          calls[3].body,
+          '{"parentTaskId":null,"version":4}',
+          'move to root keeps the null key',
+        )
+        expectEqual(calls.length, 4, 'one request per call')
+
+        const texts = {
+          PARENT_NOT_ELIGIBLE:
+            'Chỉ hoàn thành được khi có ít nhất một việc con đã xong và không còn việc con đang mở.',
+          TASK_HAS_OPEN_CHILDREN: 'Hãy hoàn thành hoặc hủy các việc con đang mở trước.',
+          TASK_HAS_CHILDREN: 'Hãy xóa các việc con của công việc này trước.',
+          PARENT_FROZEN: 'Công việc cha đã hoàn thành hoặc đã hủy nên không nhận thêm việc con.',
+          HIERARCHY_CYCLE: 'Không thể đặt một công việc dưới chính nó hoặc dưới việc con của nó.',
+          HIERARCHY_DEPTH_EXCEEDED: 'Cây công việc sẽ quá sâu (tối đa 64 cấp).',
+        }
+        for (const [code, text] of Object.entries(texts)) {
+          const err = new api.ApiError(409, code, 'x')
+          expectEqual(errors.taskErrorMessageOf(err), text, code + ' text')
+          expectEqual(errors.isStaleVersionError(err), false, code + ' is not a stale copy')
+        }
+        expectEqual(
+          errors.isStaleVersionError(new api.ApiError(409, 'STALE_VERSION', 'x')),
+          true,
+          'STALE_VERSION still stale',
+        )
+        expectEqual(
+          errors.isStaleVersionError(new api.ApiError(409, 'DATA_CONFLICT', 'x')),
+          true,
+          'other 409 unchanged',
+        )
+
+        expectEqual(JSON.stringify(h.levelFilters([])), '{"rootOnly":true}', 'root level')
+        const path = [
+          { id: 1, title: 'A' },
+          { id: 2, title: 'B' },
+        ]
+        expectEqual(JSON.stringify(h.levelFilters(path)), '{"parentTaskId":2}', 'child level')
+        expectEqual(h.enterLevel(path, { id: 3, title: 'C' }).length, 3, 'enter level')
+        expectEqual(path.length, 2, 'path not mutated')
+        const fromServer = h.ancestorPathOf(
+          {
+            parentTaskId: 2,
+            ancestors: [
+              { id: 2, title: 'B' },
+              { id: 1, title: 'A' },
+            ],
+          },
+          [],
+        )
+        expectEqual(fromServer.map((a) => a.title).join('>'), 'A>B', 'ancestors root first')
+        expectEqual(
+          h.ancestorPathOf({ parentTaskId: 2, ancestors: null }, path).length,
+          2,
+          'list item uses the drill-down path',
+        )
+        expectEqual(
+          h.ancestorPathOf({ parentTaskId: 7, ancestors: null }, path).length,
+          0,
+          'unknown parent: no wrong path',
+        )
+        expectEqual(
+          h.ancestorPathOf({ parentTaskId: null, ancestors: null }, path).length,
+          0,
+          'root',
+        )
+        expectEqual(h.canAddSubtask({ status: 'IN_PROGRESS' }), true, 'open task takes children')
+        expectEqual(h.canAddSubtask({ status: 'COMPLETED' }), false, 'completed is frozen')
+        expectEqual(h.canAddSubtask({ status: 'CANCELLED' }), false, 'cancelled is frozen')
+        const candidates = h.moveCandidates(
+          [
+            { id: 9, status: 'TODO' },
+            { id: 10, status: 'COMPLETED' },
+            { id: 11, status: 'IN_PROGRESS' },
+          ],
+          { id: 9 },
+        )
+        expectEqual(candidates.map((c) => c.id).join(','), '11', 'no self, no frozen parent')
       },
     )
   } finally {

@@ -1,3 +1,6 @@
+import { useTranslation } from 'react-i18next'
+import { NativeSelect } from '@/components/ui/native-select'
+import { formatInstant } from '@/lib/datetime'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   AlertCircle,
@@ -45,21 +48,8 @@ function normalizeTimePayload(timeInput: string): string {
   return trimmed.length === 5 ? `${trimmed}:00` : trimmed
 }
 
-function formatInstantDisplay(iso: string | null, timeZone: string): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString('vi-VN', {
-    timeZone,
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
 export function FixedEventsSection() {
+  const { t } = useTranslation()
   const currentUserState = useCurrentUser()
   const rawTimeZone =
     currentUserState.status === 'ready' ? (currentUserState.user.timezone ?? '') : ''
@@ -153,30 +143,29 @@ export function FixedEventsSection() {
     const errors: Record<string, string> = {}
     const trimmedTitle = title.trim()
     if (!trimmedTitle) {
-      errors.title = 'Tiêu đề sự kiện không được để trống.'
+      errors.title = t('fixedEventsSection.tieuDeSuKienKhong')
     } else if (trimmedTitle.length > 255) {
-      errors.title = 'Tiêu đề tối đa 255 ký tự.'
+      errors.title = t('fixedEventsSection.tieuDeToiDa255')
     }
 
     if (recurrenceType === 'WEEKLY') {
       if (!startTime || !endTime) {
-        errors.timeRange = 'Vui lòng nhập giờ bắt đầu và giờ kết thúc.'
+        errors.timeRange = t('fixedEventsSection.vuiLongNhapGioBat')
       } else if (startTime >= endTime) {
-        errors.timeRange = 'Giờ kết thúc phải sau giờ bắt đầu.'
+        errors.timeRange = t('fixedEventsSection.gioKetThucPhaiSau')
       }
     } else {
       const startIso = fromZonedLocalInput(startAtLocal.trim(), profileTimeZone)
       const endIso = fromZonedLocalInput(endAtLocal.trim(), profileTimeZone)
       if (!startIso || !endIso) {
-        errors.instantRange =
-          'Vui lòng nhập đầy đủ ngày giờ bắt đầu và kết thúc hợp lệ theo múi giờ hồ sơ.'
+        errors.instantRange = t('fixedEventsSection.vuiLongNhapDayDu')
       } else if (new Date(startIso).getTime() >= new Date(endIso).getTime()) {
-        errors.instantRange = 'Thời điểm kết thúc phải sau thời điểm bắt đầu.'
+        errors.instantRange = t('fixedEventsSection.thoiDiemKetThucPhai')
       }
     }
 
     if (effectiveFrom && effectiveUntil && effectiveFrom > effectiveUntil) {
-      errors.effectiveRange = 'Ngày kết thúc hiệu lực không được trước ngày bắt đầu.'
+      errors.effectiveRange = t('fixedEventsSection.ngayKetThucHieuLuc')
     }
 
     setFormErrors(errors)
@@ -231,9 +220,7 @@ export function FixedEventsSection() {
       }
 
       if (saved.warnings.includes('SESSION_AFFECTED')) {
-        setSessionAffectedWarning(
-          `Lưu ý: Sự kiện cố định "${saved.title}" bị trùng giờ với một hoặc nhiều phiên học/làm việc đã xác nhận trên lịch.`,
-        )
+        setSessionAffectedWarning(t('fixedEventsSection.luuYSuKienCo', { savedTitle: saved.title }))
       } else {
         setSessionAffectedWarning(null)
       }
@@ -271,18 +258,18 @@ export function FixedEventsSection() {
             tabIndex={-1}
             className="text-lg font-semibold text-foreground focus:outline-none"
           >
-            Lịch cố định
+            {t('fixedEventsSection.lichCoDinh')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Các lịch học, lịch họp cố định hàng tuần hoặc sự kiện cá nhân một lần (theo múi giờ{' '}
-            <span className="font-medium text-foreground">{profileTimeZone}</span>). Hệ thống sẽ
-            tránh các khung giờ này khi tạo lịch.
+            {t('fixedEventsSection.cacLichHocLichHop')}{' '}
+            <span className="font-medium text-foreground">{profileTimeZone}</span>
+            {t('fixedEventsSection.heThongSe')}
           </p>
         </div>
 
         <Button type="button" size="sm" onClick={openCreateModal}>
           <Plus className="h-4 w-4" />
-          Thêm lịch cố định
+          {t('fixedEventsSection.themLichCoDinh')}
         </Button>
       </div>
 
@@ -300,7 +287,7 @@ export function FixedEventsSection() {
             onClick={() => setSessionAffectedWarning(null)}
             className="text-xs font-medium underline-offset-4 hover:underline"
           >
-            Đóng
+            {t('fixedEventsSection.dong')}
           </button>
         </div>
       )}
@@ -312,7 +299,7 @@ export function FixedEventsSection() {
             className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground"
           >
             <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-            <span>Đang tải danh sách lịch cố định...</span>
+            <span>{t('fixedEventsSection.dangTaiDanhSachLich')}</span>
           </div>
         ) : loadError ? (
           <div
@@ -322,15 +309,16 @@ export function FixedEventsSection() {
             <span className="text-destructive">{loadError}</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void fetchEvents()}>
               <RefreshCw className="h-3.5 w-3.5" />
-              Thử lại
+              {t('fixedEventsSection.thuLai')}
             </Button>
           </div>
         ) : events.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center">
-            <p className="text-sm font-medium text-foreground">Chưa có lịch cố định nào</p>
+            <p className="text-sm font-medium text-foreground">
+              {t('fixedEventsSection.chuaCoLichCoDinh')}
+            </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              Thêm các buổi họp cố định trên trường hoặc lịch hẹn riêng để lịch thông minh không xếp
-              chồng lên.
+              {t('fixedEventsSection.themCacBuoiHopCo')}
             </p>
             <Button
               type="button"
@@ -340,7 +328,7 @@ export function FixedEventsSection() {
               onClick={openCreateModal}
             >
               <Plus className="h-3.5 w-3.5" />
-              Thêm lịch cố định đầu tiên
+              {t('fixedEventsSection.themLichCoDinhDau')}
             </Button>
           </div>
         ) : (
@@ -373,14 +361,17 @@ export function FixedEventsSection() {
                     ) : (
                       <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                         <Clock className="h-3.5 w-3.5 text-primary" />
-                        {formatInstantDisplay(event.startAt, profileTimeZone)} –{' '}
-                        {formatInstantDisplay(event.endAt, profileTimeZone)} ({profileTimeZone})
+                        {formatInstant(event.startAt, profileTimeZone)} –{' '}
+                        {formatInstant(event.endAt, profileTimeZone)} ({profileTimeZone})
                       </span>
                     )}
 
                     {(event.effectiveFrom || event.effectiveUntil) && (
                       <span>
-                        Hiệu lực: {event.effectiveFrom ?? '...'} → {event.effectiveUntil ?? '...'}
+                        {t('fixedEventsSection.effective', {
+                          from: event.effectiveFrom ?? '...',
+                          until: event.effectiveUntil ?? '...',
+                        })}
                       </span>
                     )}
                   </div>
@@ -398,7 +389,7 @@ export function FixedEventsSection() {
                     onClick={() => openEditModal(event)}
                   >
                     <Pencil className="h-3.5 w-3.5" />
-                    Sửa
+                    {t('fixedEventsSection.sua')}
                   </Button>
                   <Button
                     type="button"
@@ -411,7 +402,7 @@ export function FixedEventsSection() {
                     className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Xóa
+                    {t('fixedEventsSection.xoa')}
                   </Button>
                 </div>
               </article>
@@ -426,8 +417,12 @@ export function FixedEventsSection() {
         onOpenChange={(open) => {
           if (!open && !isSubmitting) setModalOpen(false)
         }}
-        title={editingEvent ? 'Chỉnh sửa lịch cố định' : 'Thêm lịch cố định'}
-        description="Thiết lập sự kiện lặp hàng tuần (WEEKLY) hoặc một lần duy nhất (ONCE)."
+        title={
+          editingEvent
+            ? t('fixedEventsSection.chinhSuaLichCoDinh')
+            : t('fixedEventsSection.themLichCoDinh')
+        }
+        description={t('fixedEventsSection.thietLapSuKienLap')}
         focusFallback={() => headingRef.current}
       >
         <div className="max-h-[75vh] overflow-y-auto pr-1">
@@ -444,13 +439,13 @@ export function FixedEventsSection() {
 
             <div className="space-y-1.5">
               <Label htmlFor="fixed-event-title">
-                Tiêu đề <span className="text-destructive">*</span>
+                {t('fixedEventsSection.tieuDe')} <span className="text-destructive">*</span>
               </Label>
               <Input
                 id="fixed-event-title"
                 value={title}
                 maxLength={255}
-                placeholder="Ví dụ: Họp nhóm / Khám răng"
+                placeholder={t('fixedEventsSection.viDuHopNhomKham')}
                 onChange={(e) => setTitle(e.target.value)}
               />
               {formErrors.title && <p className="text-sm text-destructive">{formErrors.title}</p>}
@@ -458,7 +453,7 @@ export function FixedEventsSection() {
 
             <div className="space-y-1.5">
               <Label>
-                Kiểu lặp lại <span className="text-destructive">*</span>
+                {t('fixedEventsSection.kieuLapLai')} <span className="text-destructive">*</span>
               </Label>
               <div className="grid grid-cols-2 gap-2">
                 {(['WEEKLY', 'ONCE'] as const).map((type) => (
@@ -490,26 +485,27 @@ export function FixedEventsSection() {
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="fixed-event-dow">
-                    Thứ trong tuần <span className="text-destructive">*</span>
+                    {t('fixedEventsSection.thuTrongTuan')}{' '}
+                    <span className="text-destructive">*</span>
                   </Label>
-                  <select
+                  <NativeSelect
                     id="fixed-event-dow"
                     value={dayOfWeek}
                     onChange={(e) => setDayOfWeek(Number(e.target.value))}
-                    className="h-10 w-full rounded-md border border-muted-foreground/70 bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {DAY_OF_WEEK_OPTIONS.map((d) => (
                       <option key={d.value} value={d.value}>
                         {d.label}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="fixed-event-start-time">
-                      Giờ bắt đầu <span className="text-destructive">*</span>
+                      {t('fixedEventsSection.gioBatDau')}{' '}
+                      <span className="text-destructive">*</span>
                     </Label>
                     <Input
                       id="fixed-event-start-time"
@@ -520,7 +516,8 @@ export function FixedEventsSection() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="fixed-event-end-time">
-                      Giờ kết thúc <span className="text-destructive">*</span>
+                      {t('fixedEventsSection.gioKetThuc')}{' '}
+                      <span className="text-destructive">*</span>
                     </Label>
                     <Input
                       id="fixed-event-end-time"
@@ -539,14 +536,15 @@ export function FixedEventsSection() {
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-                  <span>Múi giờ hồ sơ áp dụng</span>
+                  <span>{t('fixedEventsSection.muiGioHoSoAp')}</span>
                   <span className="font-semibold text-foreground">{profileTimeZone}</span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="fixed-event-start-at">
-                      Bắt đầu lúc <span className="text-destructive">*</span>
+                      {t('fixedEventsSection.batDauLuc')}{' '}
+                      <span className="text-destructive">*</span>
                     </Label>
                     <Input
                       id="fixed-event-start-at"
@@ -557,7 +555,8 @@ export function FixedEventsSection() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="fixed-event-end-at">
-                      Kết thúc lúc <span className="text-destructive">*</span>
+                      {t('fixedEventsSection.ketThucLuc')}{' '}
+                      <span className="text-destructive">*</span>
                     </Label>
                     <Input
                       id="fixed-event-end-at"
@@ -577,7 +576,9 @@ export function FixedEventsSection() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label htmlFor="fixed-event-eff-from">Hiệu lực từ ngày (tùy chọn)</Label>
+                <Label htmlFor="fixed-event-eff-from">
+                  {t('fixedEventsSection.hieuLucTuNgayTuy')}
+                </Label>
                 <Input
                   id="fixed-event-eff-from"
                   type="date"
@@ -586,7 +587,9 @@ export function FixedEventsSection() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="fixed-event-eff-until">Đến hết ngày (tùy chọn)</Label>
+                <Label htmlFor="fixed-event-eff-until">
+                  {t('fixedEventsSection.denHetNgayTuyChon')}
+                </Label>
                 <Input
                   id="fixed-event-eff-until"
                   type="date"
@@ -600,12 +603,12 @@ export function FixedEventsSection() {
             )}
 
             <div className="space-y-1.5">
-              <Label htmlFor="fixed-event-note">Ghi chú (riêng tư)</Label>
+              <Label htmlFor="fixed-event-note">{t('fixedEventsSection.ghiChuRiengTu')}</Label>
               <textarea
                 id="fixed-event-note"
                 rows={2}
                 value={note}
-                placeholder="Ghi chú cá nhân (chỉ mình bạn nhìn thấy)..."
+                placeholder={t('fixedEventsSection.ghiChuCaNhanChi')}
                 onChange={(e) => setNote(e.target.value)}
                 className="w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
@@ -618,10 +621,14 @@ export function FixedEventsSection() {
                 disabled={isSubmitting}
                 onClick={() => setModalOpen(false)}
               >
-                Hủy
+                {t('fixedEventsSection.huy')}
               </Button>
               <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? 'Đang lưu...' : editingEvent ? 'Lưu thay đổi' : 'Thêm lịch cố định'}
+                {isSubmitting
+                  ? t('fixedEventsSection.dangLuu')
+                  : editingEvent
+                    ? t('fixedEventsSection.luuThayDoi')
+                    : t('fixedEventsSection.themLichCoDinh')}
               </Button>
             </div>
           </form>
@@ -634,9 +641,11 @@ export function FixedEventsSection() {
         onOpenChange={(open) => {
           if (!open && !isDeleting) setDeleteTarget(null)
         }}
-        title="Xóa lịch cố định"
+        title={t('fixedEventsSection.xoaLichCoDinh')}
         description={
-          deleteTarget ? `Bạn có chắc muốn xóa sự kiện cố định "${deleteTarget.title}"?` : undefined
+          deleteTarget
+            ? t('fixedEventsSection.banCoChacMuonXoa', { deleteTargetTitle: deleteTarget.title })
+            : undefined
         }
         focusFallback={() => headingRef.current}
       >
@@ -656,7 +665,7 @@ export function FixedEventsSection() {
               disabled={isDeleting}
               onClick={() => setDeleteTarget(null)}
             >
-              Hủy
+              {t('fixedEventsSection.huy')}
             </Button>
             <Button
               type="button"
@@ -665,7 +674,7 @@ export function FixedEventsSection() {
               disabled={isDeleting}
               onClick={() => void handleConfirmDelete()}
             >
-              {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+              {isDeleting ? t('fixedEventsSection.dangXoa') : t('fixedEventsSection.xacNhanXoa')}
             </Button>
           </div>
         </div>

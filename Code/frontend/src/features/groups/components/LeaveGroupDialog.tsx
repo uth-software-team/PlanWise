@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
@@ -7,7 +8,7 @@ import { FormAlert } from '@/features/auth/components/FormField'
 import type { GroupDetail } from '../api/groupsApi'
 import { leaveErrorOf } from '../errors'
 import { leaveGroup } from '../groupDetailStore'
-import { successorNameOf } from '../labels'
+import { leaveVariantOf, successorNameOf } from '../labels'
 import { GroupDialog } from './GroupDialog'
 
 type LeaveGroupDialogProps = {
@@ -20,10 +21,12 @@ type LeaveGroupDialogProps = {
 }
 
 /**
- * "Rời nhóm" (D16), three variants computed from the loaded group:
+ * "Rời nhóm" (D16), four variants computed from the loaded group:
  * - MEMBER: leaves without a successor.
  * - LEADER with `successorUserId`: names the successor and sends it as `expectedSuccessorUserId`.
- * - LEADER without a successor: explains to add a member first; no confirm button.
+ * - LEADER who is the only ACTIVE member (audit TGE-03): warns that the group is left with nobody (pending
+ *   invitations revoked, open group events cancelled) and leaves without a successor.
+ * - LEADER without a successor while other members remain (inactive accounts): no confirm button.
  * On STALE_VERSION or DATA_CONFLICT the group is reloaded and the dialog stays open with the new variant.
  */
 export function LeaveGroupDialog({
@@ -33,13 +36,12 @@ export function LeaveGroupDialog({
   myUserId,
   busy,
 }: LeaveGroupDialogProps) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
 
-  const me = (group.members ?? []).find((member) => member.userId === myUserId)
-  const isLeader = me?.role === 'LEADER'
   const successorId = group.successorUserId ?? undefined
-  const variant = !isLeader ? 'member' : successorId !== undefined ? 'leader' : 'leader-alone'
+  const variant = leaveVariantOf(group, myUserId)
 
   function handleOpenChange(next: boolean) {
     if (!next) setError(null)
@@ -54,25 +56,27 @@ export function LeaveGroupDialog({
   }
 
   return (
-    <GroupDialog open={open} onOpenChange={handleOpenChange} title="Rời nhóm">
+    <GroupDialog open={open} onOpenChange={handleOpenChange} title={t('leaveGroupDialog.roiNhom')}>
       <div className="space-y-4">
         {variant === 'member' && (
           <p className="text-sm text-foreground">
-            Bạn sẽ không còn xem được nhóm “{group.groupName}”. Trưởng nhóm có thể thêm bạn lại sau.
+            {t('leaveGroupDialog.banSeKhongConXem', { groupGroupName: group.groupName })}
           </p>
         )}
         {variant === 'leader' && (
           <p className="text-sm text-foreground">
-            Bạn đang là trưởng nhóm. Khi bạn rời nhóm,{' '}
-            <strong className="font-semibold">{successorNameOf(group)}</strong> sẽ trở thành trưởng
-            nhóm.
+            {t('leaveGroupDialog.banDangLaTruongNhom')}{' '}
+            <strong className="font-semibold">{successorNameOf(group)}</strong>{' '}
+            {t('leaveGroupDialog.seTroThanhTruong')}
+          </p>
+        )}
+        {variant === 'leader-last' && (
+          <p className="text-sm text-foreground">
+            {t('leaveGroupDialog.banLaThanhVienDuyNhat', { groupGroupName: group.groupName })}
           </p>
         )}
         {variant === 'leader-alone' && (
-          <p className="text-sm text-foreground">
-            Bạn là trưởng nhóm và chưa có thành viên nào nhận được quyền. Hãy thêm thành viên trước,
-            rồi rời nhóm.
-          </p>
+          <p className="text-sm text-foreground">{t('leaveGroupDialog.banLaTruongNhomVa')}</p>
         )}
         <FormAlert message={error} />
         <div className="flex justify-end gap-2 pt-2">
@@ -82,7 +86,7 @@ export function LeaveGroupDialog({
             className="h-11"
             onClick={() => handleOpenChange(false)}
           >
-            {variant === 'leader-alone' ? 'Đóng' : 'Hủy'}
+            {variant === 'leader-alone' ? t('leaveGroupDialog.dong') : t('leaveGroupDialog.huy')}
           </Button>
           {variant !== 'leader-alone' && (
             <Button
@@ -92,7 +96,7 @@ export function LeaveGroupDialog({
               disabled={busy}
               onClick={() => void confirm()}
             >
-              {busy ? 'Đang xử lý…' : 'Rời nhóm'}
+              {busy ? t('leaveGroupDialog.dangXuLy') : t('leaveGroupDialog.roiNhom')}
             </Button>
           )}
         </div>

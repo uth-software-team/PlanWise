@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { AlertTriangle } from 'lucide-react'
 
 import { Badge, type BadgeProps } from '@/components/ui/badge'
@@ -61,11 +62,12 @@ export function CategoryBadge({ category }: { category: TaskCategory }) {
 }
 
 export function OverdueBadge({ overdue }: { overdue: boolean }) {
+  const { t } = useTranslation()
   if (!overdue) return null
   return (
     <Badge variant="danger">
       <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-      Quá hạn
+      {t('taskBadges.quaHan')}
     </Badge>
   )
 }

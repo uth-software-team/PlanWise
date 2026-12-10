@@ -40,7 +40,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -99,6 +98,7 @@ class GroupEventControllerTests extends AuthenticatedMvcTest {
 
 	@AfterEach
 	void cleanUp() {
+		jdbc.update("DELETE FROM group_invitations");
 		jdbc.update("DELETE FROM group_event_requests");
 		jdbc.update("DELETE FROM group_event_invitees");
 		jdbc.update("DELETE FROM group_events");
@@ -286,6 +286,69 @@ class GroupEventControllerTests extends AuthenticatedMvcTest {
 		assertThat(notificationCount("GROUP_EVENT_RESPONDED", leader)).isEqualTo(2);
 	}
 
+	/** Audit TGE-11 (TV1 2026-12-08): ACCEPT only before the start; DECLINE stays possible until the end. */
+	@Test
+	void acceptIsRejectedOnceTheEventHasStartedWhileDeclineStillWorks() throws Exception {
+		long id = createdId(call(leader, post(createUri()), createBody("Planning", null, null, true, m1, m2)));
+		call(m2, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}").andExpect(status().isOk());
+		jdbc.update("UPDATE group_events SET start_at = ?, end_at = ? WHERE id = ?",
+				java.sql.Timestamp.from(Instant.now().minus(10, ChronoUnit.MINUTES)),
+				java.sql.Timestamp.from(Instant.now().plus(50, ChronoUnit.MINUTES)), id);
+
+		call(m1, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DATA_CONFLICT"))
+				.andExpect(jsonPath("$.data.reason").value("EVENT_STARTED"));
+		assertThat(invitationResponse(id, m1)).isEqualTo("PENDING");
+		assertThat(busyIntervalsOf(m1)).isEmpty();
+
+		// Repeating an ACCEPT given before the start is still a no-op, and DECLINE works until the end.
+		call(m2, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}").andExpect(status().isOk());
+		call(m1, post(respondUri(id)), "{\"decision\":\"DECLINE\"}").andExpect(status().isOk());
+		call(m2, post(respondUri(id)), "{\"decision\":\"DECLINE\"}").andExpect(status().isOk());
+		assertThat(invitationResponse(id, m1)).isEqualTo("DECLINED");
+		assertThat(invitationResponse(id, m2)).isEqualTo("DECLINED");
+		call(m2, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}")
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.data.reason").value("EVENT_STARTED"));
+	}
+
+	/**
+	 * Audit TGE-03 (TV1 2026-12-08): when the LEADER leaves as the last ACTIVE member, the group's events that have
+	 * not ended are cancelled (no notifications) and the LEADER's pending group invitations are revoked; an event
+	 * that has already ended is kept as it was.
+	 */
+	@Test
+	void lastMemberLeavingCancelsOpenEventsAndRevokesInvitations() throws Exception {
+		long open = createdId(call(leader, post(createUri()), createBody("Planning", null, null, true, m1)));
+		long ended = createdId(call(leader, post(createUri()), createBody("Retro", null, null, true, m1)));
+		jdbc.update("UPDATE group_events SET start_at = ?, end_at = ? WHERE id = ?",
+				java.sql.Timestamp.from(Instant.now().minus(2, ChronoUnit.HOURS)),
+				java.sql.Timestamp.from(Instant.now().minus(1, ChronoUnit.HOURS)), ended);
+		call(leader, post("/v1/groups/" + group.getId() + "/invitations"),
+				"{\"email\":\"outsider@example.com\"}").andExpect(status().isCreated());
+		for (User member : List.of(m1, m2, m3)) {
+			call(member, delete("/v1/groups/" + group.getId() + "/members/" + member.getId()), null)
+					.andExpect(status().isNoContent());
+		}
+		assertThat(jdbc.queryForObject("SELECT status FROM group_events WHERE id = ?", String.class, open))
+				.as("members leaving keep the event").isEqualTo("SCHEDULED");
+		int cancelledNotices = notificationCount("GROUP_EVENT_CANCELLED", m1);
+
+		call(leader, delete("/v1/groups/" + group.getId() + "/members/" + leader.getId()), null)
+				.andExpect(status().isNoContent());
+
+		assertThat(jdbc.queryForObject("SELECT status FROM group_events WHERE id = ?", String.class, open))
+				.isEqualTo("CANCELLED");
+		assertThat(jdbc.queryForObject("SELECT status FROM group_events WHERE id = ?", String.class, ended))
+				.isEqualTo("SCHEDULED");
+		assertThat(jdbc.queryForObject("SELECT status FROM group_invitations WHERE group_id = ?", String.class,
+				group.getId())).isEqualTo("REVOKED");
+		assertThat(notificationCount("GROUP_EVENT_CANCELLED", m1)).isEqualTo(cancelledNotices);
+		assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM group_members WHERE group_id = ? AND status = 'ACTIVE'",
+				Integer.class, group.getId())).isZero();
+	}
+
 	@Test
 	void declineThenAcceptAgainAndRepeatedDecisionsAreSafe() throws Exception {
 		long id = createdId(call(leader, post(createUri()), createBody("Planning", null, null, true, m1)));
@@ -354,6 +417,28 @@ class GroupEventControllerTests extends AuthenticatedMvcTest {
 		call(m2, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}").andExpect(status().isConflict());
 	}
 
+	/** Audit TGE-07: Vietnamese texts like the other notifications, without the event title or raw UTC instants. */
+	@Test
+	void notificationTextsAreVietnameseWithoutTitleOrRawInstants() throws Exception {
+		long id = createdId(call(leader, post(createUri()), createBody("Planning", "Agenda", null, true, m1)));
+		call(m1, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}").andExpect(status().isOk());
+		call(leader, post(cancelUri(id)), null).andExpect(status().isOk());
+
+		List<Map<String, Object>> rows = jdbc.queryForList("SELECT type, title, content FROM notifications "
+				+ "WHERE type LIKE 'GROUP_EVENT_%' AND user_id IN (?, ?) ORDER BY id", m1.getId(), leader.getId());
+		assertThat(rows).extracting(r -> r.get("type") + "|" + r.get("title") + "|" + r.get("content"))
+				.containsExactly(
+						"GROUP_EVENT_INVITED|Bạn được mời tham gia sự kiện nhóm|Trưởng nhóm vừa mời bạn tham gia "
+								+ "một sự kiện nhóm. Hãy mở sự kiện để xem thời gian và phản hồi.",
+						"GROUP_EVENT_RESPONDED|Có phản hồi sự kiện nhóm|Một thành viên đã chấp nhận lời mời tham gia "
+								+ "sự kiện nhóm.",
+						"GROUP_EVENT_CANCELLED|Sự kiện nhóm đã bị hủy|Một sự kiện nhóm bạn được mời đã bị trưởng nhóm "
+								+ "hủy.");
+		assertThat(rows).allSatisfy(r -> assertThat(r.get("title") + " " + r.get("content"))
+				.doesNotContain("Planning")
+				.doesNotContainPattern("\\d{4}-\\d{2}-\\d{2}T"));
+	}
+
 	// ---------- privacy, leadership transfer, membership removal ----------
 
 	@Test
@@ -366,8 +451,12 @@ class GroupEventControllerTests extends AuthenticatedMvcTest {
 				.andExpect(jsonPath("$.data.description").value("Secret agenda"))
 				.andExpect(jsonPath("$.data.url").value("https://example.com/private"));
 		call(m3, get("/v1/group-events/" + id), null).andExpect(status().isForbidden());
-		call(outsider, get("/v1/group-events/" + id), null).andExpect(status().isForbidden());
-		call(former, get("/v1/group-events/" + id), null).andExpect(status().isForbidden());
+		// TGE-06: no group access is indistinguishable from an unknown id (same status and error code).
+		call(outsider, get("/v1/group-events/" + id), null).andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+		call(former, get("/v1/group-events/" + id), null).andExpect(status().isNotFound());
+		call(outsider, get("/v1/group-events/" + (id + 99)), null).andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
 		call(m1, get("/v1/group-events/" + (id + 99)), null).andExpect(status().isNotFound());
 	}
 
@@ -424,7 +513,7 @@ class GroupEventControllerTests extends AuthenticatedMvcTest {
 		assertThat(invitationResponse(id, m2)).isEqualTo("ACCEPTED");
 		assertThat(busyIntervalsOf(m1)).isEmpty();
 		assertThat(busyIntervalsOf(m2)).hasSize(1);
-		call(m1, get("/v1/group-events/" + id), null).andExpect(status().isForbidden());
+		call(m1, get("/v1/group-events/" + id), null).andExpect(status().isNotFound());
 		call(m1, post(respondUri(id)), "{\"decision\":\"ACCEPT\"}").andExpect(status().isForbidden());
 		call(m1, get("/v1/group-events"), null).andExpect(jsonPath("$.data.content.length()").value(0));
 		calendar(m1).andExpect(jsonPath("$.data.groupEvents.length()").value(0));

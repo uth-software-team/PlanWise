@@ -33,7 +33,7 @@ export function AuthLayout() {
         <BrandMark tagline size="lg" />
       </header>
 
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-6 py-8 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14">
+      <main className="relative z-10 mx-auto grid grid-cols-1 w-full max-w-6xl flex-1 items-center gap-10 px-6 py-8 sm:px-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-14">
         <section aria-hidden="true" className="hidden flex-col justify-center lg:flex">
           <AuthShowcase />
           <h2 className="mt-8 max-w-lg text-4xl leading-[1.2] font-bold tracking-tight text-foreground xl:text-[2.65rem]">

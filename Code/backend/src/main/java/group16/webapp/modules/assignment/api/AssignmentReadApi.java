@@ -33,7 +33,7 @@ public interface AssignmentReadApi {
     }
 
     /**
-     * WP-6a: how many of the group's currently COMPLETED tasks each user completed, from the recorded
+     * WP-6a: how many of the group's currently COMPLETED leaf tasks (Q6) each user completed, from the recorded
      * TASK_COMPLETED events only. Tasks without such evidence are not counted here.
      */
     default Map<Long, Long> completionsByActor(Long groupId) {

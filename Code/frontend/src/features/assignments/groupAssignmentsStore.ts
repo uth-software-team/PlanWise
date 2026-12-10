@@ -22,6 +22,7 @@ import {
   normalizeReason,
   reassignGroupTask,
   reopenAssignmentTask as postReopenTask,
+  reopenGroupTask as postReopenGroupTask,
   revokeAssignment as postRevoke,
   type Assignment,
   type NewGroupTask,
@@ -480,6 +481,19 @@ export async function cancelTask(
     return { status: 'invalid' }
   }
   return runLifecycleWrite(taskId, 'task', () => postCancelTask(taskId, reason, taskVersion))
+}
+
+/** Audit TGE-04: LEADER reopens a COMPLETED task without an assignment in effect, by `taskId`. */
+export async function reopenTask(
+  taskId: number,
+  rawReason: string,
+  taskVersion: number,
+): Promise<LifecycleResult> {
+  const reason = normalizeReason(rawReason)
+  if (!isValidAssignmentId(taskId) || reason === null || !isValidTaskVersion(taskVersion)) {
+    return { status: 'invalid' }
+  }
+  return runLifecycleWrite(taskId, 'task', () => postReopenGroupTask(taskId, reason, taskVersion))
 }
 
 export function subscribeAssignments(listener: () => void): () => void {

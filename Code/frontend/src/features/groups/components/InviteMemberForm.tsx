@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState, type FormEvent } from 'react'
 import { Send } from 'lucide-react'
 
@@ -13,6 +14,7 @@ import { inviteByEmail } from '../groupInvitationsStore'
  * to a second submit, so a double click sends one request.
  */
 export function InviteMemberForm({ inviting }: { inviting: boolean }) {
+  const { t } = useTranslation()
   const [email, setEmail] = useState('')
   const [fieldError, setFieldError] = useState<string | undefined>()
   const [formError, setFormError] = useState<string | null>(null)
@@ -24,7 +26,7 @@ export function InviteMemberForm({ inviting }: { inviting: boolean }) {
     setSent(null)
     setFormError(null)
     if (!value || !value.includes('@')) {
-      setFieldError('Nhập email của tài khoản cần mời.')
+      setFieldError(t('inviteMemberForm.nhapEmailCuaTaiKhoan'))
       return
     }
     setFieldError(undefined)
@@ -45,21 +47,21 @@ export function InviteMemberForm({ inviting }: { inviting: boolean }) {
       <FormAlert message={formError} />
       <FormField
         id="invite-email"
-        label="Mời thành viên bằng email"
+        label={t('inviteMemberForm.moiThanhVienBangEmail')}
         type="email"
         inputMode="email"
         autoComplete="off"
         value={email}
         onChange={(event) => setEmail(event.target.value)}
         error={fieldError}
-        hint="Người được mời phải đã có tài khoản PlanWise và cần chấp nhận lời mời."
+        hint={t('inviteMemberForm.nguoiDuocMoiPhaiDa')}
       />
       <Button type="submit" className="h-11" disabled={inviting}>
         <Send aria-hidden="true" />
-        {inviting ? 'Đang gửi…' : 'Gửi lời mời'}
+        {inviting ? t('inviteMemberForm.dangGui') : t('inviteMemberForm.guiLoiMoi')}
       </Button>
       <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-        {sent ? `Đã gửi lời mời tới ${sent}.` : ''}
+        {sent ? t('inviteMemberForm.daGuiLoiMoiToi', { sent }) : ''}
       </p>
     </form>
   )

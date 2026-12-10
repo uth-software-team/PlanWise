@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import type { TaskResponse } from '../types'
@@ -19,17 +20,16 @@ export function DeleteTaskDialog({
   onClose,
   onConfirm,
 }: DeleteTaskDialogProps) {
+  const { t } = useTranslation()
   return (
     <GroupDialog
       open={task !== null}
       onOpenChange={(open) => {
         if (!open && !isDeleting) onClose()
       }}
-      title="Xóa công việc"
+      title={t('deleteTaskDialog.xoaCongViec')}
       description={
-        task
-          ? `Bạn có chắc chắn muốn xóa công việc "${task.title}"? Công việc sẽ bị ẩn khỏi danh sách và không được đưa vào lịch tự động nữa.`
-          : undefined
+        task ? t('deleteTaskDialog.banCoChacChanMuon', { taskTitle: task.title }) : undefined
       }
       focusFallback={focusFallback}
     >
@@ -45,7 +45,7 @@ export function DeleteTaskDialog({
 
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={isDeleting}>
-            Hủy
+            {t('deleteTaskDialog.huy')}
           </Button>
           <Button
             type="button"
@@ -56,7 +56,7 @@ export function DeleteTaskDialog({
               if (task) void onConfirm(task)
             }}
           >
-            {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+            {isDeleting ? t('deleteTaskDialog.dangXoa') : t('deleteTaskDialog.xacNhanXoa')}
           </Button>
         </div>
       </div>

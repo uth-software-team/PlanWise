@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useEffect } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 
@@ -6,7 +7,8 @@ import { useCurrentUser } from '@/features/auth/session'
 import { PriorityBadge, StatusBadge } from '@/features/tasks/components/TaskBadges'
 import { formatTaskDateTime, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 
-import { assignmentStatusLabel, groupTaskErrorOf, UNASSIGNED_LABEL } from '../groupTaskLabels'
+import { parentLine } from '../groupTaskHierarchy'
+import { assignmentStatusLabel, groupTaskErrorOf, unassignedLabel } from '../groupTaskLabels'
 import {
   goToTasksPage,
   openGroupTasks,
@@ -15,6 +17,7 @@ import {
   useGroupTasks,
 } from '../groupTasksStore'
 import { GroupTaskDetailDialog } from './GroupTaskDetailDialog'
+import { GroupTaskProgress } from './GroupTaskProgress'
 
 const HEADING_ID = 'group-tasks-heading'
 
@@ -37,6 +40,7 @@ export function GroupTasksPanel({
   onClearInitialTaskId,
   onTaskUpdated,
 }: PanelProps) {
+  const { t } = useTranslation()
   const state = useGroupTasks()
   const current = useCurrentUser()
   const timeZone = resolveTaskTimeZone(
@@ -69,12 +73,15 @@ export function GroupTasksPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id={HEADING_ID} className="text-lg font-semibold text-foreground">
-            Công việc chung
+            {t('groupTasksPanel.congViecChung')}
           </h2>
           <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
             {state.status === 'ready'
-              ? `${state.totalElements} công việc · Múi giờ ${timeZone}`
-              : `Múi giờ ${timeZone}`}
+              ? t('groupTasksPanel.statetotalelementsCongViecMuiGio', {
+                  stateTotalElements: state.totalElements,
+                  timeZone,
+                })
+              : t('groupTasksPanel.muiGioTimezone', { timeZone })}
           </p>
         </div>
         <Button
@@ -85,13 +92,13 @@ export function GroupTasksPanel({
           onClick={reloadGroupTasks}
         >
           <RefreshCw aria-hidden="true" />
-          Tải lại
+          {t('groupTasksPanel.taiLai')}
         </Button>
       </div>
 
       {loading && state.tasks.length === 0 && (
         <p role="status" className="mt-4 text-sm text-muted-foreground">
-          Đang tải công việc của nhóm…
+          {t('groupTasksPanel.dangTaiCongViecCua')}
         </p>
       )}
 
@@ -103,7 +110,7 @@ export function GroupTasksPanel({
           <span>{groupTaskErrorOf(state.error, 'list')}</span>
           {!forbidden && (
             <Button type="button" variant="outline" className="h-11" onClick={reloadGroupTasks}>
-              Thử lại
+              {t('groupTasksPanel.thuLai')}
             </Button>
           )}
         </div>
@@ -111,7 +118,7 @@ export function GroupTasksPanel({
 
       {showEmpty && (
         <p className="mt-4 rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Nhóm chưa có công việc nào.
+          {t('groupTasksPanel.nhomChuaCoCongViec')}
         </p>
       )}
 
@@ -128,11 +135,28 @@ export function GroupTasksPanel({
                   {task.title}
                 </button>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Hạn chót: {formatTaskDateTime(task.deadline, timeZone, 'Không đặt hạn chót')} ·{' '}
+                  {t('groupTasksPanel.deadlineLine', {
+                    deadline: formatTaskDateTime(
+                      task.deadline,
+                      timeZone,
+                      t('groupTasksPanel.noDeadline'),
+                    ),
+                  })}{' '}
+                  ·{' '}
                   {task.assignee
                     ? `${task.assignee.displayName} (${assignmentStatusLabel(task.assignee.assignmentStatus)})`
-                    : UNASSIGNED_LABEL}
+                    : unassignedLabel()}
                 </p>
+                {task.parentTaskId !== null && (
+                  <p className="mt-0.5 text-xs wrap-anywhere text-muted-foreground">
+                    {parentLine(task, state.tasks)}
+                  </p>
+                )}
+                {task.progress && (
+                  <div className="mt-1.5">
+                    <GroupTaskProgress progress={task.progress} />
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={task.status} />
@@ -145,7 +169,7 @@ export function GroupTasksPanel({
 
       {state.totalPages > 1 && (
         <nav
-          aria-label="Phân trang công việc"
+          aria-label={t('groupTasksPanel.phanTrangCongViec')}
           className="mt-4 flex items-center justify-between gap-3"
         >
           <Button
@@ -156,10 +180,10 @@ export function GroupTasksPanel({
             onClick={() => goToTasksPage(state.page - 1)}
           >
             <ChevronLeft aria-hidden="true" />
-            Trang trước
+            {t('groupTasksPanel.trangTruoc')}
           </Button>
           <span className="text-sm text-muted-foreground" aria-live="polite">
-            Trang {state.page + 1} / {state.totalPages}
+            {t('common.pageOf', { page: state.page + 1, total: state.totalPages })}
           </span>
           <Button
             type="button"
@@ -168,7 +192,7 @@ export function GroupTasksPanel({
             disabled={loading || state.page >= lastPage}
             onClick={() => goToTasksPage(state.page + 1)}
           >
-            Trang sau
+            {t('common.nextPage')}
             <ChevronRight aria-hidden="true" />
           </Button>
         </nav>
@@ -178,6 +202,7 @@ export function GroupTasksPanel({
         detail={state.detail}
         timeZone={timeZone}
         canEdit={isLeader}
+        tasksOnPage={state.tasks}
         onClose={onClearInitialTaskId}
         onTaskUpdated={onTaskUpdated}
       />

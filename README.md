@@ -1,149 +1,188 @@
-# PlanWise AI
+<div align="center">
 
-Ứng dụng web (responsive) giúp **quản lý công việc** và **tự động xếp lịch thông minh**: người dùng nhập task, khung giờ rảnh và các sự kiện cố định, hệ thống đề xuất lịch làm việc hợp lý; hỗ trợ làm việc nhóm, giao việc, thông báo và trợ lý AI.
+# 🗓️ PlanWise AI
 
-> Đồ án môn Công nghệ Phần mềm — Nhóm 16 (4 thành viên). Hạn chót: **03/12/2026**.
+**Quản lý công việc và xếp lịch thông minh**
+
+*Nhập task, khai báo thời gian rảnh — PlanWise đề xuất lịch làm việc hợp lý, bạn vẫn là người quyết định.*
+
+<br>
+
+[![CI](https://img.shields.io/github/actions/workflow/status/uth-software-team/PlanWise/ci.yml?branch=develop&label=CI&logo=githubactions&logoColor=white&style=for-the-badge)](https://github.com/uth-software-team/PlanWise/actions/workflows/ci.yml)
+![Status](https://img.shields.io/badge/status-in%20development-F59E0B?style=for-the-badge)
+
+![Java](https://img.shields.io/badge/Java-25-ED8B00?style=flat-square&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?style=flat-square&logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+
+[Tổng quan](#-tổng-quan) •
+[Kiến trúc](#-kiến-trúc) •
+[Công nghệ](#-công-nghệ) •
+[Bắt đầu nhanh](#-bắt-đầu-nhanh) •
+[Kiểm tra](#-kiểm-tra-dự-án) •
+[Đóng góp](#-đóng-góp) •
+[Tài liệu](#-tài-liệu)
+
+</div>
 
 ---
 
-## Mục lục
-1. [Tính năng chính](#1-tính-năng-chính)
-2. [Trạng thái hiện tại](#2-trạng-thái-hiện-tại)
-3. [Công nghệ](#3-công-nghệ)
-4. [Cấu trúc repo](#4-cấu-trúc-repo)
-5. [Bắt đầu nhanh](#5-bắt-đầu-nhanh)
-6. [Quy trình làm việc nhóm (Git Flow)](#6-quy-trình-làm-việc-nhóm-git-flow)
-7. [Tài liệu liên quan](#7-tài-liệu-liên-quan)
+> [!NOTE]
+> Dự án môn **Công nghệ Phần mềm** — Nhóm 16. Đang trong quá trình phát triển; danh sách module bên dưới mô tả phạm vi sản phẩm, không có nghĩa mọi phần đã hoàn tất hoặc được phát hành.
 
----
+## ✨ Tổng quan
 
-## 1. Tính năng chính
+PlanWise kết hợp **quản lý task**, **lập kế hoạch thời gian rảnh** và **xếp lịch thông minh** trong một ứng dụng web responsive. Người dùng quản lý công việc, khai báo lịch rảnh và sự kiện cố định, sau đó xem và điều chỉnh các phiên làm việc được đề xuất.
 
-| Module | Mô tả |
-|---|---|
-| Auth & Profile | Đăng ký, đăng nhập (JWT), quản lý hồ sơ, múi giờ |
-| Personal Tasks | CRUD task cá nhân: độ ưu tiên, deadline, thời lượng ước tính, trạng thái |
-| Availability & Fixed Events | Khai báo khung giờ rảnh và các sự kiện cố định (lịch học, họp...) |
-| Smart Scheduling | Thuật toán xếp lịch tất định: ưu tiên cao + deadline gần trước, không chồng lấn, không quá deadline |
-| Schedule Management | Xem / xác nhận / điều chỉnh các phiên làm việc được đề xuất |
-| Team & Assignment | Tạo nhóm (LEADER/MEMBER), giao task, thành viên chấp nhận hoặc từ chối |
-| AI Assistance | Gợi ý chia nhỏ task, ước lượng thời gian (AI chỉ hỗ trợ, không quyết định lịch) |
-| Notifications & Dashboard | Nhắc deadline, thông báo giao việc, tổng quan tiến độ |
+| | Module | Mô tả |
+|:-:|---|---|
+| 🔐 | **Tài khoản & hồ sơ** | Đăng ký, đăng nhập, xác minh email, quản lý thông tin cá nhân |
+| ✅ | **Quản lý công việc** | Theo dõi task, mức ưu tiên, thời lượng ước tính và deadline |
+| 🕒 | **Lịch cá nhân** | Khung giờ rảnh, sự kiện cố định, xem lịch làm việc |
+| 🧠 | **Xếp lịch thông minh** | Đề xuất lịch dựa trên ưu tiên, deadline và khoảng thời gian khả dụng |
+| 👥 | **Cộng tác nhóm** | Quản lý nhóm, giao việc, theo dõi phản hồi nhiệm vụ |
+| 🤖 | **Trợ lý AI** | Nhập task bằng ngôn ngữ tự nhiên — người dùng kiểm tra và quyết định nội dung |
+| 🔔 | **Thông báo & dashboard** | Nhắc việc và tổng quan tiến độ |
 
-## 2. Trạng thái hiện tại
+## 🏗️ Kiến trúc
 
-| Phần | Trạng thái |
-|---|---|
-| Backend — khung dự án (`common/`, `config/`, security, Swagger) | ✅ Đã có |
-| Backend — các module nghiệp vụ (`modules/`) | 🚧 Đang phát triển |
-| Frontend | ⏳ Chưa bắt đầu (làm sau khi API backend ổn định) |
-
-Thứ tự phát triển: **Backend → test backend → chốt API contract → Frontend → tích hợp → system test.**
-
-## 3. Công nghệ
-
-**Backend** (`Code/backend/`)
-- Java 25, Spring Boot 4, Gradle (wrapper đi kèm)
-- Spring Web MVC, Spring Data JPA, Spring Security (JWT resource server), Bean Validation
-- PostgreSQL (môi trường thật) / H2 in-memory (dev, mặc định — không cần cài DB)
-- Swagger UI qua springdoc-openapi
-- Kiến trúc: **Modular Monolith**, package theo nghiệp vụ, mỗi module phân tầng Controller → Service → Repository
-
-**Frontend** (`Code/frontend/`, dự kiến)
-- React + TypeScript + Vite, Tailwind CSS, shadcn/ui
-
-## 4. Cấu trúc repo
-
-```
-PlanWise/
-├── Code/
-│   ├── backend/            # Spring Boot API  → xem Code/backend/README.md
-│   └── frontend/           # React app (chưa khởi tạo)
-├── PlanWise Document/      # Tài liệu thiết kế: Word, ảnh giao diện, sơ đồ UC / class / ERD
-├── scripts/
-│   ├── setup-dev.sh        # Script thiết lập môi trường dev
-│   ├── install-hooks.sh    # Cài git hooks kiểm tra Git Flow
-│   └── git-hooks/
-├── .github/workflows/      # CI kiểm tra mỗi Pull Request
-├── CLAUDE.md               # Quy tắc chung cho AI assistant & quy trình nhóm
-└── README.md
+```mermaid
+flowchart LR
+    U([👤 Người dùng]) --> FE["⚛️ React + Vite<br/>Tailwind CSS"]
+    FE -- "REST /api/v1" --> BE
+    subgraph BE["🍃 Spring Boot — Modular Monolith"]
+        direction TB
+        C[Controller] --> S[Service] --> R[Repository]
+    end
+    BE --> DB[("🐘 PostgreSQL 16")]
+    BE -. "gợi ý task" .-> AI["✨ Gemini API"]
 ```
 
-## 5. Bắt đầu nhanh
+Backend theo **Package by Feature**: mỗi module phân tầng Controller → Service → Repository để tách biệt xử lý HTTP, nghiệp vụ và truy cập dữ liệu. AI chỉ hỗ trợ gợi ý, không tự quyết định lịch.
+
+## 🧰 Công nghệ
+
+| Thành phần | Công nghệ |
+|---|---|
+| **Backend** | Java 25, Spring Boot 4.1, Gradle Wrapper |
+| **API & dữ liệu** | Spring MVC, Spring Data JPA, Spring Security, Bean Validation |
+| **Cơ sở dữ liệu** | PostgreSQL 16; H2 cho môi trường phát triển và test phù hợp |
+| **Frontend** | React 19, TypeScript, Vite, Tailwind CSS 4 |
+| **API docs** | OpenAPI, Swagger UI |
+
+## 🚀 Bắt đầu nhanh
 
 ### Yêu cầu
-- **Java 25** (`brew install openjdk@25` trên macOS)
-- Docker + Docker Compose v2 *(Docker Desktop / OrbStack / Docker Engine — để chạy PostgreSQL)*
-- Node.js 18+ *(khi bắt đầu frontend)*
-- **Windows**: chạy các script `.sh` bằng **Git Bash** hoặc **WSL**; Gradle dùng `gradlew.bat` (hoặc `./gradlew` trong Git Bash). `docker compose` chạy được trực tiếp trên PowerShell.
 
-### Cách 1 — dùng script (khuyên dùng)
+- ☕ Java 25
+- 🟢 Node.js theo [`Code/frontend/.nvmrc`](Code/frontend/.nvmrc), npm theo [`Code/frontend/package.json`](Code/frontend/package.json)
+- 🐳 Docker Compose v2 *(tuỳ chọn — để chạy PostgreSQL cục bộ)*
+
+### 1. Tải mã nguồn và thiết lập backend
+
 ```bash
 git clone https://github.com/uth-software-team/PlanWise.git
 cd PlanWise
-git checkout develop
-bash scripts/install-hooks.sh     # BẮT BUỘC, chạy 1 lần sau khi clone: bật git hooks kiểm tra Git Flow
-
-./scripts/setup-dev.sh            # Kiểm tra công cụ, tạo .env từ .env.example, build thử backend (dùng H2)
-./scripts/setup-dev.sh --docker   # Như trên + bật PostgreSQL bằng docker compose (Code/backend/compose.yaml)
-./scripts/setup-dev.sh -d -r      # Bật PostgreSQL và chạy backend luôn
-./scripts/setup-dev.sh --help     # Xem tất cả tùy chọn
+bash scripts/install-hooks.sh   # chạy 1 lần: bật Git hooks kiểm tra Git Flow
+./scripts/setup-dev.sh
 ```
 
-### Cách 2 — chạy tay
+Script kiểm tra môi trường, tạo file cấu hình backend từ mẫu (tự sinh `JWT_SECRET`) và kiểm tra build. Nếu không có `.env`, backend dùng H2 in-memory để thử nhanh. Để bật PostgreSQL bằng Docker Compose:
+
+```bash
+./scripts/setup-dev.sh --docker
+```
+
+> [!WARNING]
+> Không commit file `.env` hay secret thật. Chỉ commit `.env.example` với giá trị mẫu.
+
+### 2. Chạy backend
+
 ```bash
 cd Code/backend
-docker compose up -d  # PostgreSQL 16 (cần Code/backend/.env có DB_USERNAME, DB_PASSWORD)
-./gradlew bootRun     # Chạy server dev (PostgreSQL nếu .env có DB_URL, nếu không thì H2 in-memory)
-./gradlew test        # Chạy test
-./gradlew build       # Build + test
+./gradlew bootRun
 ```
 
-Sau khi chạy:
-- API base: `http://localhost:8080/api`
-- Swagger UI: **http://localhost:8080/api/swagger-ui.html**
+API có context path `/api`; endpoint hiện tại nằm dưới `/api/v1`. Swagger UI: <http://localhost:8080/api/swagger-ui.html>.
 
-### Biến môi trường
-Copy `Code/backend/.env.example` thành `Code/backend/.env` rồi chỉnh (script ở Cách 1 tự làm việc này). Các biến chính: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION_MINUTES`, `CORS_ALLOWED_ORIGINS`.
+### 3. Chạy frontend
 
-> ⚠️ **Không bao giờ commit file `.env`** hay secret thật. Chỉ commit `.env.example` với giá trị mẫu.
+Mở terminal khác tại thư mục gốc dự án:
 
-## 6. Quy trình làm việc nhóm (Git Flow)
-
-| Nhánh | Tạo từ | Merge vào | Mục đích |
-|---|---|---|---|
-| `main` | — | — | Code đã release / demo được. Được bảo vệ, gắn tag `vX.Y.Z` |
-| `develop` | `main` | — | Nhánh tích hợp. Được bảo vệ |
-| `feature/<module>-<mô-tả>` | `develop` | `develop` | Tính năng mới, vd `feature/task-crud` |
-| `fix/<mô-tả>` | `develop` | `develop` | Sửa lỗi |
-| `test/<mô-tả>` | `develop` | `develop` | Chỉ thêm test |
-| `docs/<mô-tả>` | `develop` | `develop` | Chỉ tài liệu |
-| `release/<version>` | `develop` | `main` + `develop` | Chốt phiên bản |
-| `hotfix/<mô-tả>` | `main` | `main` + `develop` | Sửa gấp trên bản đã release |
-
-**Quy tắc**
-- Không commit/push trực tiếp lên `main` hoặc `develop` — mọi thay đổi đi qua **Pull Request**.
-- PR cần: build/test pass, ít nhất **1 thành viên review**, không conflict, mô tả rõ (làm gì, vì sao, test thế nào, liên quan BR/use case nào).
-- Commit theo **Conventional Commits** (tiếng Anh): `type(scope): summary`
-  — `type`: `feat`, `fix`, `test`, `refactor`, `docs`, `chore`, `build`
-  — ví dụ: `feat(schedule): add conflict check on confirm`
-- Đồng bộ với `develop` mới nhất trước khi mở PR. Xóa nhánh sau khi merge.
-
-**Kiểm tra tự động**
-- *Git hooks* (`scripts/git-hooks/`, cài bằng `bash scripts/install-hooks.sh`): chặn commit/push thẳng lên `main`/`develop`, chặn commit `.env`/key/build output, bắt commit message đúng Conventional Commits, kiểm tra tên nhánh.
-- *CI* (`.github/workflows/ci.yml`, workflow `gitflow-check`): mỗi PR được kiểm tra tên nhánh, nhánh đích, commit message, file nhạy cảm và chạy `./gradlew build`.
-- *Branch protection* trên GitHub: `main`/`develop` chỉ nhận thay đổi qua PR đã được review và CI pass.
-
-**Luồng cơ bản**
 ```bash
-git checkout develop && git pull
-git checkout -b feature/task-crud
-# ... code, commit ...
-git push -u origin feature/task-crud
-# Mở Pull Request vào develop trên GitHub
+cd Code/frontend
+npm ci
+npm run dev
 ```
 
-## 7. Tài liệu liên quan
-- [Code/backend/README.md](Code/backend/README.md) — kiến trúc backend, luồng request, xử lý lỗi, quy chuẩn thêm module
-- [CLAUDE.md](CLAUDE.md) — quy tắc chung của dự án
-- [PlanWise Document/](PlanWise%20Document/) — tài liệu thiết kế: file Word (use case, class diagram, API, business rules BR-01..BR-15, hard constraints HC-01..HC-09), ảnh giao diện, sơ đồ use case / class / ERD
+Vite dev server proxy các request `/api` đến backend tại `http://localhost:8080`. Xem [README backend](Code/backend/README.md) để biết thêm về cấu hình môi trường, PostgreSQL, API và test.
+
+<details>
+<summary><b>🪟 Người dùng Windows</b></summary>
+
+<br>
+
+Chạy các script `.sh` bằng **Git Bash** hoặc **WSL**. Gradle dùng `gradlew.bat` (hoặc `./gradlew` trong Git Bash). `docker compose` chạy trực tiếp được trên PowerShell.
+
+</details>
+
+## 🧪 Kiểm tra dự án
+
+```bash
+# Backend: build và test mặc định
+cd Code/backend
+./gradlew build
+
+# Backend: test PostgreSQL bằng Testcontainers (cần Docker)
+./gradlew pgTest
+
+# Frontend: lint và build
+cd ../frontend
+npm run lint
+npm run build
+```
+
+CI trên Pull Request chạy kiểm tra Git Flow, build/test backend, test PostgreSQL và lint/build frontend — xem [GitHub Actions workflow](.github/workflows/ci.yml).
+
+## 📁 Cấu trúc repository
+
+```text
+PlanWise/
+├── Code/
+│   ├── backend/       # Spring Boot REST API
+│   └── frontend/      # React web application
+├── docs/
+│   ├── api/           # OpenAPI contract và hướng dẫn API
+│   └── plan/          # Roadmap và tài liệu kế hoạch
+├── scripts/           # Thiết lập môi trường và Git hooks
+└── README.md
+```
+
+## 🤝 Đóng góp
+
+Thay đổi được thực hiện trên nhánh theo quy ước dự án và gửi Pull Request vào nhánh đích phù hợp. CI kiểm tra tên nhánh, commit message, file nhạy cảm, backend và frontend.
+
+```text
+feature/<module>-<desc>   fix/<desc>   test/<desc>   docs/<desc>
+```
+
+Commit theo **Conventional Commits** bằng tiếng Anh, ví dụ `feat(schedule): add conflict check on confirm`. Xem [quy trình AI và Git](docs/ai/WORKFLOW.md) và [quy tắc phát triển](CLAUDE.md) trước khi đóng góp.
+
+## 📚 Tài liệu
+
+- 📘 [Hướng dẫn backend](Code/backend/README.md)
+- 🔌 [Tài liệu API](docs/api/README.md)
+- 🗺️ [Kế hoạch và roadmap](docs/plan/README.md)
+- 🔀 [Quy trình AI và Git](docs/ai/WORKFLOW.md)
+
+---
+
+<div align="center">
+
+**PlanWise AI** · Nhóm 16 · Môn Công nghệ Phần mềm
+
+</div>

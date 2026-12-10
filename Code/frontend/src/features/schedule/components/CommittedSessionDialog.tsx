@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import i18n from 'i18next'
 import { useId, useMemo, useState, type FormEvent } from 'react'
 import { AlertCircle, CheckCircle2, Lock, Save } from 'lucide-react'
 
@@ -29,9 +31,10 @@ interface CommittedSessionDialogProps {
 
 function fieldProblem(input: FormInput, label: string): string | null {
   if (input.kind === 'missing') {
-    return `${label}: giờ này không tồn tại ở múi giờ tài khoản do đổi giờ (DST).`
+    return i18n.t('committedSessionDialog.labelGioNayKhongTon', { label })
   }
-  if (input.kind === 'invalid') return `${label}: giờ nhập không hợp lệ.`
+  if (input.kind === 'invalid')
+    return i18n.t('committedSessionDialog.labelGioNhapKhongHop', { label })
   return null
 }
 
@@ -44,15 +47,21 @@ export function CommittedSessionDialog({
   onMoveSession,
   onCompleteSession,
 }: CommittedSessionDialogProps) {
+  const { t } = useTranslation()
   return (
     <GroupDialog
       open={session !== null}
       onOpenChange={(open) => {
         if (!open && !isBusy) onClose()
       }}
-      title={session?.taskTitle ?? 'Phiên đã chốt'}
+      title={session?.taskTitle ?? t('committedSessionDialog.phienDaChot')}
       description={
-        session ? `Công việc #${session.taskId} · Phiên #${session.sessionId}` : undefined
+        session
+          ? t('committedSessionDialog.congViecSessiontaskidPhienSessionsessionid', {
+              sessionTaskId: session.taskId,
+              sessionSessionId: session.sessionId,
+            })
+          : undefined
       }
       focusFallback={focusFallback}
     >
@@ -86,6 +95,7 @@ function CommittedSessionBody({
   onMoveSession: (sessionId: number, request: SessionMoveRequest) => Promise<ManualActionResult>
   onCompleteSession: (session: CompletableSession) => void
 }) {
+  const { t } = useTranslation()
   const [startLocal, setStartLocal] = useState(() => toZonedLocalInput(session.startAt, timeZone))
   const [endLocal, setEndLocal] = useState(() => toZonedLocalInput(session.endAt, timeZone))
   const [error, setError] = useState<string | null>(null)
@@ -117,15 +127,16 @@ function CommittedSessionBody({
     setStaleRequired(false)
 
     const problem =
-      fieldProblem(startInput, 'Giờ bắt đầu') ?? fieldProblem(endInput, 'Giờ kết thúc')
+      fieldProblem(startInput, t('committedSessionDialog.gioBatDau')) ??
+      fieldProblem(endInput, t('committedSessionDialog.gioKetThuc'))
     if (problem || !('iso' in startInput) || !('iso' in endInput)) {
-      setError(problem ?? 'Khoảng thời gian không hợp lệ.')
+      setError(problem ?? t('committedSessionDialog.khoangThoiGianKhongHop'))
       return
     }
 
     const check = validateManualRange(startInput.iso, endInput.iso, timeZone)
     if (!check.ok) {
-      setError(check.message ?? 'Khoảng thời gian không hợp lệ.')
+      setError(check.message ?? t('committedSessionDialog.khoangThoiGianKhongHop'))
       return
     }
 
@@ -149,10 +160,16 @@ function CommittedSessionBody({
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
         <div className="flex items-center gap-2">
           <Badge variant="confirmed">
-            {session.status === 'COMPLETED' ? 'Đã hoàn thành' : 'Đã chốt'}
+            {session.status === 'COMPLETED'
+              ? t('committedSessionDialog.daHoanThanh')
+              : t('committedSessionDialog.daChot')}
           </Badge>
           {hasValidVersion && (
-            <span className="text-muted-foreground">Phiên bản v{session.version}</span>
+            <span className="text-muted-foreground">
+              {t('committedSessionDialog.phienBanVSessionversion', {
+                sessionVersion: session.version,
+              })}
+            </span>
           )}
         </div>
         <span className="font-medium text-foreground">
@@ -165,20 +182,20 @@ function CommittedSessionBody({
           <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             {session.status === 'COMPLETED'
-              ? 'Phiên đã hoàn thành nên không thể đổi giờ.'
+              ? t('committedSessionDialog.phienDaHoanThanhNen')
               : hasStarted
-                ? 'Phiên đã bắt đầu hoặc ở quá khứ nên không thể dời/đổi thời lượng.'
-                : 'Phiên này chưa có thông tin phiên bản hợp lệ để chỉnh sửa.'}
+                ? t('committedSessionDialog.phienDaBatDauHoac')
+                : t('committedSessionDialog.phienNayChuaCoThong')}
           </span>
         </div>
       )}
 
       {canMove && (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Label htmlFor={startId} className="text-xs font-medium">
-                Bắt đầu mới ({timeZone})
+                {t('committedSessionDialog.batDauMoiTimezone', { timeZone })}
               </Label>
               <Input
                 id={startId}
@@ -191,7 +208,7 @@ function CommittedSessionBody({
             </div>
             <div>
               <Label htmlFor={endId} className="text-xs font-medium">
-                Kết thúc mới ({timeZone})
+                {t('committedSessionDialog.ketThucMoiTimezone', { timeZone })}
               </Label>
               <Input
                 id={endId}
@@ -221,8 +238,7 @@ function CommittedSessionBody({
           role="status"
           className="rounded-lg border border-warning-border bg-warning-soft p-3 text-xs text-warning-soft-foreground"
         >
-          Phiên bản vừa được làm mới từ máy chủ. Hãy kiểm tra lại giờ và bấm &quot;Lưu thay
-          đổi&quot; một lần nữa nếu bạn vẫn muốn áp dụng.
+          {t('committedSessionDialog.phienBanVuaDuocLam')}
         </div>
       )}
 
@@ -255,18 +271,20 @@ function CommittedSessionBody({
               }}
             >
               <CheckCircle2 aria-hidden="true" className="h-4 w-4" />
-              Hoàn thành phiên
+              {t('committedSessionDialog.hoanThanhPhien')}
             </Button>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={isBusy}>
-            Đóng
+            {t('committedSessionDialog.dong')}
           </Button>
           {canMove && (
             <Button type="submit" disabled={isBusy}>
               <Save aria-hidden="true" className="h-4 w-4" />
-              {isBusy ? 'Đang lưu…' : 'Lưu thay đổi'}
+              {isBusy
+                ? t('committedSessionDialog.dangLuu')
+                : t('committedSessionDialog.luuThayDoi')}
             </Button>
           )}
         </div>

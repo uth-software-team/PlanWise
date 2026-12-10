@@ -55,6 +55,9 @@ class TaskControllerStubTests extends AuthenticatedMvcTest {
                 Arguments.of("unknown category", HttpMethod.POST, "/v1/tasks", CREATE.replace("\"STUDY\"", "\"HOBBY\"")),
                 Arguments.of("zero estimate", HttpMethod.POST, "/v1/tasks", CREATE.replace(":90", ":0")),
                 Arguments.of("negative estimate", HttpMethod.POST, "/v1/tasks", CREATE.replace(":90", ":-5")),
+                Arguments.of("estimate over 1440 (TGE-10)", HttpMethod.POST, "/v1/tasks", CREATE.replace(":90", ":1441")),
+                Arguments.of("update estimate over 1440 (TGE-10)", HttpMethod.PUT, "/v1/tasks/1",
+                        UPDATE.replace(":90", ":1441")),
                 Arguments.of("missing estimate", HttpMethod.POST, "/v1/tasks",
                         CREATE.replace(",\"estimatedDurationMinutes\":90", "")),
                 Arguments.of("malformed deadline", HttpMethod.POST, "/v1/tasks",
@@ -96,8 +99,11 @@ class TaskControllerStubTests extends AuthenticatedMvcTest {
                 .andExpect(jsonPath("$.paths['/v1/tasks/{id}'].delete.responses['204'].content").doesNotExist())
                 .andExpect(jsonPath("$.paths['/v1/tasks/{id}/status'].patch.responses['200'].content['*/*'].schema['$ref']")
                         .value("#/components/schemas/ApiResponseTaskResponse"))
+                .andExpect(jsonPath("$.paths['/v1/tasks/{id}/parent'].patch.responses['200'].content['*/*'].schema['$ref']")
+                        .value("#/components/schemas/ApiResponseTaskResponse"))
                 .andExpect(jsonPath("$.paths['/v1/tasks'].get.parameters[*].name")
-                        .value(contains("status", "priority", "deadlineFrom", "deadlineTo", "page", "size")));
+                        .value(contains("status", "priority", "deadlineFrom", "deadlineTo", "parentTaskId", "rootOnly",
+                                "page", "size")));
     }
 
     @Test

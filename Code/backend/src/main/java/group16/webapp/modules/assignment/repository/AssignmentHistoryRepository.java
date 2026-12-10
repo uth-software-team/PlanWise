@@ -21,7 +21,8 @@ public interface AssignmentHistoryRepository extends JpaRepository<AssignmentHis
     Page<AssignmentHistory> findByGroupId(Long groupId, Pageable pageable);
 
     /**
-     * Who completed the group's currently COMPLETED tasks: per task the latest TASK_COMPLETED/TASK_REOPENED event
+     * Who completed the group's currently COMPLETED leaf tasks (Q6: a task with a non-deleted child is left out, as
+     * in the group status counts): per task the latest TASK_COMPLETED/TASK_REOPENED event
      * decides, and only a TASK_COMPLETED event with a recorded actor attributes the completion. Rows are
      * {@code [actorUserId, count]}. Tasks without such evidence are not listed (the caller reports them as unknown).
      */
@@ -32,6 +33,7 @@ public interface AssignmentHistoryRepository extends JpaRepository<AssignmentHis
                 SELECT MAX(h2.id) FROM assignment_history h2
                 WHERE h2.task_id = t.id AND h2.event_type IN ('TASK_COMPLETED', 'TASK_REOPENED'))
             WHERE t.group_id = :groupId AND t.deleted_at IS NULL AND t.status = 'COMPLETED'
+              AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_task_id = t.id AND c.deleted_at IS NULL)
               AND h.event_type = 'TASK_COMPLETED' AND h.actor_user_id IS NOT NULL
             GROUP BY h.actor_user_id
             """)

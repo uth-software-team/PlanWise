@@ -3,6 +3,7 @@ import type {
   PageResponse,
   TaskCreateRequest,
   TaskListFilters,
+  TaskMoveRequest,
   TaskResponse,
   TaskStatusRequest,
   TaskUpdateRequest,
@@ -14,6 +15,11 @@ export function listTasks(filters: TaskListFilters = {}): Promise<PageResponse<T
   if (filters.priority) params.set('priority', filters.priority)
   if (filters.deadlineFrom) params.set('deadlineFrom', filters.deadlineFrom)
   if (filters.deadlineTo) params.set('deadlineTo', filters.deadlineTo)
+  if (typeof filters.parentTaskId === 'number') {
+    params.set('parentTaskId', String(filters.parentTaskId))
+  } else if (filters.rootOnly) {
+    params.set('rootOnly', 'true')
+  }
   if (typeof filters.page === 'number') params.set('page', String(filters.page))
   if (typeof filters.size === 'number') params.set('size', String(filters.size))
 
@@ -52,5 +58,13 @@ export function changeTaskStatus(
 export function deleteTask(taskId: number): Promise<void> {
   return apiRequest<void>(`/tasks/${taskId}`, {
     method: 'DELETE',
+  })
+}
+
+/** Moves a task under another task, or to the root with `parentTaskId: null`. */
+export function moveTask(taskId: number, payload: TaskMoveRequest): Promise<TaskResponse> {
+  return apiRequest<TaskResponse>(`/tasks/${taskId}/parent`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
   })
 }

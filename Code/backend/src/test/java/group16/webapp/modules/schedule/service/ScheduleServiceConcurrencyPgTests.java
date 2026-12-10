@@ -120,9 +120,6 @@ class ScheduleServiceConcurrencyPgTests extends PostgresContainerTest {
                 }
                 public Optional<Long> findActiveGroupTaskGroupId(Long taskId) { return Optional.empty(); }
                 public List<Long> groupTaskIds(Long groupId) { return List.of(); }
-                public TaskSummary changeGroupTaskStatus(Long taskId, TaskStatus status, Integer expectedVersion) {
-                    throw new UnsupportedOperationException();
-                }
             };
         }
     }
@@ -282,7 +279,8 @@ class ScheduleServiceConcurrencyPgTests extends PostgresContainerTest {
      * the old batch (row lock held) and inserted its own, but has not committed. Generate 2 therefore still reads the
      * old batch with the same {@code @Version} and its UPDATE blocks on that row lock; the test waits until PostgreSQL
      * reports the lock wait, then lets generate 1 commit. Generate 2's UPDATE then matches 0 rows: 409 STALE_VERSION.
-     * The order is fixed by the lock wait, not by thread timing. (With no batch yet, the partial unique index
+     * The order is fixed by the lock wait, not by thread timing. Since PR-T05 (F1) the second Generate already waits on
+     * the owner lock, before the old batch's row. (With no batch and no owner lock service, the partial unique index
      * decides; see ScheduleMigrationPgTests.)
      */
     @Test

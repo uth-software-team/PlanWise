@@ -1,5 +1,13 @@
+import i18n from 'i18next'
 /** Vietnamese label of a group role (team design: "Trưởng nhóm" / "Thành viên"). */
-export const ROLE_LABEL: Record<string, string> = { LEADER: 'Trưởng nhóm', MEMBER: 'Thành viên' }
+export const ROLE_LABEL: Record<string, string> = {
+  get LEADER() {
+    return i18n.t('groupsLabels.leader')
+  },
+  get MEMBER() {
+    return i18n.t('groupsLabels.member')
+  },
+}
 
 export function roleLabel(role: string | undefined): string {
   return ROLE_LABEL[role ?? ''] ?? role ?? ''
@@ -16,7 +24,10 @@ export function initialsOf(name: string | undefined): string {
 type MemberLike = { userId?: number; fullName?: string; email?: string }
 
 /** Display name of a member: full name, else email, else a neutral fallback. */
-export function memberName(member: MemberLike | undefined, fallback = 'Thành viên'): string {
+export function memberName(
+  member: MemberLike | undefined,
+  fallback = i18n.t('labels.thanhVien'),
+): string {
   return member?.fullName || member?.email || fallback
 }
 
@@ -29,15 +40,40 @@ export function successorNameOf(group: {
   members?: MemberLike[]
 }): string {
   const member = (group.members ?? []).find((m) => m.userId === group.successorUserId)
-  return memberName(member, 'một thành viên khác')
+  return memberName(member, i18n.t('labels.motThanhVienKhac'))
+}
+
+export type LeaveVariant = 'member' | 'leader' | 'leader-last' | 'leader-alone'
+
+/**
+ * Which "Rời nhóm" dialog the caller gets (D16, audit TGE-03), from the loaded group only (never computed
+ * successors): MEMBER; LEADER with `successorUserId`; LEADER who is the only ACTIVE member (can leave, the group
+ * is left with nobody); LEADER without a successor while other members remain (cannot leave).
+ */
+export function leaveVariantOf(
+  group: { successorUserId?: number | null; members?: { userId?: number; role?: string }[] },
+  myUserId: number,
+): LeaveVariant {
+  const members = group.members ?? []
+  if (members.find((member) => member.userId === myUserId)?.role !== 'LEADER') return 'member'
+  if (group.successorUserId !== undefined && group.successorUserId !== null) return 'leader'
+  return members.length === 1 ? 'leader-last' : 'leader-alone'
 }
 
 /** Vietnamese label of a group invitation status (WP-2a). */
 export const INVITATION_STATUS_LABEL: Record<string, string> = {
-  PENDING: 'Đang chờ phản hồi',
-  ACCEPTED: 'Đã chấp nhận',
-  DECLINED: 'Đã từ chối',
-  REVOKED: 'Đã thu hồi',
+  get PENDING() {
+    return i18n.t('labels.dangChoPhanHoi')
+  },
+  get ACCEPTED() {
+    return i18n.t('labels.daChapNhan')
+  },
+  get DECLINED() {
+    return i18n.t('labels.daTuChoi')
+  },
+  get REVOKED() {
+    return i18n.t('labels.daThuHoi')
+  },
 }
 
 export function invitationStatusLabel(status: string | undefined): string {

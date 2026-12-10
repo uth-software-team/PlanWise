@@ -1,3 +1,4 @@
+import i18n from 'i18next'
 import { useSyncExternalStore } from 'react'
 
 import { ApiError } from '@/lib/apiClient'
@@ -18,11 +19,21 @@ import { createScopedStore, type Scope } from './scopedStore'
 export type GroupDashboardCard = 'TOTAL' | 'TODO' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
 
 export const GROUP_DASHBOARD_CARD_LABELS: Record<GroupDashboardCard, string> = {
-  TOTAL: 'Tổng công việc',
-  TODO: 'Cần làm',
-  IN_PROGRESS: 'Đang thực hiện',
-  COMPLETED: 'Hoàn thành',
-  CANCELLED: 'Đã hủy',
+  get TOTAL() {
+    return i18n.t('groupDashboardTasksStore.tongCongViec')
+  },
+  get TODO() {
+    return i18n.t('groupDashboardTasksStore.canLam')
+  },
+  get IN_PROGRESS() {
+    return i18n.t('groupDashboardTasksStore.dangThucHien')
+  },
+  get COMPLETED() {
+    return i18n.t('groupDashboardTasksStore.hoanThanh')
+  },
+  get CANCELLED() {
+    return i18n.t('groupDashboardTasksStore.daHuy')
+  },
 }
 
 /** Maps a Group Dashboard card to the `GET /v1/groups/{groupId}/tasks` `status` query parameter (omitted for TOTAL). */
