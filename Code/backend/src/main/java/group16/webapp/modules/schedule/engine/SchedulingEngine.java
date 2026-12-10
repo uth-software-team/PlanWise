@@ -25,10 +25,18 @@ import java.util.TreeMap;
  *       deadline; otherwise the task is reported as {@code INSUFFICIENT_TIME}.</li>
  *   <li>Intervals are half-open {@code [start, end)}, so adjacent sessions do not overlap.</li>
  *   <li>HC-04: no session crosses a local midnight of the user's timezone; ending exactly at it is allowed.</li>
+ *   <li>Free time already started is used from the next local quarter hour after {@code now}
+ *       ({@link #SESSION_START_GRID_MINUTES}).</li>
  * </ul>
  */
 @Component
 public class SchedulingEngine {
+
+    /**
+     * SCH-RND (TV1 2026-12-10): a free slot cut by "now" starts at the next local quarter hour, so generated sessions
+     * never start at an odd minute or second. Rule, fixed-event and session boundaries are used as they are.
+     */
+    public static final int SESSION_START_GRID_MINUTES = 15;
 
     public record PlannedSlot(Long taskId, Instant startAt, Instant endAt) {}
     public record UnscheduledItem(Long taskId, UnscheduledReason reason, int missingMinutes) {}
@@ -47,8 +55,9 @@ public class SchedulingEngine {
         // Free time pool: start -> end, never in the past. Split at local midnights AFTER the final merge (HC-04),
         // so every piece, and therefore every session placed in it, stays within one local day.
         NavigableMap<Instant, Instant> pool = new TreeMap<>();
+        Instant earliest = SlotCalculator.ceilToLocalGrid(now, userZone, SESSION_START_GRID_MINUTES);
         for (TimeRange slot : SlotCalculator.mergeOverlapping(freeSlots == null ? List.of() : freeSlots)) {
-            Instant effectiveStart = slot.start().isBefore(now) ? now : slot.start();
+            Instant effectiveStart = slot.start().isBefore(earliest) ? earliest : slot.start();
             if (!effectiveStart.isBefore(slot.end())) continue;
             for (TimeRange piece : SlotCalculator.splitAtLocalMidnights(new TimeRange(effectiveStart, slot.end()), userZone)) {
                 pool.put(piece.start(), piece.end());
