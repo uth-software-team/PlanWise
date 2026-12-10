@@ -172,12 +172,17 @@ public final class PgLockCoordinator {
                     Long.class, task, assignee, leader, status, budget);
         }
 
-        /** 00:00-23:59 on all seven days in the default timezone: any one-day session fits. */
+        /**
+         * 00:00-23:59 on all seven days in the default timezone, with a whole-day planning window (SCH-PW cuts
+         * availability to the window; the 08:00-18:00 default would make tests depend on the time of day).
+         */
         public void availableAllWeek(long userId) {
             for (int day = 1; day <= 7; day++) {
                 jdbc.update("INSERT INTO availability_rules (user_id, day_of_week, start_time, end_time) "
                         + "VALUES (?, ?, TIME '00:00', TIME '23:59')", userId, day);
             }
+            jdbc.update("UPDATE users SET planning_start = TIME '00:00', planning_end = TIME '23:59:59' WHERE id = ?",
+                    userId);
         }
 
         /** Tomorrow {@code hour}:00 in the default timezone, so a session of up to a few hours stays in one day. */

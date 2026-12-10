@@ -54,10 +54,14 @@ import { EditSessionModal } from './EditSessionModal'
 import { GenerateScheduleModal } from './GenerateScheduleModal'
 import { ManualScheduleDialog } from './ManualScheduleDialog'
 import { ProposalReviewBar } from './ProposalReviewBar'
+import { SchedulingSetupCard } from './SchedulingSetupCard'
 
-/** A week of seven columns does not fit a phone: start on the day view below the `md` breakpoint. */
+/**
+ * A week of seven columns does not fit next to the sidebar below `lg` (phones and portrait tablets):
+ * start on the day view there; the week view stays one click away (sticky hour column, RESP-02).
+ */
 function defaultViewMode(): ViewMode {
-  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches
+  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 1023px)').matches
     ? 'day'
     : 'week'
 }
@@ -336,9 +340,10 @@ export function SchedulePage() {
               {t('common.reload')}
             </Button>
             <Button
+              variant="brand"
               type="button"
               size="sm"
-              className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              className="rounded-full"
               disabled={zone === null}
               onClick={() => {
                 controller.dismiss('generateError')
@@ -352,6 +357,9 @@ export function SchedulePage() {
           </>
         }
       />
+
+      {/* What Generate needs: active availability rules and fixed events (UI/UX audit Phase 3, 3.1) */}
+      <SchedulingSetupCard />
 
       {/* Global Error State */}
       {(schedule.pageError || eventLoadError) && (
@@ -706,6 +714,7 @@ export function SchedulePage() {
           onOpenChange={setIsGenerateOpen}
           isSubmitting={schedule.isBusy}
           errorMessage={schedule.generateError}
+          needsRules={schedule.generateNeedsRules}
           timeZone={zone}
           focusFallback={() => pageSectionRef.current}
           onSubmit={handleGenerate}

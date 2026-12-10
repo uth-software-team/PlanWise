@@ -57,8 +57,9 @@ export function VerifyEmailPage() {
           {token ? t('auth.invalidVerifyLink') : t('auth.missingVerifyToken')}
         </p>
         <Button
+          variant="brand"
           asChild
-          className="mt-6 h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          className="mt-6 h-12 w-full rounded-full text-base font-semibold shadow-md shadow-primary/25"
         >
           <Link to="/register/check-email">
             {t('auth.resendVerifyButton')}
@@ -91,8 +92,9 @@ export function VerifyEmailPage() {
       <div className="mt-6 space-y-4">
         <FormAlert message={formError} />
         <Button
+          variant="brand"
           type="button"
-          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          className="h-12 w-full rounded-full text-base font-semibold shadow-md shadow-primary/25"
           disabled={submitting}
           onClick={handleConfirm}
         >

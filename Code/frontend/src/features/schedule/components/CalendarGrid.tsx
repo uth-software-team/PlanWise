@@ -149,7 +149,7 @@ export function CalendarGrid({
       <div className={cn('min-w-[720px]', viewMode === 'day' && 'min-w-full')}>
         {/* Header row */}
         <div className={cn('grid border-b border-border bg-muted/80', columns)}>
-          <div className="border-r border-border px-2 py-3 text-center text-xs font-medium text-muted-foreground">
+          <div className="sticky left-0 z-30 border-r border-border bg-muted px-2 py-3 text-center text-xs font-medium text-muted-foreground">
             {zoneLabel}
           </div>
           {layouts.map((layout) => {
@@ -195,7 +195,7 @@ export function CalendarGrid({
             aria-label={t('schedule.outsideGroup')}
             className={cn('grid border-b border-border bg-muted/30', columns)}
           >
-            <div className="border-r border-border px-1.5 py-2 text-center text-[11px] font-medium text-muted-foreground">
+            <div className="sticky left-0 z-30 border-r border-border bg-muted px-1.5 py-2 text-center text-[11px] font-medium text-muted-foreground">
               {t('schedule.outsideLabel')}
             </div>
             {layouts.map((layout) => (
@@ -295,17 +295,19 @@ export function CalendarGrid({
           className={cn('relative grid', columns)}
           style={{ height: `${hours.length * HOUR_HEIGHT}px` }}
         >
-          {/* Hour labels column */}
-          <div className="border-r border-border bg-muted/40">
-            {hours.map((h) => (
-              <div
-                key={h}
-                style={{ height: `${HOUR_HEIGHT}px` }}
-                className="relative border-b border-border/60 pr-2 text-right text-[11px] font-medium text-muted-foreground"
-              >
-                <span className="-top-2 relative">{`${String(h).padStart(2, '0')}:00`}</span>
-              </div>
-            ))}
+          {/* Hour labels column: sticky when the week scrolls sideways (opaque card + the same muted tint) */}
+          <div className="sticky left-0 z-30 border-r border-border bg-card">
+            <div className="bg-muted/40">
+              {hours.map((h) => (
+                <div
+                  key={h}
+                  style={{ height: `${HOUR_HEIGHT}px` }}
+                  className="relative border-b border-border/60 pr-2 text-right text-[11px] font-medium text-muted-foreground"
+                >
+                  <span className="-top-2 relative">{`${String(h).padStart(2, '0')}:00`}</span>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Day columns */}

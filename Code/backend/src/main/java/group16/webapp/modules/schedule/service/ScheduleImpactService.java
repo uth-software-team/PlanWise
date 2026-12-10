@@ -191,6 +191,13 @@ public class ScheduleImpactService implements TaskScheduleImpactListener, Timezo
         revalidate(userId, ConflictCause.TIMEZONE);
     }
 
+    /** SCH-PW: the available time is availability ∩ planning window; a new window is an availability change. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void planningWindowChanged(Long userId) {
+        revalidate(userId, ConflictCause.AVAILABILITY);
+    }
+
     /** Validates the owner's CONFIRMED sessions that have not ended and reconciles their conflicts. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void revalidate(Long ownerUserId, ConflictCause cause) {

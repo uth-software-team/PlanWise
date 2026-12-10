@@ -22,10 +22,7 @@ export function NotFoundPage() {
         {t('common.notFoundTitle')}
       </h1>
       <p className="max-w-sm text-sm text-muted-foreground">{t('common.notFoundDesc')}</p>
-      <Button
-        asChild
-        className="mt-2 h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-6 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
-      >
+      <Button asChild variant="brand" className="mt-2 h-11 rounded-full px-6 font-semibold">
         <Link to={DEFAULT_APP_PATH}>{t('common.backToTasks')}</Link>
       </Button>
     </main>

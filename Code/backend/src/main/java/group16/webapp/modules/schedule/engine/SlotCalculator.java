@@ -5,6 +5,8 @@ import group16.webapp.modules.availability.api.TimeRange;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -104,6 +106,27 @@ public final class SlotCalculator {
             cursor = pieceEnd;
         }
         return pieces;
+    }
+
+    /**
+     * The first instant at or after {@code instant} whose local wall-clock time in {@code zone} is a whole multiple of
+     * {@code gridMinutes} past local midnight, with no seconds (SCH-RND). An instant already on the grid is returned
+     * unchanged. Computed on the local time, so offsets like +05:45 and DST days keep a readable local start; the
+     * step is added as elapsed time, so the result is never before {@code instant}.
+     */
+    public static Instant ceilToLocalGrid(Instant instant, ZoneId zone, int gridMinutes) {
+        if (gridMinutes <= 0) throw new IllegalArgumentException("gridMinutes must be positive");
+        ZonedDateTime local = instant.atZone(zone);
+        ZonedDateTime minute = local.truncatedTo(ChronoUnit.MINUTES);
+        if (minute.isBefore(local)) {
+            minute = minute.plusMinutes(1);
+        }
+        int minuteOfDay = minute.getHour() * 60 + minute.getMinute();
+        int remainder = minuteOfDay % gridMinutes;
+        if (remainder != 0) {
+            minute = minute.plusMinutes(gridMinutes - remainder);
+        }
+        return minute.toInstant();
     }
 
     /** Start of the next local day; for zones that skip 00:00 this is the first valid instant of that day. */

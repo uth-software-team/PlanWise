@@ -7,6 +7,8 @@ import { AlertCircle, CalendarPlus, ListTodo, Plus, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { listAcceptedAssignments } from '@/features/assignments/api/assignmentsApi'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { listTasks } from '@/features/tasks/api/taskApi'
@@ -21,7 +23,6 @@ import {
 } from '@/features/tasks/types'
 import { getAuthToken } from '@/lib/apiClient'
 import { toZonedLocalInput } from '@/lib/zoned-time'
-import { cn } from '@/lib/utils'
 import type { ManualActionResult } from '../api/scheduleApi'
 import { resolveFormInput, validateManualRange, type FormInput } from '../calendarTime'
 import type { ManualSessionRequest, ManualTaskSessionRequest } from '../types'
@@ -292,55 +293,33 @@ function ManualScheduleBody({
   }
 
   return (
-    <div className="space-y-4">
-      {/* Mode switcher: existing task | new task + slot | personal event */}
-      <div
-        className="grid grid-cols-1 gap-2 sm:grid-cols-3"
-        role="tablist"
-        aria-label={t('manualScheduleDialog.loaiMucLich')}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'existing-task'}
-          onClick={() => {
-            setMode('existing-task')
-            setSubmitError(null)
-            setFieldErrors({})
-          }}
-          className={cn(
-            'flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
-            mode === 'existing-task'
-              ? 'border-primary bg-accent text-accent-foreground'
-              : 'border-border bg-card text-muted-foreground hover:text-foreground',
-          )}
+    <Tabs
+      value={mode}
+      onValueChange={(value) => {
+        setMode(value as ManualDialogMode)
+        setSubmitError(null)
+        setFieldErrors({})
+      }}
+    >
+      {/* Mode switcher: existing task | new task + slot (tabs); personal event opens another dialog */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <TabsList
+          aria-label={t('manualScheduleDialog.loaiMucLich')}
+          className="grid grid-cols-1 gap-2 sm:col-span-2 sm:grid-cols-2"
         >
-          <ListTodo aria-hidden="true" className="h-3.5 w-3.5" />
-          {t('manualScheduleDialog.xepTaskCoSan')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={mode === 'new-task'}
-          onClick={() => {
-            setMode('new-task')
-            setSubmitError(null)
-            setFieldErrors({})
-          }}
-          className={cn(
-            'flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
-            mode === 'new-task'
-              ? 'border-primary bg-accent text-accent-foreground'
-              : 'border-border bg-card text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-          {t('manualScheduleDialog.taoTaskLich')}
-        </button>
+          <TabsTrigger value="existing-task" className="gap-1.5 px-3 text-xs">
+            <ListTodo aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('manualScheduleDialog.xepTaskCoSan')}
+          </TabsTrigger>
+          <TabsTrigger value="new-task" className="gap-1.5 px-3 text-xs">
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('manualScheduleDialog.taoTaskLich')}
+          </TabsTrigger>
+        </TabsList>
         <button
           type="button"
           onClick={handleSwitchToEvent}
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           <CalendarPlus aria-hidden="true" className="h-3.5 w-3.5" />
           {t('manualScheduleDialog.taoSuKien')}
@@ -396,7 +375,7 @@ function ManualScheduleBody({
 
         <p className="text-xs text-muted-foreground">{t('manualScheduleDialog.luuYNeuKhungGio')}</p>
 
-        {mode === 'existing-task' ? (
+        <TabsContent value="existing-task">
           <div>
             <Label htmlFor={taskSelectId} className="text-xs font-medium">
               {t('manualScheduleDialog.chonCongViecCaNhan')}
@@ -414,6 +393,8 @@ function ManualScheduleBody({
             ) : (
               <NativeSelect
                 id={taskSelectId}
+                aria-invalid={fieldErrors.taskId ? true : undefined}
+                aria-describedby={fieldDescribedBy(taskSelectId, undefined, fieldErrors.taskId)}
                 value={selectedTaskId}
                 onChange={(e) => setSelectedTaskId(e.target.value)}
                 disabled={isBusy}
@@ -433,10 +414,13 @@ function ManualScheduleBody({
               </NativeSelect>
             )}
             {fieldErrors.taskId && (
-              <p className="mt-1 text-xs text-destructive">{fieldErrors.taskId}</p>
+              <p id={fieldErrorId(taskSelectId)} className="mt-1 text-xs text-destructive">
+                {fieldErrors.taskId}
+              </p>
             )}
           </div>
-        ) : (
+        </TabsContent>
+        <TabsContent value="new-task">
           <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
             <div>
               <Label htmlFor={titleId} className="text-xs font-medium">
@@ -444,6 +428,8 @@ function ManualScheduleBody({
               </Label>
               <Input
                 id={titleId}
+                aria-invalid={fieldErrors.title ? true : undefined}
+                aria-describedby={fieldDescribedBy(titleId, undefined, fieldErrors.title)}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={t('manualScheduleDialog.viDuOnTapChuong')}
@@ -451,7 +437,9 @@ function ManualScheduleBody({
                 className="mt-1"
               />
               {fieldErrors.title && (
-                <p className="mt-1 text-xs text-destructive">{fieldErrors.title}</p>
+                <p id={fieldErrorId(titleId)} className="mt-1 text-xs text-destructive">
+                  {fieldErrors.title}
+                </p>
               )}
             </div>
 
@@ -515,6 +503,12 @@ function ManualScheduleBody({
                 </Label>
                 <Input
                   id={estId}
+                  aria-invalid={fieldErrors.estimatedDurationMinutes ? true : undefined}
+                  aria-describedby={fieldDescribedBy(
+                    estId,
+                    undefined,
+                    fieldErrors.estimatedDurationMinutes,
+                  )}
                   type="number"
                   min={1}
                   value={estimatedMinutes}
@@ -523,7 +517,7 @@ function ManualScheduleBody({
                   className="mt-1"
                 />
                 {fieldErrors.estimatedDurationMinutes && (
-                  <p className="mt-1 text-xs text-destructive">
+                  <p id={fieldErrorId(estId)} className="mt-1 text-xs text-destructive">
                     {fieldErrors.estimatedDurationMinutes}
                   </p>
                 )}
@@ -534,6 +528,8 @@ function ManualScheduleBody({
                 </Label>
                 <Input
                   id={deadlineId}
+                  aria-invalid={fieldErrors.deadline ? true : undefined}
+                  aria-describedby={fieldDescribedBy(deadlineId, undefined, fieldErrors.deadline)}
                   type="datetime-local"
                   value={deadlineLocal}
                   onChange={(e) => setDeadlineLocal(e.target.value)}
@@ -541,12 +537,14 @@ function ManualScheduleBody({
                   className="mt-1"
                 />
                 {fieldErrors.deadline && (
-                  <p className="mt-1 text-xs text-destructive">{fieldErrors.deadline}</p>
+                  <p id={fieldErrorId(deadlineId)} className="mt-1 text-xs text-destructive">
+                    {fieldErrors.deadline}
+                  </p>
                 )}
               </div>
             </div>
           </div>
-        )}
+        </TabsContent>
 
         {submitError && (
           <div
@@ -571,6 +569,6 @@ function ManualScheduleBody({
           </Button>
         </div>
       </form>
-    </div>
+    </Tabs>
   )
 }

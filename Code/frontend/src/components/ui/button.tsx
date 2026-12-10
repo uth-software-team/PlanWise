@@ -16,12 +16,16 @@ const buttonVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
         link: 'text-primary underline-offset-4 hover:underline',
+        /** Brand CTA: theme-invariant surface stops, white text ≥ 4.5:1 on every stop (check:theme TC-cta). */
+        brand:
+          'bg-linear-to-r from-brand-surface-from via-brand-surface-via to-brand-surface-to text-white shadow-sm shadow-primary/20 hover:opacity-95',
       },
       size: {
         default: 'h-9 px-4 py-2 has-[>svg]:px-3',
         xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
         sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
-        lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
+        /** Same height as Input and NativeSelect: use next to a field in one row. */
+        lg: 'h-11 rounded-md px-6 has-[>svg]:px-4 md:h-10',
         icon: 'size-9',
         'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
         'icon-sm': 'size-8',

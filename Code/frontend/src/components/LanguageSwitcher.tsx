@@ -74,8 +74,8 @@ export function LanguageSwitcher({ variant = 'header', className }: LanguageSwit
                   ? 'bg-primary text-primary-foreground shadow-2xs'
                   : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
                 : selected
-                  ? 'bg-white/90 text-foreground shadow-xs ring-1 ring-border/80'
-                  : 'text-muted-foreground hover:bg-white/60 hover:text-foreground',
+                  ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
+                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
             )}
           >
             <Flag />

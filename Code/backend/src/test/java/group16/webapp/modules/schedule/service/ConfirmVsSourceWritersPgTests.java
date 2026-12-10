@@ -61,6 +61,9 @@ class ConfirmVsSourceWritersPgTests extends PostgresContainerTest {
     @BeforeEach
     void seed() {
         f = new Fixture(jdbc).seed();
+        // Whole-day planning window: the timezone race uses a session at 01:00 local time (SCH-PW default 08-18).
+        jdbc.update("UPDATE users SET planning_start = TIME '00:00', planning_end = TIME '23:59:59' WHERE id = ?",
+                f.member);
     }
 
     @AfterEach

@@ -19,6 +19,7 @@ import {
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCurrentUser } from '@/features/auth/session'
 import { GroupEventsInboxPage } from '@/features/groups/components/GroupEventsInboxPage'
 import { getToken, subscribeToken } from '@/lib/auth-token'
@@ -207,220 +208,203 @@ export function EventsPage() {
       />
 
       {/* Tabs: Personal Events vs My Group Events */}
-      <div className="flex flex-wrap gap-2 border-b border-border pb-3" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'personal'}
-          onClick={() => setTab('personal')}
-          className={cn(
-            'inline-flex min-h-10 items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors',
-            tab === 'personal'
-              ? 'border-primary bg-accent text-accent-foreground'
-              : 'border-border bg-card text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <Calendar aria-hidden="true" className="h-4 w-4" />
-          {t('eventsPage.suKienCaNhan')}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'group'}
-          onClick={() => setTab('group')}
-          className={cn(
-            'inline-flex min-h-10 items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors',
-            tab === 'group'
-              ? 'border-primary bg-accent text-accent-foreground'
-              : 'border-border bg-card text-muted-foreground hover:text-foreground',
-          )}
-        >
-          <Users aria-hidden="true" className="h-4 w-4" />
-          {t('eventsPage.suKienNhomCuaToi')}
-        </button>
-      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as EventsTab)}>
+        <TabsList aria-label={t('eventsPage.suKien')} className="border-b border-border pb-3">
+          <TabsTrigger value="personal">
+            <Calendar aria-hidden="true" className="h-4 w-4" />
+            {t('eventsPage.suKienCaNhan')}
+          </TabsTrigger>
+          <TabsTrigger value="group">
+            <Users aria-hidden="true" className="h-4 w-4" />
+            {t('eventsPage.suKienNhomCuaToi')}
+          </TabsTrigger>
+        </TabsList>
 
-      {tab === 'group' ? (
-        <GroupEventsInboxPage embedded />
-      ) : (
-        <div className="space-y-4">
-          <h2 ref={headingRef} className="sr-only">
-            {t('eventsPage.danhSachSuKienCa')}
-          </h2>
+        <TabsContent value="group">
+          <GroupEventsInboxPage embedded />
+        </TabsContent>
+        <TabsContent value="personal">
+          <div className="space-y-4">
+            <h2 ref={headingRef} className="sr-only">
+              {t('eventsPage.danhSachSuKienCa')}
+            </h2>
 
-          {saveNotice && (
-            <div
-              role="status"
-              className="space-y-2 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold">
-                  {t('eventsPage.daLuuSuKienQuot', { eventTitle: saveNotice.event.title })}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSaveNotice(null)}
-                  className="text-xs font-medium underline hover:text-foreground"
-                >
-                  {t('eventsPage.dong')}
-                </button>
-              </div>
-
-              {saveNotice.event.warnings.length > 0 && (
-                <ul className="space-y-1 text-xs">
-                  {saveNotice.event.warnings.map((w, idx) => (
-                    <li key={`${w}-${idx}`} className="flex items-start gap-1.5">
-                      <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>{formatEventWarning(w)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {saveNotice.event.overlapCheck && (
-                <p className="text-xs">
-                  {t('eventsPage.phamViKiemTraTrung')}{' '}
-                  {formatInstant(saveNotice.event.overlapCheck.checkedFrom, accountTimeZone)} →{' '}
-                  {formatInstant(saveNotice.event.overlapCheck.checkedUntil, accountTimeZone)} (
-                  {t('eventsPage.overlapcheckoverlappingoccurrencesLanTrung', {
-                    overlapCheckOverlappingOccurrences:
-                      saveNotice.event.overlapCheck.overlappingOccurrences,
-                  })}
-                </p>
-              )}
-
-              {(saveNotice.event.droppedExceptions ?? 0) > 0 && (
-                <p className="text-xs">
-                  {t('eventsPage.daBoEventdroppedexceptionsNgoaiLe', {
-                    eventDroppedExceptions: saveNotice.event.droppedExceptions,
-                  })}
-                </p>
-              )}
-
-              {saveNotice.pastSeriesId !== null && (
-                <p className="flex items-center gap-1.5 text-xs font-medium">
-                  <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-                  {t('eventsPage.cacLanDaDienRa', {
-                    saveNoticePastSeriesId: saveNotice.pastSeriesId,
-                  })}
-                </p>
-              )}
-            </div>
-          )}
-
-          {loadError && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
-            >
-              <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span>{loadError}</span>
-            </div>
-          )}
-
-          {isLoading ? (
-            <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
-              {t('eventsPage.dangTaiDanhSachSu')}
-            </p>
-          ) : events.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-              <p className="text-sm font-medium text-foreground">
-                {t('eventsPage.banChuaCoSuKien')}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('eventsPage.themLichHocCoDinh')}
-              </p>
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {events.map((event) => {
-                const isHistorical = pastIdSet.has(event.id)
-                const zone = event.timeZone ?? accountTimeZone
-                return (
-                  <li
-                    key={event.id}
-                    className={cn(
-                      'rounded-xl border bg-card p-4 shadow-xs',
-                      isHistorical ? 'border-border/70 opacity-85' : 'border-border',
-                    )}
+            {saveNotice && (
+              <div
+                role="status"
+                className="space-y-2 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-soft-foreground"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">
+                    {t('eventsPage.daLuuSuKienQuot', { eventTitle: saveNotice.event.title })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSaveNotice(null)}
+                    className="text-xs font-medium underline hover:text-foreground"
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-base font-semibold text-foreground">
-                            {event.title}
-                          </span>
-                          <Badge variant={event.recurrenceType === 'ONCE' ? 'neutral' : 'proposed'}>
-                            <Repeat aria-hidden="true" className="mr-1 h-3 w-3" />
-                            {RECURRENCE_LABELS[event.recurrenceType]}
-                          </Badge>
-                          {isHistorical && (
-                            <Badge variant="neutral">
-                              <History aria-hidden="true" className="mr-1 h-3 w-3" />
-                              {t('eventsPage.doanLichSuEventid', { eventId: event.id })}
-                            </Badge>
-                          )}
-                        </div>
+                    {t('eventsPage.dong')}
+                  </button>
+                </div>
 
-                        {event.recurrenceType === 'ONCE' ? (
-                          <p className="text-sm text-muted-foreground">
-                            {formatInstant(event.startAt, zone)} →{' '}
-                            {formatInstant(event.endAt, zone)} ({zone})
-                          </p>
-                        ) : (
-                          <p className="text-sm text-muted-foreground">
-                            {describeRuleSummary(event)}
-                            {event.startAt && event.endAt
-                              ? t('eventsPage.batDauStartatzone', {
-                                  startAtZone: formatInstant(event.startAt, zone),
-                                })
-                              : ''}
-                            {` (${zone})`}
-                          </p>
-                        )}
+                {saveNotice.event.warnings.length > 0 && (
+                  <ul className="space-y-1 text-xs">
+                    {saveNotice.event.warnings.map((w, idx) => (
+                      <li key={`${w}-${idx}`} className="flex items-start gap-1.5">
+                        <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>{formatEventWarning(w)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
-                        <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
-                          {event.location && (
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin aria-hidden="true" className="h-3.5 w-3.5" />
-                              {event.location}
+                {saveNotice.event.overlapCheck && (
+                  <p className="text-xs">
+                    {t('eventsPage.phamViKiemTraTrung')}{' '}
+                    {formatInstant(saveNotice.event.overlapCheck.checkedFrom, accountTimeZone)} →{' '}
+                    {formatInstant(saveNotice.event.overlapCheck.checkedUntil, accountTimeZone)} (
+                    {t('eventsPage.overlapcheckoverlappingoccurrencesLanTrung', {
+                      overlapCheckOverlappingOccurrences:
+                        saveNotice.event.overlapCheck.overlappingOccurrences,
+                    })}
+                  </p>
+                )}
+
+                {(saveNotice.event.droppedExceptions ?? 0) > 0 && (
+                  <p className="text-xs">
+                    {t('eventsPage.daBoEventdroppedexceptionsNgoaiLe', {
+                      eventDroppedExceptions: saveNotice.event.droppedExceptions,
+                    })}
+                  </p>
+                )}
+
+                {saveNotice.pastSeriesId !== null && (
+                  <p className="flex items-center gap-1.5 text-xs font-medium">
+                    <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                    {t('eventsPage.cacLanDaDienRa', {
+                      saveNoticePastSeriesId: saveNotice.pastSeriesId,
+                    })}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {loadError && (
+              <div
+                role="alert"
+                className="flex items-center gap-2 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-sm text-destructive-soft-foreground"
+              >
+                <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span>{loadError}</span>
+              </div>
+            )}
+
+            {isLoading ? (
+              <p className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+                {t('eventsPage.dangTaiDanhSachSu')}
+              </p>
+            ) : events.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  {t('eventsPage.banChuaCoSuKien')}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t('eventsPage.themLichHocCoDinh')}
+                </p>
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {events.map((event) => {
+                  const isHistorical = pastIdSet.has(event.id)
+                  const zone = event.timeZone ?? accountTimeZone
+                  return (
+                    <li
+                      key={event.id}
+                      className={cn(
+                        'rounded-xl border bg-card p-4 shadow-xs',
+                        isHistorical ? 'border-border/70 opacity-85' : 'border-border',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-base font-semibold text-foreground">
+                              {event.title}
                             </span>
-                          )}
-                          {event.url && (
-                            <a
-                              href={event.url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-primary hover:underline"
+                            <Badge
+                              variant={event.recurrenceType === 'ONCE' ? 'neutral' : 'proposed'}
                             >
-                              <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
-                              {event.url}
-                            </a>
+                              <Repeat aria-hidden="true" className="mr-1 h-3 w-3" />
+                              {RECURRENCE_LABELS[event.recurrenceType]}
+                            </Badge>
+                            {isHistorical && (
+                              <Badge variant="neutral">
+                                <History aria-hidden="true" className="mr-1 h-3 w-3" />
+                                {t('eventsPage.doanLichSuEventid', { eventId: event.id })}
+                              </Badge>
+                            )}
+                          </div>
+
+                          {event.recurrenceType === 'ONCE' ? (
+                            <p className="text-sm text-muted-foreground">
+                              {formatInstant(event.startAt, zone)} →{' '}
+                              {formatInstant(event.endAt, zone)} ({zone})
+                            </p>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              {describeRuleSummary(event)}
+                              {event.startAt && event.endAt
+                                ? t('eventsPage.batDauStartatzone', {
+                                    startAtZone: formatInstant(event.startAt, zone),
+                                  })
+                                : ''}
+                              {` (${zone})`}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap gap-4 text-xs text-muted-foreground">
+                            {event.location && (
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin aria-hidden="true" className="h-3.5 w-3.5" />
+                                {event.location}
+                              </span>
+                            )}
+                            {event.url && (
+                              <a
+                                href={event.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-primary hover:underline"
+                              >
+                                <Link2 aria-hidden="true" className="h-3.5 w-3.5" />
+                                {event.url}
+                              </a>
+                            )}
+                          </div>
+
+                          {event.note && (
+                            <p className="text-xs text-muted-foreground">{event.note}</p>
                           )}
                         </div>
 
-                        {event.note && (
-                          <p className="text-xs text-muted-foreground">{event.note}</p>
-                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDialogState({ open: true, mode: 'edit', event })}
+                        >
+                          <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                          {t('eventsPage.suaXoa')}
+                        </Button>
                       </div>
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setDialogState({ open: true, mode: 'edit', event })}
-                      >
-                        <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-                        {t('eventsPage.suaXoa')}
-                      </Button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
-      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
 
       <PersonalEventDialog
         open={dialogState.open}

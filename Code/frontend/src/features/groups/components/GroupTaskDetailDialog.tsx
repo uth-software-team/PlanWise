@@ -7,12 +7,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
+import { Textarea } from '@/components/ui/textarea'
 import { FormAlert } from '@/features/auth/components/FormField'
 import { PriorityBadge, StatusBadge } from '@/features/tasks/components/TaskBadges'
 import { deadlineFromInput, deadlineToInput, formatTaskDateTime } from '@/features/tasks/taskTime'
 import { PRIORITY_LABELS, TASK_PRIORITIES } from '@/features/tasks/types'
 import { ApiError } from '@/lib/apiClient'
-import { cn } from '@/lib/utils'
 
 import type { GroupTask, GroupTaskDetail, GroupTaskUpdateRequest } from '../api/groupTasksApi'
 import { parentLine } from '../groupTaskHierarchy'
@@ -307,7 +308,7 @@ export function GroupTaskDetailDialog({
       )}
 
       {task && !editing && (
-        <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
+        <div className="space-y-4">
           {detailNotice && (
             <div
               role="alert"
@@ -447,7 +448,7 @@ export function GroupTaskDetailDialog({
       )}
 
       {task && editing && draft && (
-        <div className="max-h-[75vh] overflow-y-auto pr-1">
+        <div>
           <form noValidate onSubmit={(event) => void handleSubmitEdit(event)} className="space-y-4">
             <FormAlert message={formError} />
 
@@ -581,22 +582,24 @@ export function GroupTaskDetailDialog({
                     {codePointCount(draft.description.trim())}/{GROUP_TASK_DESCRIPTION_MAX}
                   </span>
                 </div>
-                <textarea
+                <Textarea
                   id="gt-edit-description"
                   rows={4}
                   value={draft.description}
                   aria-invalid={errors.description ? true : undefined}
+                  aria-describedby={fieldDescribedBy(
+                    'gt-edit-description',
+                    undefined,
+                    errors.description,
+                  )}
                   onChange={(event) =>
                     setDraft((cur) => (cur ? { ...cur, description: event.target.value } : cur))
                   }
-                  className={cn(
-                    'w-full rounded-md border border-muted-foreground/70 bg-background p-3 text-sm text-foreground outline-none',
-                    'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-                    errors.description && 'border-destructive',
-                  )}
                 />
                 {errors.description && (
-                  <p className="text-xs text-destructive">{errors.description}</p>
+                  <p id={fieldErrorId('gt-edit-description')} className="text-xs text-destructive">
+                    {errors.description}
+                  </p>
                 )}
               </div>
 

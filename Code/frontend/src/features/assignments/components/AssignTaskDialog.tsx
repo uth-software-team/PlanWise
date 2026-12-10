@@ -7,6 +7,8 @@ import { RefreshCw, Send } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
+import { Textarea } from '@/components/ui/textarea'
 import { FormAlert, FormField } from '@/features/auth/components/FormField'
 import { useCurrentUser } from '@/features/auth/session'
 import type { GroupMember } from '@/features/groups/api/groupsApi'
@@ -23,7 +25,6 @@ import {
 } from '@/features/groups/groupTaskContent'
 import { deadlineFromInput, resolveTaskTimeZone } from '@/features/tasks/taskTime'
 import { ApiError } from '@/lib/apiClient'
-import { cn } from '@/lib/utils'
 
 import {
   assignableMembers,
@@ -308,7 +309,7 @@ export function AssignTaskDialog({
       title={t('assignTaskDialog.giaoViecMoi')}
       description={t('assignTaskDialog.taoCongViecChoNhom')}
     >
-      <div className="max-h-[75vh] overflow-y-auto pr-1">
+      <div>
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <FormAlert message={formError} />
           {unconfirmed && (
@@ -360,21 +361,23 @@ export function AssignTaskDialog({
                   {codePointCount(descriptionText.trim())}/{GROUP_TASK_DESCRIPTION_MAX}
                 </span>
               </div>
-              <textarea
+              <Textarea
                 id="assign-description"
                 rows={3}
                 value={descriptionText}
                 placeholder={t('assignTaskDialog.moTaChiTietYeu')}
                 aria-invalid={errors.description ? true : undefined}
-                onChange={(event) => setField('description', event.target.value)}
-                className={cn(
-                  'w-full rounded-md border border-muted-foreground/70 bg-background p-3 text-sm text-foreground outline-none',
-                  'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring',
-                  errors.description && 'border-destructive',
+                aria-describedby={fieldDescribedBy(
+                  'assign-description',
+                  undefined,
+                  errors.description,
                 )}
+                onChange={(event) => setField('description', event.target.value)}
               />
               {errors.description && (
-                <p className="text-sm text-destructive">{errors.description}</p>
+                <p id={fieldErrorId('assign-description')} className="text-sm text-destructive">
+                  {errors.description}
+                </p>
               )}
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

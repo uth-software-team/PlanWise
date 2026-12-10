@@ -193,8 +193,9 @@ function NotificationList() {
               {t('common.reload')}
             </Button>
             <Button
+              variant="brand"
               type="button"
-              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-5 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              className="h-11 rounded-full px-5 font-semibold"
               disabled={markingAll || !unread}
               onClick={() => void markAll()}
             >

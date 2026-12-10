@@ -45,6 +45,8 @@ import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 
+import { NeedsReplyCard } from './NeedsReplyCard'
+
 type LoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
@@ -216,10 +218,7 @@ export function DashboardPage() {
               />
               {t('common.reload')}
             </Button>
-            <Button
-              asChild
-              className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
-            >
+            <Button variant="brand" asChild className="rounded-full">
               <Link to="/tasks">
                 <ListTodo aria-hidden="true" className="size-4" />
                 {t('dashboard.quickActions.tasks')}
@@ -228,6 +227,8 @@ export function DashboardPage() {
           </>
         }
       />
+
+      <NeedsReplyCard />
 
       {state.status === 'loading' && (
         <div

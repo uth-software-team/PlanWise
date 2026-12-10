@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -116,6 +117,12 @@ public class AvailabilityService implements AvailabilityApi {
         return ruleRepository.existsByUserIdAndActiveTrue(userId);
     }
 
+    /**
+     * Available time in {@code [start, end)}: each active rule on each local date of the user's timezone, cut to the
+     * user's daily planning window (SCH-PW: the scheduler only places work in availability ∩ planning window). Every
+     * caller (Generate, Confirm/edit checks, alternatives, manual placement, conflict re-checks, AI free time, group
+     * common times) therefore sees the same time. A user view without a window (test doubles) is not limited.
+     */
     @Override
     @Transactional(readOnly = true)
     public List<TimeRange> availableIntervals(Long userId, Instant start, Instant end) {
@@ -128,7 +135,11 @@ public class AvailabilityService implements AvailabilityApi {
             return List.of();
         }
 
-        ZoneId userZone = resolveUserZone(userId);
+        Optional<UserSummary> user = findUser(userId);
+        ZoneId userZone = zoneOf(user);
+        LocalTime windowStart = user.map(UserSummary::planningStart).orElse(null);
+        LocalTime windowEnd = user.map(UserSummary::planningEnd).orElse(null);
+        boolean limited = windowStart != null && windowEnd != null && windowStart.isBefore(windowEnd);
         Map<Integer, List<AvailabilityRuleEntity>> rulesByDay = activeRules.stream()
                 .collect(Collectors.groupingBy(r -> r.getDayOfWeek().intValue()));
 
@@ -142,8 +153,18 @@ public class AvailabilityService implements AvailabilityApi {
                 continue;
             }
             for (AvailabilityRuleEntity rule : dayRules) {
-                Instant ruleStart = ZonedDateTime.of(date, rule.getStartTime(), userZone).toInstant();
-                Instant ruleEnd = ZonedDateTime.of(date, rule.getEndTime(), userZone).toInstant();
+                LocalTime from = rule.getStartTime();
+                LocalTime to = rule.getEndTime();
+                if (limited) {
+                    // Same local date on both sides, so the cut is a plain wall-clock intersection.
+                    from = from.isBefore(windowStart) ? windowStart : from;
+                    to = to.isAfter(windowEnd) ? windowEnd : to;
+                    if (!from.isBefore(to)) {
+                        continue;
+                    }
+                }
+                Instant ruleStart = ZonedDateTime.of(date, from, userZone).toInstant();
+                Instant ruleEnd = ZonedDateTime.of(date, to, userZone).toInstant();
 
                 Instant clippedStart = ruleStart.isAfter(start) ? ruleStart : start;
                 Instant clippedEnd = ruleEnd.isBefore(end) ? ruleEnd : end;
@@ -177,12 +198,13 @@ public class AvailabilityService implements AvailabilityApi {
         }
     }
 
-    private ZoneId resolveUserZone(Long userId) {
+    private Optional<UserSummary> findUser(Long userId) {
         UserApi userApi = userApiProvider.getIfAvailable();
-        if (userApi == null) {
-            return ZoneId.of(DateUtils.DEFAULT_TIMEZONE);
-        }
-        return userApi.findById(userId)
+        return userApi == null ? Optional.empty() : userApi.findById(userId);
+    }
+
+    private static ZoneId zoneOf(Optional<UserSummary> user) {
+        return user
                 .map(UserSummary::timezone)
                 .filter(DateUtils::isValidTimezone)
                 .map(ZoneId::of)

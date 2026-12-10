@@ -1,8 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import i18n from 'i18next'
 import { useId, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { toZonedLocalInput } from '@/lib/zoned-time'
 import { defaultGenerateWindow, resolveFormInput, type FormInput } from '../calendarTime'
@@ -13,6 +16,8 @@ interface GenerateScheduleModalProps {
   onOpenChange: (open: boolean) => void
   isSubmitting: boolean
   errorMessage: string | null
+  /** The server refused with NO_AVAILABILITY_RULE: the error links to the availability rules (Phase 3, 3.1). */
+  needsRules?: boolean
   /** The account's IANA zone: the window is read and shown in it, never in the browser zone. */
   timeZone: string
   focusFallback?: () => HTMLElement | null
@@ -43,6 +48,7 @@ export function GenerateScheduleModal({
   onOpenChange,
   isSubmitting,
   errorMessage,
+  needsRules = false,
   timeZone,
   focusFallback,
   onSubmit,
@@ -117,43 +123,47 @@ export function GenerateScheduleModal({
             className="flex items-start gap-2.5 rounded-lg border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground"
           >
             <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-            <div>{localError ?? errorMessage}</div>
+            <div className="space-y-1">
+              <p>{localError ?? errorMessage}</p>
+              {!localError && needsRules && (
+                <Link
+                  to="/settings#availability"
+                  className="rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {t('schedulingSetup.themQuyTacRanh')}
+                </Link>
+              )}
+            </div>
           </div>
         )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="min-w-0">
-            <label
-              htmlFor={startId}
-              className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-            >
+            <Label htmlFor={startId} className="text-xs font-medium">
               {t('generateScheduleModal.thoiDiemBatDau')}
-            </label>
-            <input
+            </Label>
+            <Input
               id={startId}
+              className="mt-1"
               type="datetime-local"
               required
               value={windowStart}
               onChange={(e) => setWindowStart(e.target.value)}
-              className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <RepeatedNote input={resolveFormInput(windowStart, defaults.startIso, timeZone)} />
           </div>
 
           <div className="min-w-0">
-            <label
-              htmlFor={endId}
-              className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-            >
+            <Label htmlFor={endId} className="text-xs font-medium">
               {t('generateScheduleModal.thoiDiemKetThuc')}
-            </label>
-            <input
+            </Label>
+            <Input
               id={endId}
+              className="mt-1"
               type="datetime-local"
               required
               value={windowEnd}
               onChange={(e) => setWindowEnd(e.target.value)}
-              className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
             />
             <RepeatedNote input={resolveFormInput(windowEnd, defaults.endIso, timeZone)} />
           </div>
@@ -163,19 +173,16 @@ export function GenerateScheduleModal({
         </p>
 
         <div>
-          <label
-            htmlFor={taskFilterId}
-            className="block text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-          >
+          <Label htmlFor={taskFilterId} className="text-xs font-medium">
             {t('generateScheduleModal.idCongViecCuThe')}
-          </label>
-          <input
+          </Label>
+          <Input
             id={taskFilterId}
+            className="mt-1"
             type="text"
             placeholder={t('generateScheduleModal.viDu121520')}
             value={taskFilterRaw}
             onChange={(e) => setTaskFilterRaw(e.target.value)}
-            className="mt-1.5 w-full min-w-0 rounded-lg border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>
 

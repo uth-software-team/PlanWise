@@ -1,20 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { NavLink } from 'react-router-dom'
 
-import { MAIN_NAV, SECONDARY_NAV, type NavItem } from '@/app/nav'
+import { MAIN_NAV, SECONDARY_NAV, navLabel, type NavItem } from '@/app/nav'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
-
-const NAV_KEY_BY_PATH: Record<string, string> = {
-  '/overview': 'nav.overview',
-  '/tasks': 'nav.tasks',
-  '/schedule': 'nav.schedule',
-  '/groups': 'nav.groups',
-  '/ai': 'nav.ai',
-  '/notifications': 'nav.notifications',
-  '/settings': 'nav.settings',
-}
 
 type SidebarNavProps = {
   /** Called after a link is chosen, e.g. to close the mobile sheet. */
@@ -22,9 +12,9 @@ type SidebarNavProps = {
 }
 
 function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
-  const { t } = useTranslation()
+  useTranslation() // re-render on a language change (navLabel reads the i18next singleton)
   const Icon = item.icon
-  const label = t(NAV_KEY_BY_PATH[item.path] ?? item.label, { defaultValue: item.label })
+  const label = navLabel(item)
 
   return (
     <NavLink

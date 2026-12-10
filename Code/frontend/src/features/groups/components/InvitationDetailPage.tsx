@@ -169,7 +169,8 @@ function InvitationDetail({ invitationId }: { invitationId: number | null }) {
         {pending && !isLeaderView && (
           <div className="mt-6 flex flex-wrap gap-3">
             <Button
-              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-6 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              variant="brand"
+              className="h-11 rounded-full px-6 font-semibold"
               disabled={busy}
               onClick={() => void run(acceptCurrent)}
             >

@@ -249,8 +249,9 @@ function ProfileForm({ user }: { user: UserResponse }) {
       <FormAlert message={formError} />
       <div className="flex flex-wrap items-center gap-4">
         <Button
+          variant="brand"
           type="submit"
-          className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-6 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+          className="h-11 rounded-full px-6 font-semibold"
           disabled={submitting}
         >
           {submitting ? t('settings.saving') : t('settings.saveChanges')}

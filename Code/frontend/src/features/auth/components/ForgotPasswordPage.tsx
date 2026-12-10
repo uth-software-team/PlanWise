@@ -82,8 +82,9 @@ export function ForgotPasswordPage() {
         />
         <FormAlert message={formError} />
         <Button
+          variant="brand"
           type="submit"
-          className="h-12 w-full rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-base font-semibold text-white shadow-md shadow-primary/25 hover:opacity-95"
+          className="h-12 w-full rounded-full text-base font-semibold shadow-md shadow-primary/25"
           disabled={submitting}
         >
           {submitting

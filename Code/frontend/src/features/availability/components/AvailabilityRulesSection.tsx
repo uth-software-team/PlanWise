@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { cn } from '@/lib/utils'
 import {
@@ -396,7 +397,7 @@ export function AvailabilityRulesSection() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>
+              <Label id="avail-rule-days-label">
                 {t('availabilityRulesSection.ngayTrongTuan')}{' '}
                 <span className="text-destructive">*</span>
               </Label>
@@ -421,7 +422,16 @@ export function AvailabilityRulesSection() {
               )}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
+            <div
+              role="group"
+              aria-labelledby="avail-rule-days-label"
+              aria-describedby={fieldDescribedBy(
+                'avail-rule-days',
+                undefined,
+                formErrors.dayOfWeek,
+              )}
+              className="grid grid-cols-7 gap-1.5"
+            >
               {DAY_OF_WEEK_OPTIONS.map((day) => {
                 const isSelected = selectedDays.includes(day.value)
                 return (
@@ -443,7 +453,9 @@ export function AvailabilityRulesSection() {
               })}
             </div>
             {formErrors.dayOfWeek && (
-              <p className="text-sm text-destructive">{formErrors.dayOfWeek}</p>
+              <p id={fieldErrorId('avail-rule-days')} className="text-sm text-destructive">
+                {formErrors.dayOfWeek}
+              </p>
             )}
           </div>
 
@@ -455,6 +467,12 @@ export function AvailabilityRulesSection() {
               </Label>
               <Input
                 id="avail-rule-start"
+                aria-invalid={formErrors.startTime || formErrors.timeRange ? true : undefined}
+                aria-describedby={fieldDescribedBy(
+                  'avail-rule-time',
+                  undefined,
+                  formErrors.timeRange ?? formErrors.startTime ?? formErrors.endTime,
+                )}
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
@@ -468,6 +486,12 @@ export function AvailabilityRulesSection() {
               </Label>
               <Input
                 id="avail-rule-end"
+                aria-invalid={formErrors.endTime || formErrors.timeRange ? true : undefined}
+                aria-describedby={fieldDescribedBy(
+                  'avail-rule-time',
+                  undefined,
+                  formErrors.timeRange ?? formErrors.startTime ?? formErrors.endTime,
+                )}
                 type="time"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
@@ -476,7 +500,7 @@ export function AvailabilityRulesSection() {
           </div>
 
           {(formErrors.timeRange || formErrors.startTime || formErrors.endTime) && (
-            <p className="text-sm text-destructive">
+            <p id={fieldErrorId('avail-rule-time')} className="text-sm text-destructive">
               {formErrors.timeRange ?? formErrors.startTime ?? formErrors.endTime}
             </p>
           )}

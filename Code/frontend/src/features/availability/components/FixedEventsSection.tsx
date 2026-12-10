@@ -18,6 +18,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
 import { useCurrentUser } from '@/features/auth/session'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { fromZonedLocalInput, isValidTimeZone, toZonedLocalInput } from '@/lib/zoned-time'
@@ -425,7 +427,7 @@ export function FixedEventsSection() {
         description={t('fixedEventsSection.thietLapSuKienLap')}
         focusFallback={() => headingRef.current}
       >
-        <div className="max-h-[75vh] overflow-y-auto pr-1">
+        <div>
           <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-4" noValidate>
             {formSubmitError && (
               <div
@@ -443,23 +445,38 @@ export function FixedEventsSection() {
               </Label>
               <Input
                 id="fixed-event-title"
+                aria-invalid={formErrors.title ? true : undefined}
+                aria-describedby={fieldDescribedBy(
+                  'fixed-event-title',
+                  undefined,
+                  formErrors.title,
+                )}
                 value={title}
                 maxLength={255}
                 placeholder={t('fixedEventsSection.viDuHopNhomKham')}
                 onChange={(e) => setTitle(e.target.value)}
               />
-              {formErrors.title && <p className="text-sm text-destructive">{formErrors.title}</p>}
+              {formErrors.title && (
+                <p id={fieldErrorId('fixed-event-title')} className="text-sm text-destructive">
+                  {formErrors.title}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
-              <Label>
+              <Label id="fixed-event-recurrence-label">
                 {t('fixedEventsSection.kieuLapLai')} <span className="text-destructive">*</span>
               </Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div
+                role="group"
+                aria-labelledby="fixed-event-recurrence-label"
+                className="grid grid-cols-2 gap-2"
+              >
                 {(['WEEKLY', 'ONCE'] as const).map((type) => (
                   <button
                     key={type}
                     type="button"
+                    aria-pressed={recurrenceType === type}
                     onClick={() => {
                       setRecurrenceType(type)
                       setFormErrors({})
@@ -509,6 +526,12 @@ export function FixedEventsSection() {
                     </Label>
                     <Input
                       id="fixed-event-start-time"
+                      aria-invalid={formErrors.startTime || formErrors.timeRange ? true : undefined}
+                      aria-describedby={fieldDescribedBy(
+                        'fixed-event-time',
+                        undefined,
+                        formErrors.timeRange ?? formErrors.startTime ?? formErrors.endTime,
+                      )}
                       type="time"
                       value={startTime}
                       onChange={(e) => setStartTime(e.target.value)}
@@ -521,6 +544,12 @@ export function FixedEventsSection() {
                     </Label>
                     <Input
                       id="fixed-event-end-time"
+                      aria-invalid={formErrors.endTime || formErrors.timeRange ? true : undefined}
+                      aria-describedby={fieldDescribedBy(
+                        'fixed-event-time',
+                        undefined,
+                        formErrors.timeRange ?? formErrors.startTime ?? formErrors.endTime,
+                      )}
                       type="time"
                       value={endTime}
                       onChange={(e) => setEndTime(e.target.value)}
@@ -528,7 +557,7 @@ export function FixedEventsSection() {
                   </div>
                 </div>
                 {(formErrors.timeRange || formErrors.startTime || formErrors.endTime) && (
-                  <p className="text-sm text-destructive">
+                  <p id={fieldErrorId('fixed-event-time')} className="text-sm text-destructive">
                     {formErrors.timeRange ?? formErrors.startTime ?? formErrors.endTime}
                   </p>
                 )}
@@ -548,6 +577,14 @@ export function FixedEventsSection() {
                     </Label>
                     <Input
                       id="fixed-event-start-at"
+                      aria-invalid={
+                        formErrors.startAt || formErrors.instantRange ? true : undefined
+                      }
+                      aria-describedby={fieldDescribedBy(
+                        'fixed-event-instant',
+                        undefined,
+                        formErrors.instantRange ?? formErrors.startAt ?? formErrors.endAt,
+                      )}
                       type="datetime-local"
                       value={startAtLocal}
                       onChange={(e) => setStartAtLocal(e.target.value)}
@@ -560,6 +597,12 @@ export function FixedEventsSection() {
                     </Label>
                     <Input
                       id="fixed-event-end-at"
+                      aria-invalid={formErrors.endAt || formErrors.instantRange ? true : undefined}
+                      aria-describedby={fieldDescribedBy(
+                        'fixed-event-instant',
+                        undefined,
+                        formErrors.instantRange ?? formErrors.startAt ?? formErrors.endAt,
+                      )}
                       type="datetime-local"
                       value={endAtLocal}
                       onChange={(e) => setEndAtLocal(e.target.value)}
@@ -567,7 +610,7 @@ export function FixedEventsSection() {
                   </div>
                 </div>
                 {(formErrors.instantRange || formErrors.startAt || formErrors.endAt) && (
-                  <p className="text-sm text-destructive">
+                  <p id={fieldErrorId('fixed-event-instant')} className="text-sm text-destructive">
                     {formErrors.instantRange ?? formErrors.startAt ?? formErrors.endAt}
                   </p>
                 )}
@@ -581,6 +624,12 @@ export function FixedEventsSection() {
                 </Label>
                 <Input
                   id="fixed-event-eff-from"
+                  aria-invalid={formErrors.effectiveRange ? true : undefined}
+                  aria-describedby={fieldDescribedBy(
+                    'fixed-event-eff',
+                    undefined,
+                    formErrors.effectiveRange,
+                  )}
                   type="date"
                   value={effectiveFrom}
                   onChange={(e) => setEffectiveFrom(e.target.value)}
@@ -592,6 +641,12 @@ export function FixedEventsSection() {
                 </Label>
                 <Input
                   id="fixed-event-eff-until"
+                  aria-invalid={formErrors.effectiveRange ? true : undefined}
+                  aria-describedby={fieldDescribedBy(
+                    'fixed-event-eff',
+                    undefined,
+                    formErrors.effectiveRange,
+                  )}
                   type="date"
                   value={effectiveUntil}
                   onChange={(e) => setEffectiveUntil(e.target.value)}
@@ -599,18 +654,19 @@ export function FixedEventsSection() {
               </div>
             </div>
             {formErrors.effectiveRange && (
-              <p className="text-sm text-destructive">{formErrors.effectiveRange}</p>
+              <p id={fieldErrorId('fixed-event-eff')} className="text-sm text-destructive">
+                {formErrors.effectiveRange}
+              </p>
             )}
 
             <div className="space-y-1.5">
               <Label htmlFor="fixed-event-note">{t('fixedEventsSection.ghiChuRiengTu')}</Label>
-              <textarea
+              <Textarea
                 id="fixed-event-note"
                 rows={2}
                 value={note}
                 placeholder={t('fixedEventsSection.ghiChuCaNhanChi')}
                 onChange={(e) => setNote(e.target.value)}
-                className="w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
 

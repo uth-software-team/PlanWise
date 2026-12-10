@@ -3,7 +3,7 @@ import { ChevronRight, Menu } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, Outlet, useLocation } from 'react-router-dom'
 
-import { findNavItem } from '@/app/nav'
+import { DEFAULT_APP_PATH, breadcrumbRootKey, findNavItem, navLabel } from '@/app/nav'
 import { BrandMark } from '@/app/layouts/BrandMark'
 import { SidebarNav } from '@/app/layouts/SidebarNav'
 import { UserMenu } from '@/app/layouts/UserMenu'
@@ -19,25 +19,13 @@ import {
 } from '@/components/ui/sheet'
 import { NotificationBell } from '@/features/notifications/components/NotificationBell'
 
-const NAV_KEY_BY_PATH: Record<string, string> = {
-  '/overview': 'nav.overview',
-  '/tasks': 'nav.tasks',
-  '/schedule': 'nav.schedule',
-  '/groups': 'nav.groups',
-  '/ai': 'nav.ai',
-  '/notifications': 'nav.notifications',
-  '/settings': 'nav.settings',
-}
-
 /** Signed-in shell: sidebar on md+ screens, slide-out sheet on small screens. */
 export function AppLayout() {
   const { t } = useTranslation()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const { pathname } = useLocation()
   const current = findNavItem(pathname)
-  const currentLabel = current
-    ? t(NAV_KEY_BY_PATH[current.path] ?? current.label, { defaultValue: current.label })
-    : t('common.appName')
+  const currentLabel = current ? navLabel(current) : t('common.appName')
 
   return (
     <div className="min-h-svh bg-background text-foreground">
@@ -50,7 +38,7 @@ export function AppLayout() {
 
       <aside className="fixed inset-y-0 left-0 hidden w-64 flex-col border-r border-border bg-card px-4 py-6 md:flex">
         <Link
-          to="/tasks"
+          to={DEFAULT_APP_PATH}
           aria-label={t('common.homeLink')}
           className="mb-8 rounded-xl px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
         >
@@ -86,7 +74,7 @@ export function AppLayout() {
           <nav aria-label={t('common.breadcrumb')} className="min-w-0">
             <ol className="flex min-w-0 items-center gap-2 text-sm">
               <li className="hidden shrink-0 text-muted-foreground sm:block">
-                {t('common.personalSpace')}
+                {t(breadcrumbRootKey(pathname))}
               </li>
               <li aria-hidden="true" className="hidden shrink-0 text-muted-foreground sm:block">
                 <ChevronRight className="size-4" />

@@ -6,6 +6,8 @@ import { CalendarPlus, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { fieldDescribedBy, fieldErrorId } from '@/components/ui/field'
+import { Textarea } from '@/components/ui/textarea'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { resolveFormInput, validateManualRange } from '@/features/schedule/calendarTime'
 import { toZonedLocalInput } from '@/lib/zoned-time'
@@ -244,7 +246,7 @@ export function TaskFormDialog({
       }
       focusFallback={focusFallback}
     >
-      <div className="max-h-[75vh] overflow-y-auto pr-1">
+      <div>
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
           {formError && (
             <div
@@ -284,16 +286,23 @@ export function TaskFormDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="task-form-description">{t('taskFormDialog.moTa')}</Label>
-            <textarea
+            <Textarea
               id="task-form-description"
               rows={3}
               value={description}
               placeholder={t('taskFormDialog.ghiChuChiTietHoac')}
+              aria-invalid={fieldErrors.description ? true : undefined}
+              aria-describedby={fieldDescribedBy(
+                'task-form-description',
+                undefined,
+                fieldErrors.description,
+              )}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-md border border-muted-foreground/70 bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             {fieldErrors.description && (
-              <p className="text-sm text-destructive">{fieldErrors.description}</p>
+              <p id={fieldErrorId('task-form-description')} className="text-sm text-destructive">
+                {fieldErrors.description}
+              </p>
             )}
           </div>
 

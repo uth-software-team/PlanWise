@@ -285,4 +285,54 @@ class SchedulingEngineTest {
 
         assertEquals(first, second);
     }
+
+    // ---------- SCH-RND: a slot cut by "now" starts at the next quarter hour ----------
+
+    private static final Instant ODD_NOW = Instant.parse("2026-11-30T08:03:27.600995Z");
+
+    @Test
+    void aSlotCutByNowStartsAtTheNextQuarterHour() {
+        var result = engine.generate(List.of(task(1L, TaskPriority.HIGH, FAR_DEADLINE, 60)), Map.of(),
+                List.of(r("07:00", "10:00")), ZONE, ODD_NOW);
+
+        assertEquals(t("2026-11-30T08:15"), result.slots().get(0).startAt());
+        assertEquals(t("2026-11-30T09:15"), result.slots().get(0).endAt());
+    }
+
+    @Test
+    void theNextSessionStillFollowsWithoutAGap() {
+        var result = engine.generate(List.of(
+                        task(1L, TaskPriority.HIGH, FAR_DEADLINE, 50),
+                        task(2L, TaskPriority.MEDIUM, FAR_DEADLINE, 30)), Map.of(),
+                List.of(r("07:00", "12:00")), ZONE, ODD_NOW);
+
+        assertEquals(t("2026-11-30T08:15"), result.slots().get(0).startAt());
+        assertEquals(t("2026-11-30T09:05"), result.slots().get(1).startAt(), "back-to-back, not rounded again");
+    }
+
+    @Test
+    void aSlotStartingBetweenNowAndTheQuarterHourAlsoWaitsForIt() {
+        var result = engine.generate(List.of(task(1L, TaskPriority.HIGH, FAR_DEADLINE, 30)), Map.of(),
+                List.of(r("08:10", "10:00")), ZONE, ODD_NOW);
+
+        assertEquals(t("2026-11-30T08:15"), result.slots().get(0).startAt());
+    }
+
+    @Test
+    void theRoundedStartCanLeaveATightSlotTooShort() {
+        // From 08:03:27 a 60-minute session would end 09:03 inside the slot; from 08:15 it would end 09:15 > 09:10.
+        var result = engine.generate(List.of(task(1L, TaskPriority.HIGH, FAR_DEADLINE, 60)), Map.of(),
+                List.of(r("07:00", "09:10")), ZONE, ODD_NOW);
+
+        assertTrue(result.slots().isEmpty());
+        assertEquals(UnscheduledReason.INSUFFICIENT_TIME, result.unscheduled().get(0).reason());
+    }
+
+    @Test
+    void slotsStartingLaterKeepTheirOwnStart() {
+        var result = engine.generate(List.of(task(1L, TaskPriority.HIGH, FAR_DEADLINE, 30)), Map.of(),
+                List.of(r("09:10", "10:00")), ZONE, ODD_NOW);
+
+        assertEquals(t("2026-11-30T09:10"), result.slots().get(0).startAt(), "rule/fixed boundaries are not rounded");
+    }
 }

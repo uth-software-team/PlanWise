@@ -7,7 +7,7 @@ import { ArrowLeft, Check, Eye, RefreshCw, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { CONTROL_CLASS } from '@/features/ai/fieldStyles'
+import { Textarea } from '@/components/ui/textarea'
 import { useCurrentUser } from '@/features/auth/session'
 import { GroupDialog } from '@/features/groups/components/GroupDialog'
 import { GroupTaskDetailDialog } from '@/features/groups/components/GroupTaskDetailDialog'
@@ -436,9 +436,9 @@ function PendingInbox() {
         >
           <div className="space-y-2">
             <Label htmlFor="decline-reason">{t('pendingAssignmentsPage.lyDoTuChoi')}</Label>
-            <textarea
+            <Textarea
+              className="min-h-24"
               id="decline-reason"
-              className={`${CONTROL_CLASS} min-h-24`}
               value={reason}
               disabled={targetBusy}
               aria-invalid={dialogError ? true : undefined}

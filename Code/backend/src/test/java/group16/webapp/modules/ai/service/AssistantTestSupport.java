@@ -117,8 +117,10 @@ abstract class AssistantTestSupport {
 	// ---------- seeding ----------
 
 	User user(String name, String timezone) {
-		return userRepository.save(new User(name + "-" + UUID.randomUUID() + "@example.com", "$2a$10$hash", name,
-				timezone));
+		User user = new User(name + "-" + UUID.randomUUID() + "@example.com", "$2a$10$hash", name, timezone);
+		// Whole-day planning window: these tests declare hours outside the 08:00-18:00 default (SCH-PW).
+		user.updatePlanningWindow(LocalTime.MIDNIGHT, LocalTime.of(23, 59, 59));
+		return userRepository.save(user);
 	}
 
 	TaskEntity task(User owner, Long groupId, String title, TaskPriority priority, Instant deadline, int minutes) {
