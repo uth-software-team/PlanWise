@@ -217,7 +217,7 @@ Owner: TV1 + TV4. Liên quan: leader chỉ thấy khoảng BUSY/FREE; không l�
 
 Owner: TV1. Liên quan: D19 (`Code/backend/CLAUDE.md`), Q1–Q14 của design "Task Hierarchy v4". Luồng bổ sung sau release v1.0.0, **không** thuộc gate 6 luồng ở [mục 9](#9-tiêu-chí-gate-it-gate-11-30).
 Quy tắc chính: cha và con cùng phạm vi (cùng chủ, việc cá nhân; hoặc cùng nhóm); tối đa 64 cấp; tiến độ cha = hoàn thành / (tổng − đã hủy), tính khi đọc, không lưu; hủy hết việc con thì `percent` = null và cha chỉ còn đường hủy (Q2); cha COMPLETED/CANCELLED khóa việc con trực tiếp (Q11); việc là cha không được xếp lịch; dashboard chỉ đếm việc lá (Q6).
-Điều kiện trước: đăng nhập A; luồng 4 bước 4.1–4.2 xong (A là LEADER, B là MEMBER); `develop` có T03–T07c (#150–#162) và T08a (`feature/task-hierarchy-nullable-contract`).
+Điều kiện trước: đăng nhập A; luồng 4 bước 4.1–4.2 xong (A là LEADER, B là MEMBER); `develop` có T03–T08a (#150–#164).
 
 | # | Thao tác (UI) | Kết quả mong đợi | KQ | Ghi chú |
 |---|---|---|---|---|
