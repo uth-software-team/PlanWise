@@ -4,7 +4,7 @@
 //
 //   npm run check:theme
 //     TH1–TH8 theme behaviour, TC contrast of every token pair (light + dark), TC-cta/TS-cta brand button,
-//     TS-lang language switcher tokens, TL logo consistency.
+//     TS-lang language switcher tokens, TS-input/TS-height shared form controls, TL logo consistency.
 import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -451,6 +451,45 @@ await check(
     assert(!/\bbg-white\b/.test(text), 'LanguageSwitcher.tsx still uses bg-white')
   },
 )
+
+// ---------- TS: shared form controls (UI/UX audit Phase 2, A11Y-05/UI-02) ----------
+
+await check(
+  'TS-input',
+  'text inputs/textareas use components/ui Input/Textarea (raw <input> only for checkbox/radio)',
+  () => {
+    const offenders = []
+    for (const rel of readdirSync(`${ROOT}/src`, { recursive: true })) {
+      const file = String(rel).replaceAll('\\', '/')
+      if (!file.endsWith('.tsx') || file.startsWith('components/ui/')) continue
+      // Drop comment lines (JSDoc, //, {/* */}) so prose like `<input type="time">` is not a match.
+      const text = readFileSync(`${ROOT}/src/${file}`, 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\/\*|\*|\{\/\*)/.test(line))
+        .join('\n')
+      if (/<textarea\b/.test(text)) offenders.push(`${file} (<textarea>)`)
+      // JSX inputs are self-closing; attributes may contain `=>`, so scan to the `/>`.
+      for (const match of text.matchAll(/<input\b[\s\S]*?\/>/g)) {
+        if (!/\btype="(checkbox|radio)"/.test(match[0])) offenders.push(`${file} (<input>)`)
+      }
+    }
+    assert(offenders.length === 0, [...new Set(offenders)].join(', '))
+  },
+)
+
+await check('TS-height', 'Input and NativeSelect share one control height (h-11 md:h-10)', () => {
+  const input = readFileSync(`${ROOT}/src/components/ui/input.tsx`, 'utf8')
+  const select = readFileSync(`${ROOT}/src/components/ui/native-select.tsx`, 'utf8')
+  const selectDefault = select.match(/default:\s*'([^']+)'/)
+  assert(selectDefault, 'native-select.tsx has no default size')
+  for (const [name, classes] of [
+    ['Input', input],
+    ['NativeSelect default', selectDefault[1]],
+  ]) {
+    assert(/(^|[\s'])h-11(\s|')/.test(classes), `${name} is not h-11`)
+    assert(/\bmd:h-10\b/.test(classes), `${name} is not md:h-10`)
+  }
+})
 
 // ---------- TL: one logo ----------
 

@@ -48,7 +48,8 @@ import {
   type DraftErrors,
   type DraftForm,
 } from '../draft'
-import { CONTROL_CLASS, describedBy } from '../fieldStyles'
+import { fieldDescribedBy } from '@/components/ui/field'
+import { Textarea } from '@/components/ui/textarea'
 import { TaskDraftForm } from './TaskDraftForm'
 
 type SendState =
@@ -427,14 +428,14 @@ export function AiAssistantPage() {
 
           <div className="space-y-2">
             <Label htmlFor="ai-text">{t('aiAssistantPage.cauHoi')}</Label>
-            <textarea
+            <Textarea
+              className="min-h-24"
               id="ai-text"
               ref={textRef}
-              className={`${CONTROL_CLASS} min-h-24`}
               value={text}
               placeholder={t('aiAssistantPage.viDuThuSauMinh')}
               aria-invalid={textError ? true : undefined}
-              aria-describedby={describedBy('ai-text', textHint, textError ?? undefined)}
+              aria-describedby={fieldDescribedBy('ai-text', textHint, textError ?? undefined)}
               onKeyDown={onKeyDown}
               onChange={(event) => {
                 setText(event.target.value)
