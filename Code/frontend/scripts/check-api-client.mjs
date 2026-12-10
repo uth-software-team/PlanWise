@@ -53,6 +53,9 @@
 //         (newest question kept, oldest whole pairs dropped at 20 messages / 12000 code points), the longest ADVICE answer
 //         sent back verbatim, 400 on the conversation → new conversation, 429/503 keep the session, complete answers only.
 //         Pure logic and requests; page rendering is a manual check.
+//     T42 scheduling setup card (UI/UX Phase 3, 3.1): rule/event counts, NO_AVAILABILITY_RULE link flag.
+//     T43 pending counts (UI/UX Phase 3, 3.2): exact GETs, counts read, failures hidden, account switch, newest wins.
+//     T44 group sections + breadcrumb (UI/UX Phase 3, 3.3–3.4): ?section= parsing, nav labels, collaboration root.
 //     T39 task hierarchy (T07a): root/children list filters (never both), subtask create with parentTaskId, move to
 //         root sends parentTaskId null, the six hierarchy 409 texts (not stale copies), drill-down/ancestor/candidate
 //         helpers. Requests and pure logic only; the page is a manual check.
@@ -11204,6 +11207,167 @@ async function unitChecks() {
         }
         expectEqual(ct.weekdayLabel('2026-12-07'), 'T2', 'vi weekday')
         expectEqual(ct.durationText(90 * 60_000), '1 giờ 30 phút', 'vi duration')
+      },
+    )
+
+    await check(
+      'T42',
+      'scheduling setup (UI/UX Phase 3, 3.1): active rules and fixed events counted, unreadable lists hidden',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        await load(server)
+        const m = await server.ssrLoadModule('/src/features/schedule/schedulingSetup.ts')
+        const none = m.setupStatus([{ id: 1, active: false }], [])
+        expectEqual(none?.activeRules, 0, 'switched-off rule not counted')
+        expectEqual(none?.needsRules, true, 'no active rule → warning')
+        const some = m.setupStatus(
+          [{ id: 1, active: true }, { id: 2 }, { id: 3, active: false }, null],
+          [{ id: 9 }, { id: 10 }],
+        )
+        expectEqual(some?.activeRules, 2, 'active (or unspecified) rules counted, null skipped')
+        expectEqual(some?.fixedEvents, 2, 'fixed events counted')
+        expectEqual(some?.needsRules, false, 'active rule → no warning')
+        expectEqual(m.setupStatus(null, []), null, 'unreadable rules → hidden')
+        expectEqual(m.setupStatus([], { content: [] }), null, 'unreadable events → hidden')
+
+        // NO_AVAILABILITY_RULE from Generate flags the link to the rules; another error does not.
+        const { scheduleApi } = await load(server)
+        let latest = scheduleApi.INITIAL_SCHEDULE_STATE
+        const controller = scheduleApi.createScheduleController((next) => (latest = next))
+        const request = {
+          windowStart: '2026-12-10T01:00:00Z',
+          windowEnd: '2026-12-17T01:00:00Z',
+        }
+        useFakeFetch(() =>
+          json(422, { success: false, code: 'NO_AVAILABILITY_RULE', message: 'No rule' }),
+        )
+        expectEqual(await controller.generate(request), false, 'generate refused')
+        expectEqual(latest.generateNeedsRules, true, 'NO_AVAILABILITY_RULE → link shown')
+        expectEqual(
+          latest.generateError,
+          'Chưa có quy tắc thời gian rảnh nào. Hãy cấu hình khung giờ học/làm việc hàng tuần trước.',
+          'NO_AVAILABILITY_RULE text',
+        )
+        controller.dismiss('generateError')
+        expectEqual(latest.generateNeedsRules, false, 'dismiss clears the link')
+        useFakeFetch(() => json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' }))
+        await controller.generate(request)
+        expectEqual(latest.generateNeedsRules, false, 'other error → no link')
+      },
+    )
+
+    await check(
+      'T43',
+      'pending counts (UI/UX Phase 3, 3.2): exact GETs, list length / totalElements, failures hidden, account switch and newest refresh win',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        await load(server)
+        const m = await server.ssrLoadModule('/src/features/groups/pendingCountsStore.ts')
+        expectEqual(m.readAssignmentCount([{ id: 1 }, { id: 2 }]), 2, 'assignment list length')
+        expectEqual(m.readAssignmentCount({ content: [] }), null, 'assignment non-list')
+        expectEqual(m.readInvitationCount({ totalElements: 4, content: [] }), 4, 'totalElements')
+        expectEqual(m.readInvitationCount({ totalElements: -1 }), null, 'negative total')
+        expectEqual(m.readInvitationCount({ totalElements: 1.5 }), null, 'fractional total')
+        expectEqual(m.readInvitationCount([]), null, 'missing total')
+
+        const page = (total) =>
+          json(200, {
+            success: true,
+            data: {
+              content: [],
+              page: 0,
+              size: 1,
+              totalElements: total,
+              totalPages: 1,
+              last: true,
+            },
+          })
+        useFakeFetch((req) =>
+          req.url.includes('/assignments')
+            ? json(200, { success: true, data: [{ id: 1 }, { id: 2 }, { id: 3 }] })
+            : page(5),
+        )
+        expectEqual(await m.refreshPendingCounts(), 'ok', 'refresh')
+        expectEqual(calls.length, 2, 'two GETs')
+        expectEqual(
+          calls.some((c) => c.url === '/api/v1/assignments?status=PENDING' && c.method === 'GET'),
+          true,
+          'assignments GET',
+        )
+        expectEqual(
+          calls.some((c) => c.url === '/api/v1/group-invitations?status=PENDING&page=0&size=1'),
+          true,
+          'invitations GET (size 1)',
+        )
+        expectEqual(m.pendingCountsFor('fake-a').assignments, 3, 'assignments count')
+        expectEqual(m.pendingCountsFor('fake-a').invitations, 5, 'invitations count')
+        expectEqual(m.pendingCountsFor('fake-b').assignments, null, 'other token sees nothing')
+
+        // One GET failing hides only its own count.
+        useFakeFetch((req) =>
+          req.url.includes('/assignments')
+            ? json(500, { success: false, code: 'INTERNAL_ERROR', message: 'x' })
+            : page(2),
+        )
+        await m.refreshPendingCounts()
+        expectEqual(m.pendingCountsFor('fake-a').assignments, null, 'failed count hidden')
+        expectEqual(m.pendingCountsFor('fake-a').invitations, 2, 'other count kept')
+
+        // A late answer for the previous account is dropped.
+        const gate = deferred()
+        useFakeFetch(() => gate.promise)
+        const late = m.refreshPendingCounts()
+        store.set(KEY, 'fake-b')
+        gate.release(page(9))
+        expectEqual(await late, 'stale', 'account switched meanwhile')
+        expectEqual(m.pendingCountsFor('fake-b').invitations, null, 'new account: nothing yet')
+        expectEqual(m.pendingCountsFor('fake-a').invitations, 2, 'old result untouched')
+
+        // The newest refresh wins over an older one that answers later.
+        const older = deferred()
+        let n = 0
+        useFakeFetch(() => (n++ < 2 ? older.promise : page(1)))
+        const first = m.refreshPendingCounts()
+        const second = m.refreshPendingCounts()
+        expectEqual(await second, 'ok', 'newest refresh')
+        older.release(page(7))
+        expectEqual(await first, 'stale', 'older refresh dropped')
+        expectEqual(m.pendingCountsFor('fake-b').invitations, 1, 'newest count kept')
+
+        store.delete(KEY)
+        expectEqual(await m.refreshPendingCounts(), 'signed-out', 'no token')
+        expectEqual(m.pendingCountsFor('fake-b').invitations, null, 'cleared on sign-out')
+      },
+    )
+
+    await check(
+      'T44',
+      'group sections and breadcrumb (UI/UX Phase 3, 3.3–3.4): ?section= parsing, other params kept, nav labels, collaboration root',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        await load(server)
+        const g = await server.ssrLoadModule('/src/features/groups/groupSections.ts')
+        expectEqual(g.parseSection(null), 'overview', 'missing → overview')
+        expectEqual(g.parseSection('bogus'), 'overview', 'unknown → overview')
+        expectEqual(g.parseSection('members'), 'members', 'known kept')
+        expectEqual(
+          g.withSection(new URLSearchParams('taskId=4'), 'tasks').toString(),
+          'taskId=4&section=tasks',
+          'set keeps other params',
+        )
+        expectEqual(
+          g.withSection(new URLSearchParams('section=events&x=1'), 'overview').toString(),
+          'x=1',
+          'overview removes the param',
+        )
+        const nav = await server.ssrLoadModule('/src/app/nav.ts')
+        expectEqual(nav.DEFAULT_APP_PATH, '/tasks', 'home stays /tasks (D3)')
+        expectEqual(nav.navLabel(nav.findNavItem('/events/3')), 'Sự kiện', '/events label')
+        expectEqual(nav.navLabel(nav.findNavItem('/groups/7')), 'Nhóm', 'group detail label')
+        expectEqual(nav.breadcrumbRootKey('/groups'), 'common.collabSpace', '/groups root')
+        expectEqual(nav.breadcrumbRootKey('/groups/7'), 'common.collabSpace', 'group detail root')
+        expectEqual(nav.breadcrumbRootKey('/groupsx'), 'common.personalSpace', 'prefix only')
+        expectEqual(nav.breadcrumbRootKey('/tasks'), 'common.personalSpace', 'personal root')
       },
     )
 

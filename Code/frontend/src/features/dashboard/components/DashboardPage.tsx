@@ -45,6 +45,8 @@ import { ApiError } from '@/lib/apiClient'
 import { getToken, subscribeToken } from '@/lib/auth-token'
 import { cn } from '@/lib/utils'
 
+import { NeedsReplyCard } from './NeedsReplyCard'
+
 type LoadState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
@@ -225,6 +227,8 @@ export function DashboardPage() {
           </>
         }
       />
+
+      <NeedsReplyCard />
 
       {state.status === 'loading' && (
         <div

@@ -421,6 +421,8 @@ export interface ScheduleState {
   sessionConflicts: ConflictErrorDto[]
   pageError: string | null
   generateError: string | null
+  /** The last Generate failed with NO_AVAILABILITY_RULE (the form links to the rules, Phase 3 3.1). */
+  generateNeedsRules: boolean
   sessionError: string | null
   earlyCompletePrompt: CompletableSession | null
   /** E2: selected draft session IDs to confirm. */
@@ -447,6 +449,7 @@ export const INITIAL_SCHEDULE_STATE: ScheduleState = {
   sessionConflicts: [],
   pageError: null,
   generateError: null,
+  generateNeedsRules: false,
   sessionError: null,
   earlyCompletePrompt: null,
   selectedSessionIds: [],
@@ -962,7 +965,7 @@ export function createScheduleController(
       } else if (field === 'manualNotice') {
         set({ manualNotice: null, manualWarnings: [] })
       } else {
-        set({ [field]: null })
+        set({ generateError: null, generateNeedsRules: false })
       }
     },
 
@@ -1136,15 +1139,18 @@ export function createScheduleController(
 
     generate: (request: GenerateScheduleRequest): Promise<boolean> =>
       act(
-        { generateError: null },
+        { generateError: null, generateNeedsRules: false },
         () => scheduleApi.generateProposal(request),
         rememberProposal,
-        (err) => ({
-          generateError:
-            err instanceof ApiError && err.code === 'NO_AVAILABILITY_RULE'
+        (err) => {
+          const needsRules = err instanceof ApiError && err.code === 'NO_AVAILABILITY_RULE'
+          return {
+            generateError: needsRules
               ? i18n.t('scheduleApi.chuaCoQuyTacThoi')
               : describeError(err, i18n.t('scheduleApi.khongTaoDuocDeXuat')),
-        }),
+            generateNeedsRules: needsRules,
+          }
+        },
       ),
 
     editSession: (

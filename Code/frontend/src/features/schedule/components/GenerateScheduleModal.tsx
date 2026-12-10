@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import i18n from 'i18next'
 import { useId, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { Sparkles, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,6 +16,8 @@ interface GenerateScheduleModalProps {
   onOpenChange: (open: boolean) => void
   isSubmitting: boolean
   errorMessage: string | null
+  /** The server refused with NO_AVAILABILITY_RULE: the error links to the availability rules (Phase 3, 3.1). */
+  needsRules?: boolean
   /** The account's IANA zone: the window is read and shown in it, never in the browser zone. */
   timeZone: string
   focusFallback?: () => HTMLElement | null
@@ -45,6 +48,7 @@ export function GenerateScheduleModal({
   onOpenChange,
   isSubmitting,
   errorMessage,
+  needsRules = false,
   timeZone,
   focusFallback,
   onSubmit,
@@ -119,7 +123,17 @@ export function GenerateScheduleModal({
             className="flex items-start gap-2.5 rounded-lg border border-destructive-border bg-destructive-soft p-3 text-sm text-destructive-soft-foreground"
           >
             <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-            <div>{localError ?? errorMessage}</div>
+            <div className="space-y-1">
+              <p>{localError ?? errorMessage}</p>
+              {!localError && needsRules && (
+                <Link
+                  to="/settings#availability"
+                  className="rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {t('schedulingSetup.themQuyTacRanh')}
+                </Link>
+              )}
+            </div>
           </div>
         )}
 
