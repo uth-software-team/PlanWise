@@ -3813,8 +3813,9 @@
       "TaskMoveRequest" : {
         "properties" : {
           "parentTaskId" : {
+            "description" : "New parent; null makes the task a root",
             "format" : "int64",
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "version" : {
             "format" : "int32",
@@ -3849,8 +3850,9 @@
             "type" : "boolean"
           },
           "percent" : {
+            "description" : "completed / (total - cancelled), rounded down; null when every child is CANCELLED",
             "format" : "int32",
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "total" : {
             "format" : "int32",
@@ -3873,8 +3875,9 @@
             "type" : "boolean"
           },
           "percent" : {
+            "description" : "completed / (total - cancelled), rounded down; null when every child is CANCELLED",
             "format" : "int32",
-            "type" : "integer"
+            "type" : [ "integer", "null" ]
           },
           "total" : {
             "format" : "int32",

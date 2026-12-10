@@ -117,7 +117,7 @@ const isCount = (value: unknown): value is number =>
 
 /**
  * A progress the backend sent with consistent fields, else null (shown as a leaf). `percent` is null exactly when
- * every child is CANCELLED (Q2); the generated type has no null, so it is read as unknown.
+ * every child is CANCELLED (Q2); it is read as unknown and checked against the counts.
  */
 export function toProgress(raw: ProgressSchema | null | undefined): GroupTaskProgress | null {
   if (!raw || typeof raw !== 'object') return null
