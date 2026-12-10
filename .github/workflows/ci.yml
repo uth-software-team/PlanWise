@@ -47,11 +47,15 @@ jobs:
           # 5 legacy squash titles (#26, #31, #77, #84, #89). Applies to release/1.0.0 -> main only.
           RELEASE_1_0_0_BASELINE: 8d7a7a16ed07c9a6ab36004b7bde59cb55f6f8e9
           # Squash titles already on develop that do not match the pattern, reviewed by TV1 for release/1.1.0
-          # (2026-12-10): #146 deaf646 "[PW-BE-<NNN>] fix: ...", #145 19e6c2b "Docs/project state cleanup".
-          # Skipped by full SHA only, and only for release/* -> main; every other commit is still checked.
+          # (2026-12-10): #146 deaf646 "[PW-BE-<NNN>] fix: ...", #145 19e6c2b "Docs/project state cleanup",
+          # #167 da9a2d4 "Fix/release 1 1 0 prep" (GitHub's default squash title for a multi-commit PR),
+          # #169 150f934 "Release/1.1.0" (release 1.1.0 squash-merged into main; reaches develop through PR-2).
+          # Skipped by full SHA only, and only for release/* -> main|develop; every other commit is still checked.
           RELEASE_REVIEWED_LEGACY_SHAS: >-
             deaf64626faf21dfebfe9ab86a5270ac77aa8076
             19e6c2befcbcb5ad0521b77b2bb927fb103da18a
+            da9a2d49c0d1de6d8278d9d76a36151445356d1a
+            150f93444495dedb6f6a6bd25f4090b1507ea13a
         run: |
           set -euo pipefail
           pattern='^(feat|fix|test|refactor|docs|chore|build)(\([a-z0-9-]+\))?!?: .{1,100}$'
@@ -67,7 +71,7 @@ jobs:
             echo "release/1.0.0 -> main: history up to $RELEASE_1_0_0_BASELINE was reviewed; checking newer commits only."
           fi
           skip=" "
-          if [[ "$HEAD_REF" =~ ^release/ && "$BASE_REF" == "main" ]]; then
+          if [[ "$HEAD_REF" =~ ^release/ && ( "$BASE_REF" == "main" || "$BASE_REF" == "develop" ) ]]; then
             skip=" $RELEASE_REVIEWED_LEGACY_SHAS "
           fi
           commits="$(git log --no-merges --format='%H %s' "${range[@]}")"
