@@ -2,6 +2,8 @@ package group16.webapp.modules.schedule.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import group16.webapp.modules.auth.dto.ProfileUpdateRequest;
+import group16.webapp.modules.auth.service.ProfileService;
 import group16.webapp.modules.availability.dto.AvailabilityRuleRequest;
 import group16.webapp.modules.availability.dto.CalendarResponse;
 import group16.webapp.modules.availability.service.AvailabilityService;
@@ -25,6 +27,8 @@ import java.time.LocalTime;
  * owner's availability rules. Narrowing (update, deactivate, delete) opens an ACTIVE conflict that the Calendar lists;
  * widening again (update, reactivate, create) resolves it and the Calendar drops it; narrowing again opens a new
  * occurrence. Availability is the union of the active rules, so creating a rule can only widen it.
+ * SCH-PW: available time is the rules cut to the owner's planning window, so a profile change of the window opens and
+ * resolves the same conflict (cause AVAILABILITY).
  */
 class AvailabilityConflictLifecyclePgTests extends PostgresContainerTest {
 
@@ -34,6 +38,7 @@ class AvailabilityConflictLifecyclePgTests extends PostgresContainerTest {
     @Autowired private AvailabilityService availabilityService;
     @Autowired private ScheduleConflictService conflictService;
     @Autowired private CalendarService calendarService;
+    @Autowired private ProfileService profileService;
     @Autowired private JdbcTemplate jdbc;
 
     private Fixture f;
@@ -154,5 +159,25 @@ class AvailabilityConflictLifecyclePgTests extends PostgresContainerTest {
         assertThat(activeConflictId()).isEqualTo(first);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM schedule_conflicts WHERE owner_user_id = ?",
                 Integer.class, f.other)).isZero();
+    }
+
+    private void saveWindow(int fromHour, int toHour) {
+        profileService.update(f.member, new ProfileUpdateRequest("Lifecycle", Fixture.ZONE.getId(),
+                LocalTime.of(fromHour, 0), LocalTime.of(toHour, 0)));
+    }
+
+    @Test
+    void narrowingThePlanningWindowOpensAConflictAndWideningItResolvesIt() {
+        // The session (10:00-11:00) is inside the default window 08:00-18:00.
+        saveWindow(8, 18);
+        assertThat(rows("ACTIVE")).as("an unchanged window re-checks nothing").isZero();
+
+        saveWindow(12, 18);
+        assertOneActiveOutsideAvailability();
+        Long first = activeConflictId();
+
+        saveWindow(9, 12);
+        assertResolved(1);
+        assertThat(conflictService.get(f.member, first).status()).isEqualTo(ConflictStatus.RESOLVED);
     }
 }

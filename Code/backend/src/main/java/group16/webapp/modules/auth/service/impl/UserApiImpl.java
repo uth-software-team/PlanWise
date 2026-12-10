@@ -33,6 +33,7 @@ public class UserApiImpl implements UserApi {
     }
 
     private static UserSummary toSummary(User user) {
-        return new UserSummary(user.getId(), user.getEmail(), user.getFullName(), user.getTimezone(), user.isActive());
+        return new UserSummary(user.getId(), user.getEmail(), user.getFullName(), user.getTimezone(), user.isActive(),
+                user.getPlanningStart(), user.getPlanningEnd());
     }
 }

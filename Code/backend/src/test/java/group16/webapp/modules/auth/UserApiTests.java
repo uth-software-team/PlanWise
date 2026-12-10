@@ -56,6 +56,9 @@ class UserApiTests {
 		assertThat(summary.email()).isEqualTo("anna@example.com");
 		assertThat(summary.fullName()).isEqualTo("Anna");
 		assertThat(summary.timezone()).isEqualTo("Asia/Ho_Chi_Minh");
+		// SCH-PW: the availability module cuts the rules to this window.
+		assertThat(summary.planningStart()).isEqualTo(User.DEFAULT_PLANNING_START);
+		assertThat(summary.planningEnd()).isEqualTo(User.DEFAULT_PLANNING_END);
 		assertThat(Arrays.stream(UserSummary.class.getRecordComponents()).map(c -> c.getName()))
 				.doesNotContain("passwordHash", "password");
 		assertThat(userApi.findById(-1L)).isEmpty();
