@@ -135,14 +135,28 @@ Checked on `develop` `398d091` (QA v1.0.0 fixes, PR #122–#128; P5 of `docs/qa/
 
 ## Current Task
 
-- ID: GOV-08 / GOV-09 / GOV-10 / GOV-11 (governance maintenance, no PW Issue)
-- Objective: Close the PR #43–#46 post-merge exceptions per WORKFLOW §7.5 option (a)
-- Status: IN_PROGRESS
-- Acceptance criteria: Codex review of `git diff M S` done for each PR (expected empty); §7.5 record posted on PR #43–#46 by TV1
+- None in progress (2026-12-10, develop f4ac02c). Last completed: SCH-RND (#180 185c7a2, state #181 f4ac02c), after SCH-PW (#177, flow 3 API run #179) and UI/UX audit Phase 1–3 (#173–#175)
 
 ## Next Task
 
-- FE-GA (group BUSY/FREE grid, flow 6): APPROVED by TV1 2026-11-29 (all members see it), implemented, not committed (see row). FE-AS-02 (member inbox) is owned by a teammate; TV1's draft is kept in a local stash, not pushed
+Recommended order (each needs TV1 approval before work starts):
+
+1. Release 1.2.0 (proposed version): a release-notes draft (SCH-PW, SCH-RND, UI/UX Phase 1–3) exists outside the repo and waits for TV1 review. Release caveat from F2 (Release v1.1.0): resolve the `ci.yml` conflict, add df666ca and 521c5cd to `RELEASE_REVIEWED_LEGACY_SHAS`, merge with `--merge`
+2. TV1 browser checklist: UI/UX Phase 1–3 screens and the flow 3 UI view (generated sessions inside the planning window, on the 15-minute grid); API run already PASS (#179)
+3. GOV gaps: PRs #173–#181 have no PW Issue / Codex review / recorded ACCEPT; the older rows GOV-08..GOV-16 stay IN_PROGRESS and GOV-06/07 BLOCKED (see rows)
+4. UI-01-F1..F4: their preconditions (#60, #62, `feature/fe-assignments`) are long merged and a grep on develop f4ac02c finds no raw status palette classes in `Code/frontend/src`; check and close the rows, then drop the dark-mode note in `Code/frontend/CLAUDE.md`
+5. Tell TV2 about SCH-PW (availability cut to the planning window) and SCH-RND (15-minute start grid), taken over from TV2
+
+### Previous current task (GOV-08..11)
+
+- ID: GOV-08 / GOV-09 / GOV-10 / GOV-11 (governance maintenance, no PW Issue)
+- Objective: Close the PR #43–#46 post-merge exceptions per WORKFLOW §7.5 option (a)
+- Status: IN_PROGRESS (still open, see rows)
+- Acceptance criteria: Codex review of `git diff M S` done for each PR (expected empty); §7.5 record posted on PR #43–#46 by TV1
+
+### Previous next task (FE-GA)
+
+- FE-GA (group BUSY/FREE grid, flow 6): APPROVED by TV1 2026-11-29 (all members see it); since merged (see FE-GA row)
 
 ### Previous next task (FE-AI)
 
