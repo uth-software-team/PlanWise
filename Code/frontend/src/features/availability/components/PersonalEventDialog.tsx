@@ -264,6 +264,23 @@ function PersonalEventBody({
   const noteId = useId()
   const locationId = useId()
   const urlId = useId()
+  // Label ↔ control ids (UI/UX audit A11Y-03): every field and choice group has an accessible name.
+  const recurrenceLabelId = useId()
+  const dayOfWeekId = useId()
+  const startTimeId = useId()
+  const endTimeId = useId()
+  const effectiveFromId = useId()
+  const effectiveUntilId = useId()
+  const startAtId = useId()
+  const endAtId = useId()
+  const intervalId = useId()
+  const unitId = useId()
+  const weekdaysLabelId = useId()
+  const monthModeLabelId = useId()
+  const monthDayId = useId()
+  const endModeLabelId = useId()
+  const eventZoneId = useId()
+  const scopeLabelId = useId()
 
   function toggleWeekday(day: number) {
     setWeekdays((prev) =>
@@ -524,12 +541,19 @@ function PersonalEventBody({
 
       {/* Recurrence type */}
       <div>
-        <Label className="text-xs font-medium">{t('personalEventDialog.kieuLapLai')}</Label>
-        <div className="mt-1 grid grid-cols-3 gap-2">
+        <Label id={recurrenceLabelId} className="text-xs font-medium">
+          {t('personalEventDialog.kieuLapLai')}
+        </Label>
+        <div
+          role="group"
+          aria-labelledby={recurrenceLabelId}
+          className="mt-1 grid grid-cols-3 gap-2"
+        >
           {(['ONCE', 'WEEKLY', 'CUSTOM'] as RecurrenceType[]).map((type) => (
             <button
               key={type}
               type="button"
+              aria-pressed={recurrenceType === type}
               disabled={isSubmitting}
               onClick={() => setRecurrenceType(type)}
               className={cn(
@@ -554,8 +578,11 @@ function PersonalEventBody({
       {recurrenceType === 'WEEKLY' ? (
         <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <div>
-            <Label className="text-xs font-medium">{t('personalEventDialog.thuTrongTuan')}</Label>
+            <Label htmlFor={dayOfWeekId} className="text-xs font-medium">
+              {t('personalEventDialog.thuTrongTuan')}
+            </Label>
             <NativeSelect
+              id={dayOfWeekId}
               value={dayOfWeek}
               onChange={(e) => setDayOfWeek(Number(e.target.value))}
               disabled={isSubmitting}
@@ -570,8 +597,11 @@ function PersonalEventBody({
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">{t('personalEventDialog.tuGio')}</Label>
+              <Label htmlFor={startTimeId} className="text-xs font-medium">
+                {t('personalEventDialog.tuGio')}
+              </Label>
               <Input
+                id={startTimeId}
                 type="time"
                 value={startTime}
                 onChange={(e) => setStartTime(e.target.value)}
@@ -583,8 +613,11 @@ function PersonalEventBody({
               )}
             </div>
             <div>
-              <Label className="text-xs font-medium">{t('personalEventDialog.denGio')}</Label>
+              <Label htmlFor={endTimeId} className="text-xs font-medium">
+                {t('personalEventDialog.denGio')}
+              </Label>
               <Input
+                id={endTimeId}
                 type="time"
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
@@ -598,10 +631,11 @@ function PersonalEventBody({
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">
+              <Label htmlFor={effectiveFromId} className="text-xs font-medium">
                 {t('personalEventDialog.hieuLucTuNgayTuy')}
               </Label>
               <Input
+                id={effectiveFromId}
                 type="date"
                 value={effectiveFrom}
                 onChange={(e) => setEffectiveFrom(e.target.value)}
@@ -610,10 +644,11 @@ function PersonalEventBody({
               />
             </div>
             <div>
-              <Label className="text-xs font-medium">
+              <Label htmlFor={effectiveUntilId} className="text-xs font-medium">
                 {t('personalEventDialog.denNgayTuyChon')}
               </Label>
               <Input
+                id={effectiveUntilId}
                 type="date"
                 value={effectiveUntil}
                 onChange={(e) => setEffectiveUntil(e.target.value)}
@@ -630,13 +665,14 @@ function PersonalEventBody({
         <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">
+              <Label htmlFor={startAtId} className="text-xs font-medium">
                 {recurrenceType === 'CUSTOM'
                   ? t('personalEventDialog.lanDauBatDau')
                   : t('personalEventDialog.batDau')}{' '}
                 ({eventZone})
               </Label>
               <Input
+                id={startAtId}
                 type="datetime-local"
                 value={startAtLocal}
                 onChange={(e) => setStartAtLocal(e.target.value)}
@@ -648,13 +684,14 @@ function PersonalEventBody({
               )}
             </div>
             <div>
-              <Label className="text-xs font-medium">
+              <Label htmlFor={endAtId} className="text-xs font-medium">
                 {recurrenceType === 'CUSTOM'
                   ? t('personalEventDialog.lanDauKetThuc')
                   : t('personalEventDialog.ketThuc')}{' '}
                 ({eventZone})
               </Label>
               <Input
+                id={endAtId}
                 type="datetime-local"
                 value={endAtLocal}
                 onChange={(e) => setEndAtLocal(e.target.value)}
@@ -683,8 +720,11 @@ function PersonalEventBody({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <Label className="text-xs font-medium">{t('personalEventDialog.moi')}</Label>
+              <Label htmlFor={intervalId} className="text-xs font-medium">
+                {t('personalEventDialog.moi')}
+              </Label>
               <Input
+                id={intervalId}
                 type="number"
                 min={1}
                 max={366}
@@ -698,8 +738,11 @@ function PersonalEventBody({
               )}
             </div>
             <div>
-              <Label className="text-xs font-medium">{t('personalEventDialog.donVi')}</Label>
+              <Label htmlFor={unitId} className="text-xs font-medium">
+                {t('personalEventDialog.donVi')}
+              </Label>
               <NativeSelect
+                id={unitId}
                 value={unit}
                 onChange={(e) => setUnit(e.target.value as RecurrenceUnit)}
                 disabled={isSubmitting}
@@ -714,14 +757,22 @@ function PersonalEventBody({
 
           {unit === 'WEEK' && (
             <div>
-              <Label className="text-xs font-medium">{t('personalEventDialog.lapVaoCacThu')}</Label>
-              <div className="mt-1 flex flex-wrap gap-1.5">
+              <Label id={weekdaysLabelId} className="text-xs font-medium">
+                {t('personalEventDialog.lapVaoCacThu')}
+              </Label>
+              <div
+                role="group"
+                aria-labelledby={weekdaysLabelId}
+                className="mt-1 flex flex-wrap gap-1.5"
+              >
                 {DAY_OF_WEEK_OPTIONS.map((d) => {
                   const selected = weekdays.includes(d.value)
                   return (
                     <button
                       key={d.value}
                       type="button"
+                      aria-pressed={selected}
+                      aria-label={d.label}
                       onClick={() => toggleWeekday(d.value)}
                       className={cn(
                         'min-h-8 min-w-9 rounded-md border px-2 text-xs font-medium transition-colors',
@@ -743,12 +794,17 @@ function PersonalEventBody({
 
           {unit === 'MONTH' && (
             <div className="space-y-2">
-              <Label className="text-xs font-medium">
+              <Label id={monthModeLabelId} className="text-xs font-medium">
                 {t('personalEventDialog.kieuLapTheoThang')}
               </Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div
+                role="group"
+                aria-labelledby={monthModeLabelId}
+                className="grid grid-cols-2 gap-2"
+              >
                 <button
                   type="button"
+                  aria-pressed={monthMode === 'DAY_OF_MONTH'}
                   onClick={() => setMonthMode('DAY_OF_MONTH')}
                   className={cn(
                     'min-h-9 rounded-md border px-2 text-xs font-medium',
@@ -761,6 +817,7 @@ function PersonalEventBody({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={monthMode === 'NTH_WEEKDAY'}
                   onClick={() => setMonthMode('NTH_WEEKDAY')}
                   className={cn(
                     'min-h-9 rounded-md border px-2 text-xs font-medium',
@@ -774,8 +831,11 @@ function PersonalEventBody({
               </div>
               {monthMode === 'DAY_OF_MONTH' ? (
                 <div>
-                  <Label className="text-xs font-medium">{t('personalEventDialog.ngay131')}</Label>
+                  <Label htmlFor={monthDayId} className="text-xs font-medium">
+                    {t('personalEventDialog.ngay131')}
+                  </Label>
                   <Input
+                    id={monthDayId}
                     type="number"
                     min={1}
                     max={31}
@@ -790,6 +850,7 @@ function PersonalEventBody({
               ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <NativeSelect
+                    aria-label={t('personalEventDialog.tuanThuMayTrongThang')}
                     value={nth}
                     onChange={(e) => setNth(Number(e.target.value))}
                     size="sm"
@@ -801,6 +862,7 @@ function PersonalEventBody({
                     ))}
                   </NativeSelect>
                   <NativeSelect
+                    aria-label={t('personalEventDialog.thuTrongTuan')}
                     value={nthWeekday}
                     onChange={(e) => setNthWeekday(Number(e.target.value))}
                     size="sm"
@@ -818,8 +880,10 @@ function PersonalEventBody({
 
           {/* End mode */}
           <div className="space-y-2">
-            <Label className="text-xs font-medium">{t('personalEventDialog.ketThucChuoi')}</Label>
-            <div className="grid grid-cols-3 gap-2">
+            <Label id={endModeLabelId} className="text-xs font-medium">
+              {t('personalEventDialog.ketThucChuoi')}
+            </Label>
+            <div role="group" aria-labelledby={endModeLabelId} className="grid grid-cols-3 gap-2">
               {(
                 [
                   ['NEVER', t('personalEventDialog.khongKetThuc')],
@@ -830,6 +894,7 @@ function PersonalEventBody({
                 <button
                   key={modeKey}
                   type="button"
+                  aria-pressed={endMode === modeKey}
                   onClick={() => setEndMode(modeKey)}
                   className={cn(
                     'min-h-8 rounded-md border px-2 text-xs font-medium',
@@ -845,6 +910,7 @@ function PersonalEventBody({
             {endMode === 'UNTIL' && (
               <div>
                 <Input
+                  aria-label={t('personalEventDialog.denNgay')}
                   type="date"
                   value={until}
                   onChange={(e) => setUntil(e.target.value)}
@@ -858,6 +924,7 @@ function PersonalEventBody({
             {endMode === 'COUNT' && (
               <div>
                 <Input
+                  aria-label={t('personalEventDialog.sauNLan')}
                   type="number"
                   min={1}
                   max={730}
@@ -943,6 +1010,7 @@ function PersonalEventBody({
                         {isEdit && (
                           <button
                             type="button"
+                            aria-pressed={isPicked}
                             onClick={() => {
                               setSelectedOccurrenceKey(occ.occurrenceKey)
                               if (scope === 'ALL') setScope('THIS_ONLY')
@@ -1017,8 +1085,11 @@ function PersonalEventBody({
           />
         </div>
         <div>
-          <Label className="text-xs font-medium">{t('personalEventDialog.muiGioSuKien')}</Label>
+          <Label htmlFor={eventZoneId} className="text-xs font-medium">
+            {t('personalEventDialog.muiGioSuKien')}
+          </Label>
           <NativeSelect
+            id={eventZoneId}
             value={eventZone}
             onChange={(e) => setEventZone(e.target.value)}
             disabled={isSubmitting}
@@ -1036,8 +1107,14 @@ function PersonalEventBody({
       {/* Scope selector for recurring edits/deletes */}
       {isEdit && event.recurrenceType !== 'ONCE' && (
         <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-          <Label className="text-xs font-medium">{t('personalEventDialog.phamViApDungKhi')}</Label>
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+          <Label id={scopeLabelId} className="text-xs font-medium">
+            {t('personalEventDialog.phamViApDungKhi')}
+          </Label>
+          <div
+            role="group"
+            aria-labelledby={scopeLabelId}
+            className="grid grid-cols-1 gap-1.5 sm:grid-cols-3"
+          >
             {(
               [
                 ['THIS_ONLY', t('personalEventDialog.chiLanNay')],
@@ -1050,6 +1127,7 @@ function PersonalEventBody({
                 <button
                   key={scopeVal}
                   type="button"
+                  aria-pressed={scope === scopeVal}
                   disabled={disabled || isSubmitting}
                   onClick={() => setScope(scopeVal)}
                   className={cn(

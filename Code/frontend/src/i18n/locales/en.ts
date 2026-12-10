@@ -1284,6 +1284,7 @@ export const en = {
     viDuHopNhomHoac: 'Example: Team meeting or Fixed class schedule',
     kieuLapLai: 'Repeat type',
     thuTrongTuan: 'Day of the week',
+    tuanThuMayTrongThang: 'Week of the month',
     tuGio: 'From',
     denGio: 'To',
     hieuLucTuNgayTuy: 'Effective from (optional)',

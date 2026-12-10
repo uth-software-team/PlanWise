@@ -396,7 +396,7 @@ export function AvailabilityRulesSection() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label>
+              <Label id="avail-rule-days-label">
                 {t('availabilityRulesSection.ngayTrongTuan')}{' '}
                 <span className="text-destructive">*</span>
               </Label>
@@ -421,7 +421,11 @@ export function AvailabilityRulesSection() {
               )}
             </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
+            <div
+              role="group"
+              aria-labelledby="avail-rule-days-label"
+              className="grid grid-cols-7 gap-1.5"
+            >
               {DAY_OF_WEEK_OPTIONS.map((day) => {
                 const isSelected = selectedDays.includes(day.value)
                 return (

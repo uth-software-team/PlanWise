@@ -425,7 +425,7 @@ export function FixedEventsSection() {
         description={t('fixedEventsSection.thietLapSuKienLap')}
         focusFallback={() => headingRef.current}
       >
-        <div className="max-h-[75vh] overflow-y-auto pr-1">
+        <div>
           <form onSubmit={(e) => void handleFormSubmit(e)} className="space-y-4" noValidate>
             {formSubmitError && (
               <div
@@ -452,14 +452,19 @@ export function FixedEventsSection() {
             </div>
 
             <div className="space-y-1.5">
-              <Label>
+              <Label id="fixed-event-recurrence-label">
                 {t('fixedEventsSection.kieuLapLai')} <span className="text-destructive">*</span>
               </Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div
+                role="group"
+                aria-labelledby="fixed-event-recurrence-label"
+                className="grid grid-cols-2 gap-2"
+              >
                 {(['WEEKLY', 'ONCE'] as const).map((type) => (
                   <button
                     key={type}
                     type="button"
+                    aria-pressed={recurrenceType === type}
                     onClick={() => {
                       setRecurrenceType(type)
                       setFormErrors({})

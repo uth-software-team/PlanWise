@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowDown, ArrowUp, ExternalLink, Link2, Plus, Trash2 } from 'lucide-react'
 
@@ -74,6 +75,7 @@ export function ReferenceLinksEditor({
   disabled = false,
 }: ReferenceLinksEditorProps) {
   const { t } = useTranslation()
+  const headingId = useId()
   function addRow() {
     if (links.length >= GROUP_TASK_LINKS_MAX) return
     onChange([...links, { url: '', label: '' }])
@@ -97,9 +99,9 @@ export function ReferenceLinksEditor({
   }
 
   return (
-    <div className="space-y-2">
+    <div role="group" aria-labelledby={headingId} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label>
+        <Label id={headingId}>
           {t('referenceLinksEditor.lienKetThamKhaoLinks', {
             links: links.length,
             GROUP_TASK_LINKS_MAX,

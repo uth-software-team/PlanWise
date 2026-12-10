@@ -1276,6 +1276,7 @@ export const vi = {
     viDuHopNhomHoac: 'Ví dụ: Họp nhóm hoặc Lịch học cố định',
     kieuLapLai: 'Kiểu lặp lại',
     thuTrongTuan: 'Thứ trong tuần',
+    tuanThuMayTrongThang: 'Tuần thứ mấy trong tháng',
     tuGio: 'Từ giờ',
     denGio: 'Đến giờ',
     hieuLucTuNgayTuy: 'Hiệu lực từ ngày (tùy chọn)',
