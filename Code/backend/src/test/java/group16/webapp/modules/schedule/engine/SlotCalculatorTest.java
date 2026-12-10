@@ -179,4 +179,50 @@ class SlotCalculatorTest {
         assertTrue(SlotCalculator.overlapsAny(r("10:59", "12:00"), others));
         assertTrue(SlotCalculator.overlapsAny(r("10:15", "10:45"), others));
     }
+
+    // ---------- SCH-RND: next local quarter hour ----------
+
+    private static Instant ceil15(String iso, ZoneId zone) {
+        return SlotCalculator.ceilToLocalGrid(Instant.parse(iso), zone, 15);
+    }
+
+    @Test
+    void ceilToLocalGrid_keepsAnInstantAlreadyOnTheGrid() {
+        assertEquals(Instant.parse("2026-12-10T08:00:00Z"), ceil15("2026-12-10T08:00:00Z", VN)); // 15:00 local
+        assertEquals(Instant.parse("2026-12-10T08:45:00Z"), ceil15("2026-12-10T08:45:00Z", VN));
+    }
+
+    @Test
+    void ceilToLocalGrid_roundsUpSecondsAndMinutes() {
+        assertEquals(Instant.parse("2026-12-10T08:00:00Z"), ceil15("2026-12-10T07:56:12.600995Z", VN)); // 14:56:12 -> 15:00
+        assertEquals(Instant.parse("2026-12-10T08:15:00Z"), ceil15("2026-12-10T08:00:00.001Z", VN));   // 15:00:00.001 -> 15:15
+        assertEquals(Instant.parse("2026-12-10T08:15:00Z"), ceil15("2026-12-10T08:14:00Z", VN));
+    }
+
+    @Test
+    void ceilToLocalGrid_canReachTheNextLocalMidnight() {
+        // 23:50 local (+07) -> 00:00 of the next local day.
+        assertEquals(Instant.parse("2026-12-10T17:00:00Z"), ceil15("2026-12-10T16:50:00Z", VN));
+    }
+
+    @Test
+    void ceilToLocalGrid_usesTheLocalClockForQuarterHourOffsets() {
+        ZoneId kathmandu = ZoneId.of("Asia/Kathmandu"); // +05:45
+        // 10:07 local = 04:22Z -> 10:15 local = 04:30Z; 10:22 local = 04:37Z -> 10:30 local = 04:45Z.
+        assertEquals(Instant.parse("2026-12-10T04:30:00Z"), ceil15("2026-12-10T04:22:00Z", kathmandu));
+        assertEquals(Instant.parse("2026-12-10T04:45:00Z"), ceil15("2026-12-10T04:37:00Z", kathmandu));
+    }
+
+    @Test
+    void ceilToLocalGrid_onASpringForwardDayIsNeverBeforeTheInstant() {
+        ZoneId ny = ZoneId.of("America/New_York");
+        // 2026-03-08 01:50 EST (06:50Z); 02:00 does not exist, the next local quarter hour is 03:00 EDT (07:00Z).
+        assertEquals(Instant.parse("2026-03-08T07:00:00Z"), ceil15("2026-03-08T06:50:00Z", ny));
+    }
+
+    @Test
+    void ceilToLocalGrid_rejectsANonPositiveGrid() {
+        assertThrows(IllegalArgumentException.class,
+                () -> SlotCalculator.ceilToLocalGrid(Instant.parse("2026-12-10T08:00:00Z"), VN, 0));
+    }
 }
