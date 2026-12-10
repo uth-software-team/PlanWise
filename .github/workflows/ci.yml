@@ -46,6 +46,12 @@ jobs:
           # History up to this develop commit was reviewed for the first release (TV1, 2026-12-02):
           # 5 legacy squash titles (#26, #31, #77, #84, #89). Applies to release/1.0.0 -> main only.
           RELEASE_1_0_0_BASELINE: 8d7a7a16ed07c9a6ab36004b7bde59cb55f6f8e9
+          # Squash titles already on develop that do not match the pattern, reviewed by TV1 for release/1.1.0
+          # (2026-12-10): #146 deaf646 "[PW-BE-<NNN>] fix: ...", #145 19e6c2b "Docs/project state cleanup".
+          # Skipped by full SHA only, and only for release/* -> main; every other commit is still checked.
+          RELEASE_REVIEWED_LEGACY_SHAS: >-
+            deaf64626faf21dfebfe9ab86a5270ac77aa8076
+            19e6c2befcbcb5ad0521b77b2bb927fb103da18a
         run: |
           set -euo pipefail
           pattern='^(feat|fix|test|refactor|docs|chore|build)(\([a-z0-9-]+\))?!?: .{1,100}$'
@@ -60,16 +66,26 @@ jobs:
             range=("${range[@]}" "^$RELEASE_1_0_0_BASELINE")
             echo "release/1.0.0 -> main: history up to $RELEASE_1_0_0_BASELINE was reviewed; checking newer commits only."
           fi
-          subjects="$(git log --no-merges --format=%s "${range[@]}")"
+          skip=" "
+          if [[ "$HEAD_REF" =~ ^release/ && "$BASE_REF" == "main" ]]; then
+            skip=" $RELEASE_REVIEWED_LEGACY_SHAS "
+          fi
+          commits="$(git log --no-merges --format='%H %s' "${range[@]}")"
           bad=0
-          while IFS= read -r subject; do
-            [[ -z "$subject" ]] && continue
+          while IFS= read -r line; do
+            [[ -z "$line" ]] && continue
+            sha="${line%% *}"
+            subject="${line#* }"
+            if [[ "$skip" == *" $sha "* ]]; then
+              echo "Reviewed legacy title, skipped: ${sha:0:7} $subject"
+              continue
+            fi
             [[ "$subject" =~ ^(Revert |fixup! |squash! ) ]] && continue
             if [[ ! "$subject" =~ $pattern ]]; then
               echo "::error::Invalid commit message: $subject"
               bad=1
             fi
-          done <<< "$subjects"
+          done <<< "$commits"
           exit $bad
 
       - name: Check for sensitive or generated files
