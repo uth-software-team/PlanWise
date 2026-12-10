@@ -6,6 +6,7 @@ import { ChevronLeft, Crown, LogOut, Plus, RefreshCw, UserMinus } from 'lucide-r
 
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { GroupAssignmentsPanel } from '@/features/assignments/components/GroupAssignmentsPanel'
 import { AssignmentHistorySection } from '@/features/assignments/components/AssignmentHistorySection'
 import {
@@ -13,7 +14,6 @@ import {
   useGroupAssignments,
 } from '@/features/assignments/groupAssignmentsStore'
 import { useCurrentUser } from '@/features/auth/session'
-import { cn } from '@/lib/utils'
 
 import { isLeaderOf, type GroupMember } from '../api/groupsApi'
 import { loadErrorOf, removeMemberErrorOf, transferErrorOf } from '../errors'
@@ -34,10 +34,14 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { GroupInfoCard } from './GroupInfoCard'
 import { GroupTasksPanel } from './GroupTasksPanel'
 import { reloadGroupTasks } from '../groupTasksStore'
+import { parseSection, withSection, type Section } from '../groupSections'
 import { LeaveGroupDialog } from './LeaveGroupDialog'
 import { MemberList } from './MemberList'
 
 const MEMBERS_HEADING_ID = 'members-heading'
+
+/** Panels inside a tab keep their own `mt-6`; the tab spaces them with a gap instead. */
+const TAB_CONTENT_CLASS = 'flex flex-col gap-6 *:mt-0 data-[state=inactive]:hidden'
 
 type MemberAction = { kind: 'transfer' | 'remove'; member: GroupMember; name: string }
 
@@ -126,11 +130,21 @@ function GroupDetailView() {
   const { t } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTaskId = parseGroupId(searchParams.get('taskId') ?? undefined)
+  // A task link (?taskId=, e.g. from a notification) always shows the tasks section.
+  const section: Section =
+    requestedTaskId !== null ? 'tasks' : parseSection(searchParams.get('section'))
+  const showSection = useCallback(
+    (next: Section) => {
+      setSearchParams((prev) => withSection(prev, next), { replace: true })
+    },
+    [setSearchParams],
+  )
   const clearRequestedTaskId = useCallback(() => {
     setSearchParams(
       (prev) => {
         if (!prev.has('taskId')) return prev
-        const next = new URLSearchParams(prev)
+        // Stay on the tasks section once the task link is consumed.
+        const next = withSection(prev, 'tasks')
         next.delete('taskId')
         return next
       },
@@ -253,7 +267,10 @@ function GroupDetailView() {
                 disabled={
                   assignmentsState.pendingWrite || assignmentsState.list.status === 'forbidden'
                 }
-                onClick={() => setAssignOpen(true)}
+                onClick={() => {
+                  showSection('tasks')
+                  setAssignOpen(true)
+                }}
               >
                 <Plus aria-hidden="true" />
                 {t('groupDetailPage.phanCongCongViec')}
@@ -265,100 +282,114 @@ function GroupDetailView() {
 
       <GroupInfoCard group={group} myRole={myRole} />
 
-      {/* WP-6a + WP-6d: Group dashboard for every ACTIVE member. */}
+      {/*
+        UI/UX audit Phase 3 (3.3): one tab per area. Every panel stays mounted (forceMount, inactive = hidden), so
+        stores, open dialogs and in-flight requests behave as when the panels were stacked.
+      */}
       {group.id !== undefined && (
-        <GroupDashboardPanel
-          groupId={group.id}
-          members={members}
-          isLeader={isLeader}
-          onTaskUpdated={() => {
-            reloadGroupTasks()
-            if (isLeader) void refreshAssignments()
-          }}
-        />
-      )}
+        <Tabs
+          value={section}
+          onValueChange={(value) => showSection(parseSection(value))}
+          className="mt-6"
+        >
+          <TabsList
+            aria-label={t('groupDetailPage.cacMucCuaNhom')}
+            className="-mx-1 flex-nowrap overflow-x-auto px-1 pb-1 *:shrink-0 *:whitespace-nowrap"
+          >
+            <TabsTrigger value="overview">{t('groupDetailPage.tabTongQuan')}</TabsTrigger>
+            <TabsTrigger value="tasks">{t('groupDetailPage.tabCongViec')}</TabsTrigger>
+            <TabsTrigger value="members">{t('groupDetailPage.tabThanhVien')}</TabsTrigger>
+            <TabsTrigger value="availability">{t('groupDetailPage.tabLichRanh')}</TabsTrigger>
+            <TabsTrigger value="events">{t('groupDetailPage.tabSuKien')}</TabsTrigger>
+          </TabsList>
 
-      {/* Team design 03.09.34: assignments on the left (LEADER only here), members on the right. */}
-      <div
-        className={cn(
-          'mt-6 grid grid-cols-1 items-start gap-6',
-          assignments && 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]',
-        )}
-      >
-        {assignments && (
-          <GroupAssignmentsPanel
-            groupId={assignments.groupId}
-            members={members}
-            myUserId={assignments.myUserId}
-            assignOpen={assignOpen}
-            onAssignOpenChange={setAssignOpen}
-          />
-        )}
+          {/* WP-6a + WP-6d: Group dashboard for every ACTIVE member. */}
+          <TabsContent value="overview" forceMount className={TAB_CONTENT_CLASS}>
+            <GroupDashboardPanel
+              groupId={group.id}
+              members={members}
+              isLeader={isLeader}
+              onTaskUpdated={() => {
+                reloadGroupTasks()
+                if (isLeader) void refreshAssignments()
+              }}
+            />
+          </TabsContent>
 
-        <div className="space-y-6">
-          <div className="rounded-xl border border-border bg-card p-6">
-            <h2
-              id={MEMBERS_HEADING_ID}
-              tabIndex={-1}
-              className="text-lg font-semibold text-foreground focus-visible:outline-none"
-            >
-              {t('groupDetailPage.thanhVien')}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('groupDetailPage.membersNguoiTrongNhom', { members: members.length })}
-            </p>
-            <div className="mt-4">
-              <MemberList
+          <TabsContent value="tasks" forceMount className={TAB_CONTENT_CLASS}>
+            {/* WP-2b / WP-5: group tasks for every ACTIVE member; Leader can edit from the shared detail dialog. */}
+            <GroupTasksPanel
+              groupId={group.id}
+              isLeader={isLeader}
+              initialTaskId={requestedTaskId}
+              onClearInitialTaskId={clearRequestedTaskId}
+              onTaskUpdated={
+                isLeader
+                  ? () => {
+                      void refreshAssignments()
+                    }
+                  : undefined
+              }
+            />
+            {/* fe-assignments: LEADER only; "Phân công công việc" in the header opens its dialog. */}
+            {assignments && (
+              <GroupAssignmentsPanel
+                groupId={assignments.groupId}
                 members={members}
-                headingId={MEMBERS_HEADING_ID}
-                renderActions={renderLeaderActions}
+                myUserId={assignments.myUserId}
+                assignOpen={assignOpen}
+                onAssignOpenChange={setAssignOpen}
               />
+            )}
+            {/* WP-6b: Leader-only assignment history. */}
+            {isLeader && (
+              <AssignmentHistorySection mode="group" groupId={group.id} members={members} />
+            )}
+          </TabsContent>
+
+          <TabsContent value="members" forceMount className={TAB_CONTENT_CLASS}>
+            <div className="rounded-xl border border-border bg-card p-6">
+              <h2
+                id={MEMBERS_HEADING_ID}
+                tabIndex={-1}
+                className="text-lg font-semibold text-foreground focus-visible:outline-none"
+              >
+                {t('groupDetailPage.thanhVien')}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('groupDetailPage.membersNguoiTrongNhom', { members: members.length })}
+              </p>
+              <div className="mt-4">
+                <MemberList
+                  members={members}
+                  headingId={MEMBERS_HEADING_ID}
+                  renderActions={renderLeaderActions}
+                />
+              </div>
             </div>
-          </div>
+            {/* WP-2a: members join by invitation only; the panel is mounted for the LEADER. */}
+            {isLeader && <GroupInvitationsPanel groupId={group.id} />}
+          </TabsContent>
 
-          {/* WP-2a: members join by invitation only; the panel is mounted for the LEADER. */}
-          {isLeader && group.id !== undefined && <GroupInvitationsPanel groupId={group.id} />}
-        </div>
-      </div>
+          {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
+          <TabsContent value="availability" forceMount className={TAB_CONTENT_CLASS}>
+            <GroupAvailabilityPanel
+              groupId={group.id}
+              members={members}
+              myUserId={myId}
+              isLeader={isLeader}
+            />
+          </TabsContent>
 
-      {/* WP-2b / WP-5: group tasks for every ACTIVE member; Leader can edit from the shared detail dialog. */}
-      {group.id !== undefined && (
-        <GroupTasksPanel
-          groupId={group.id}
-          isLeader={isLeader}
-          initialTaskId={requestedTaskId}
-          onClearInitialTaskId={clearRequestedTaskId}
-          onTaskUpdated={
-            isLeader
-              ? () => {
-                  void refreshAssignments()
-                }
-              : undefined
-          }
-        />
-      )}
-
-      {/* Every member sees BUSY/FREE only (backend requireMember; flow 6). */}
-      {group.id !== undefined && (
-        <GroupAvailabilityPanel
-          groupId={group.id}
-          members={members}
-          myUserId={myId}
-          isLeader={isLeader}
-        />
-      )}
-
-      {/* Every member (including an invited Leader) sees their own event invitations in this group. */}
-      {group.id !== undefined && <MyGroupEventsPanel groupId={group.id} />}
-
-      {/* Leader-only shared group events management. */}
-      {isLeader && group.id !== undefined && (
-        <GroupEventsManagePanel groupId={group.id} members={members} myUserId={myId} />
-      )}
-
-      {/* WP-6b: Leader-only assignment history. */}
-      {isLeader && group.id !== undefined && (
-        <AssignmentHistorySection mode="group" groupId={group.id} members={members} />
+          <TabsContent value="events" forceMount className={TAB_CONTENT_CLASS}>
+            {/* Every member (including an invited Leader) sees their own event invitations in this group. */}
+            <MyGroupEventsPanel groupId={group.id} />
+            {/* Leader-only shared group events management. */}
+            {isLeader && (
+              <GroupEventsManagePanel groupId={group.id} members={members} myUserId={myId} />
+            )}
+          </TabsContent>
+        </Tabs>
       )}
 
       {action && (

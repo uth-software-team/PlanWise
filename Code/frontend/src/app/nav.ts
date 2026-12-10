@@ -129,3 +129,28 @@ export const SECONDARY_NAV: NavItem[] = SECONDARY_PAGES.filter((item) => item.in
 export function findNavItem(pathname: string): NavItem | undefined {
   return APP_PAGES.find((item) => pathname === item.path || pathname.startsWith(`${item.path}/`))
 }
+
+/** Short menu/breadcrumb labels (`nav.*`); one map for the sidebar and the header (UI/UX audit Phase 3, 3.4). */
+const NAV_KEY_BY_PATH: Record<string, string> = {
+  '/overview': 'nav.overview',
+  '/tasks': 'nav.tasks',
+  '/schedule': 'nav.schedule',
+  '/events': 'nav.events',
+  '/groups': 'nav.groups',
+  '/ai': 'nav.ai',
+  '/notifications': 'nav.notifications',
+  '/settings': 'nav.settings',
+}
+
+/** Label of a nav item in the current UI language (falls back to the item's own label). */
+export function navLabel(item: NavItem): string {
+  const key = NAV_KEY_BY_PATH[item.path]
+  return key ? i18n.t(key, { defaultValue: item.label }) : item.label
+}
+
+/** First breadcrumb item: group pages are the collaboration space, everything else the personal one. */
+export function breadcrumbRootKey(pathname: string): 'common.collabSpace' | 'common.personalSpace' {
+  return pathname === '/groups' || pathname.startsWith('/groups/')
+    ? 'common.collabSpace'
+    : 'common.personalSpace'
+}

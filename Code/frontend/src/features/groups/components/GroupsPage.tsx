@@ -20,9 +20,11 @@ import { getToken, subscribeToken } from '@/lib/auth-token'
 
 import { listGroups, type GroupSummary } from '../api/groupsApi'
 import { loadErrorOf } from '../errors'
+import { usePendingCounts } from '../pendingCountsStore'
 import { roleLabel } from '../labels'
 import { CreateGroupDialog } from './CreateGroupDialog'
 import { Initials } from './Initials'
+import { PendingCountBadge } from './PendingCountBadge'
 
 /** Results are tagged with the token they were loaded for, so another account's list is never shown. */
 type ListState =
@@ -33,6 +35,7 @@ type ListState =
 /** "Nhóm của tôi" (team design 03.09.16): the caller's groups with their role, and "Tạo nhóm". */
 export function GroupsPage() {
   const { t } = useTranslation()
+  const pending = usePendingCounts()
   const token = useSyncExternalStore(subscribeToken, getToken)
   const [state, setState] = useState<ListState>({ token: null, status: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -76,12 +79,14 @@ export function GroupsPage() {
               <Link to="/groups/inbox">
                 <Inbox aria-hidden="true" />
                 {t('groups.assignedWork')}
+                <PendingCountBadge count={pending.assignments} />
               </Link>
             </Button>
             <Button asChild variant="outline" className="h-11 rounded-full">
               <Link to="/groups/invitations">
                 <MailOpen aria-hidden="true" />
                 {t('groups.invitations')}
+                <PendingCountBadge count={pending.invitations} />
               </Link>
             </Button>
             <Button asChild variant="outline" className="h-11 rounded-full">

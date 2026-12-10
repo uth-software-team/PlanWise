@@ -54,6 +54,7 @@ import { EditSessionModal } from './EditSessionModal'
 import { GenerateScheduleModal } from './GenerateScheduleModal'
 import { ManualScheduleDialog } from './ManualScheduleDialog'
 import { ProposalReviewBar } from './ProposalReviewBar'
+import { SchedulingSetupCard } from './SchedulingSetupCard'
 
 /**
  * A week of seven columns does not fit next to the sidebar below `lg` (phones and portrait tablets):
@@ -356,6 +357,9 @@ export function SchedulePage() {
           </>
         }
       />
+
+      {/* What Generate needs: active availability rules and fixed events (UI/UX audit Phase 3, 3.1) */}
+      <SchedulingSetupCard />
 
       {/* Global Error State */}
       {(schedule.pageError || eventLoadError) && (
@@ -710,6 +714,7 @@ export function SchedulePage() {
           onOpenChange={setIsGenerateOpen}
           isSubmitting={schedule.isBusy}
           errorMessage={schedule.generateError}
+          needsRules={schedule.generateNeedsRules}
           timeZone={zone}
           focusFallback={() => pageSectionRef.current}
           onSubmit={handleGenerate}
