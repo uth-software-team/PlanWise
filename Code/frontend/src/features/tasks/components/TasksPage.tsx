@@ -474,9 +474,10 @@ export function TasksPage() {
             {t('common.reload')}
           </Button>
           <Button
+            variant="brand"
             type="button"
             size="sm"
-            className="rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet text-white shadow-sm shadow-primary/20 hover:opacity-95"
+            className="rounded-full"
             onClick={() => openCreateModal()}
           >
             <Plus className="h-4 w-4" />

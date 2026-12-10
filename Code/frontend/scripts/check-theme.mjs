@@ -3,8 +3,9 @@
 // browser APIs faked (localStorage, matchMedia, storage events, <html> class list).
 //
 //   npm run check:theme
-//     TH1–TH8 theme behaviour, TC contrast of every token pair (light + dark), TL logo consistency.
-import { readFileSync } from 'node:fs'
+//     TH1–TH8 theme behaviour, TC contrast of every token pair (light + dark), TC-cta/TS-cta brand button,
+//     TS-lang language switcher tokens, TL logo consistency.
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { createServer } from 'vite'
@@ -381,6 +382,73 @@ await check(
       const ratio = contrast('#ffffff', light[stop])
       assert(ratio >= 4.5, `white on --${stop} = ${ratio.toFixed(2)}`)
     }
+  },
+)
+
+// ---------- TC/TS: brand CTA and language switcher (UI/UX audit Phase 1, A11Y-01/A11Y-02) ----------
+
+const SURFACE_STOPS = ['brand-surface-from', 'brand-surface-via', 'brand-surface-to']
+
+await check(
+  'TC-cta',
+  'Button variant "brand" = white text on the brand-surface stops, ≥ 4.5:1 in both themes',
+  () => {
+    const button = readFileSync(`${ROOT}/src/components/ui/button.tsx`, 'utf8')
+    const match = button.match(/\bbrand:\s*'([^']+)'/)
+    assert(match, 'button.tsx has no "brand" variant')
+    const classes = match[1].split(/\s+/)
+    assert(classes.includes('text-white'), 'brand variant must use text-white')
+    const [from, via, to] = SURFACE_STOPS
+    for (const cls of [`from-${from}`, `via-${via}`, `to-${to}`]) {
+      assert(classes.includes(cls), `brand variant must use ${cls}`)
+    }
+    const other = classes.filter((c) => /^(from|via|to)-/.test(c) && !c.includes('brand-surface-'))
+    assert(other.length === 0, `brand variant uses non-surface stops: ${other.join(', ')}`)
+    for (const [mode, tokens] of [
+      ['light', light],
+      ['dark', dark],
+    ]) {
+      for (const stop of SURFACE_STOPS) {
+        const ratio = contrast('#ffffff', tokens[stop])
+        assert(ratio >= 4.5, `${mode}: white on --${stop} = ${ratio.toFixed(2)}`)
+      }
+    }
+  },
+)
+
+await check(
+  'TS-cta',
+  'no hand-written white-text gradient on brand-blue/indigo/violet (use variant="brand")',
+  () => {
+    // AuthShowcase is a decorative, aria-hidden preview (not readable UI text).
+    const EXEMPT = new Set(['app/layouts/AuthShowcase.tsx'])
+    const offenders = []
+    for (const rel of readdirSync(`${ROOT}/src`, { recursive: true })) {
+      const file = String(rel).replaceAll('\\', '/')
+      if (!file.endsWith('.tsx') || EXEMPT.has(file)) continue
+      const text = readFileSync(`${ROOT}/src/${file}`, 'utf8')
+      for (const [literal] of text.matchAll(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g)) {
+        if (
+          /\b(from|via|to)-brand-(blue|indigo|violet)\b/.test(literal) &&
+          /\btext-white\b/.test(literal)
+        ) {
+          offenders.push(file)
+        }
+      }
+    }
+    assert(
+      offenders.length === 0,
+      `gradient + text-white in: ${[...new Set(offenders)].join(', ')}`,
+    )
+  },
+)
+
+await check(
+  'TS-lang',
+  'LanguageSwitcher uses theme tokens (no bg-white, unreadable in dark mode)',
+  () => {
+    const text = readFileSync(`${ROOT}/src/components/LanguageSwitcher.tsx`, 'utf8')
+    assert(!/\bbg-white\b/.test(text), 'LanguageSwitcher.tsx still uses bg-white')
   },
 )
 

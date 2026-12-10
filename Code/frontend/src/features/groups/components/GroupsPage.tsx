@@ -91,7 +91,8 @@ export function GroupsPage() {
               </Link>
             </Button>
             <Button
-              className="h-11 rounded-full bg-gradient-to-r from-brand-blue via-brand-indigo to-brand-violet px-5 font-semibold text-white shadow-sm shadow-primary/20 hover:opacity-95"
+              variant="brand"
+              className="h-11 rounded-full px-5 font-semibold"
               onClick={() => setCreateOpen(true)}
             >
               <Plus aria-hidden="true" />

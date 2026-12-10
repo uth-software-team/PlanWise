@@ -244,7 +244,7 @@ export function TaskFormDialog({
       }
       focusFallback={focusFallback}
     >
-      <div className="max-h-[75vh] overflow-y-auto pr-1">
+      <div>
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
           {formError && (
             <div

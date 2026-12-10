@@ -308,7 +308,7 @@ export function AssignTaskDialog({
       title={t('assignTaskDialog.giaoViecMoi')}
       description={t('assignTaskDialog.taoCongViecChoNhom')}
     >
-      <div className="max-h-[75vh] overflow-y-auto pr-1">
+      <div>
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <FormAlert message={formError} />
           {unconfirmed && (

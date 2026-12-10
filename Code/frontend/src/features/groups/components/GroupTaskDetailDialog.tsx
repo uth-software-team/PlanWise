@@ -307,7 +307,7 @@ export function GroupTaskDetailDialog({
       )}
 
       {task && !editing && (
-        <div className="max-h-[75vh] space-y-4 overflow-y-auto pr-1">
+        <div className="space-y-4">
           {detailNotice && (
             <div
               role="alert"
@@ -447,7 +447,7 @@ export function GroupTaskDetailDialog({
       )}
 
       {task && editing && draft && (
-        <div className="max-h-[75vh] overflow-y-auto pr-1">
+        <div>
           <form noValidate onSubmit={(event) => void handleSubmitEdit(event)} className="space-y-4">
             <FormAlert message={formError} />
 
