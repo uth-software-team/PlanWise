@@ -8,8 +8,8 @@ From 2026-12-11 TV1 is the only person working on PlanWise, so no peer review is
 
 ## Result (checked by Claude 2026-12-11, develop ba63b53)
 
-- 53 PRs (43 checked 2026-12-11 on develop ba63b53; #190–#199 added the same day). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
-- M = tree(H) when D is an ancestor of H (48 PRs); otherwise M = `git merge-tree --write-tree D H` (5 PRs: #51, #67, #94, #98, #99), because CI then ran on H and not on the merged tree; those were built on S separately (table).
+- 56 PRs (43 checked 2026-12-11 on develop ba63b53; #190–#202 added the same day). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
+- M = tree(H) when D is an ancestor of H (50 PRs); otherwise M = `git merge-tree --write-tree D H` (6 PRs: #51, #67, #94, #98, #99, #201), because CI then ran on H and not on the merged tree; those were built on S separately (table).
 - Reviews: none, except one COMMENTED review on an old head of #48.
 - The empty diff proves only that the merge added or lost nothing. **It is not a review of the PR content.**
 
@@ -72,6 +72,9 @@ SHAs shortened to 10 characters; the full SHAs are in the script below.
 | #197 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | f2f0dd4f93 | 3285fa35d3 | 458e2a92d6 | 525c144b4c | tree(H) | docs | pass (5) | docs only; its `frontend` job restored the npm cache (CI-NPM, run 48765853835) | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
 | #198 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 4956aec5b2 | f2f0dd4f93 | 7850144587 | 8888da8f8e | tree(H) | docs | pass (5) | docs only (AUDIT.md checklist 8) | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
 | #199 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 868bffdb38 | 4956aec5b2 | e28ed4b862 | 4427ab4882 | tree(H) | backend, frontend, docs | pass (5) | CI test/pg/frontend on H (tree(H) == tree(S)); local `build pgTest` (H2 1025, pg 445) and FE checks on the same tree before commit (AUDIT.md AQ-01/04/05) | added 2026-12-11; no `WAIVE_PEER_REVIEW`; PR title left as the branch name |
+| #200 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | bfb7e8a9c8 | 868bffdb38 | 3a1841ed77 | 936a8aeba6 | tree(H) | docs | pass (5) | docs only | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
+| #202 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | b6f6e9d59b | bfb7e8a9c8 | 81e860b340 | a05c21ac47 | tree(H) | docs | pass (5) | docs only (AUDIT.md AN-01..AN-05) | added 2026-12-11; no `WAIVE_PEER_REVIEW`; merged before #201 |
+| #201 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 657f51b83c | b6f6e9d59b | 1744004f84 | 7bc9a803b9 | merge-tree(D, H) | backend | pass (5) | CI on H; S differs from H only in `docs/security/AUDIT.md` (from #202), `Code/` identical; local `build pgTest` on H's code before commit (H2 1027, pg 445) | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
 
 ## Re-check script (read-only)
 
@@ -131,7 +134,10 @@ for e in \
   196:3285fa35d361f14ca035e08b6d7d2fff2a32b90a:60ef70194779194bf56bb2f2690d88674dde27f1:anc \
   197:f2f0dd4f9371cf4eef64b5fe740ba0f122582f2e:458e2a92d67441ae7c775bd5e3c2f3510ef9d24c:anc \
   198:4956aec5b21ff5263f3b86c71c26fae061e4f3ef:785014458776d6a7fa9c89ed23699df5dd0d2eab:anc \
-  199:868bffdb38e4d50788d5de013ec59677a6f3d565:e28ed4b862d818cfe02966c1be0b6f8657789716:anc
+  199:868bffdb38e4d50788d5de013ec59677a6f3d565:e28ed4b862d818cfe02966c1be0b6f8657789716:anc \
+  200:bfb7e8a9c8f12fab636b04cc8ba4588213a325a3:3a1841ed77d16cbcbba70ae35d4bc4e001ca7336:anc \
+  202:b6f6e9d59b8943c8f98788f51a2c83b25fcb3b11:81e860b340921c023202cfc1aedac3de4c2fc172:anc \
+  201:657f51b83c177c7ef1c7047a6640616fc00c2bfa:1744004f84b72987c15aac164ac7c8c86084f662:mt
 do
   IFS=: read -r n S H how <<<"$e"
   git cat-file -e "$H" 2>/dev/null || git fetch -q origin "pull/$n/head"
