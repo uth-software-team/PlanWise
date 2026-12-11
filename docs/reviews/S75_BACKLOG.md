@@ -8,7 +8,7 @@ From 2026-12-11 TV1 is the only person working on PlanWise, so no peer review is
 
 ## Result (checked by Claude 2026-12-11, develop ba63b53)
 
-- 47 PRs (43 checked 2026-12-11 on develop ba63b53; #190, #191, #192 and #193 added the same day). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
+- 50 PRs (43 checked 2026-12-11 on develop ba63b53; #190–#196 added the same day). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
 - M = tree(H) when D is an ancestor of H (38 PRs); otherwise M = `git merge-tree --write-tree D H` (5 PRs: #51, #67, #94, #98, #99), because CI then ran on H and not on the merged tree; those were built on S separately (table).
 - Reviews: none, except one COMMENTED review on an old head of #48.
 - The empty diff proves only that the merge added or lost nothing. **It is not a review of the PR content.**
@@ -66,6 +66,9 @@ SHAs shortened to 10 characters; the full SHAs are in the script below.
 | #191 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 8e67408217 | 6a2202f506 | 702849555b | 12dfc869ee | tree(H) | .github | pass (5) | `.github` only (new workflow); its first push run passed `build pgTest` (run 48741210151) | added 2026-12-11 after GOV-35 opened; no `WAIVE_PEER_REVIEW` |
 | #192 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 65cc3b2bf1 | 8e67408217 | a066cc7a8c | 9dc7ef367b | tree(H) | docs | pass (5) | docs only | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
 | #193 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 46ab1869cd | 65cc3b2bf1 | 21bf4d6ec2 | 2b5df7fdd1 | tree(H) | frontend | pass (5) | FE lint, build, check:theme 18/18, check:api-client 239/239 on the head tree (SCH-PW-UI) | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
+| #194 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 52d42094f9 | 46ab1869cd | 4423ac7a32 | 134818833b | tree(H) | docs | pass (5) | docs only | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
+| #195 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 4603116c52 | 52d42094f9 | 320da31932 | f84230c547 | tree(H) | docs | pass (5) | docs only (Quality re-run on 52d4209) | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
+| #196 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 3285fa35d3 | 4603116c52 | 60ef701947 | 7b07b9db9d | tree(H) | .github | pass (5) | `.github` only (new job `npm-cache`); its first push run saved the npm cache (run 48765227977) | added 2026-12-11; no `WAIVE_PEER_REVIEW` |
 
 ## Re-check script (read-only)
 
@@ -119,7 +122,10 @@ for e in \
   190:6a2202f506b94020e06bed3ce7f0b165a6e092b3:86f621cd9687438fd502a2a844cdadaa7ba6f727:anc \
   191:8e67408217c0c2d1b7e7af4ed981671ae28378ad:702849555be179af8423f01dbd7bb25d1128f970:anc \
   192:65cc3b2bf1811695740bc461bf889c14672aa5c8:a066cc7a8c5c345337441f03e7009c31f277fb38:anc \
-  193:46ab1869cd616479b7d6d2c0ae9c10ad0e948561:21bf4d6ec290aa6fa38733e5bbfc4495e5b0952e:anc
+  193:46ab1869cd616479b7d6d2c0ae9c10ad0e948561:21bf4d6ec290aa6fa38733e5bbfc4495e5b0952e:anc \
+  194:52d42094f9037279cebdd0ad3cd50a2d3d99cd29:4423ac7a32d7568e90ce689d5c2b3f2d488a5653:anc \
+  195:4603116c526705242b74e79e37b34c5d3605186c:320da3193216de264b6b1e7952997023a6b89240:anc \
+  196:3285fa35d361f14ca035e08b6d7d2fff2a32b90a:60ef70194779194bf56bb2f2690d88674dde27f1:anc
 do
   IFS=: read -r n S H how <<<"$e"
   git cat-file -e "$H" 2>/dev/null || git fetch -q origin "pull/$n/head"
