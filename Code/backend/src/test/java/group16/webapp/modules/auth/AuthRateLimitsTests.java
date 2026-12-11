@@ -42,6 +42,23 @@ class AuthRateLimitsTests {
 				.isInstanceOf(AppException.class);
 	}
 
+	/** AN-01: an attempt the IP limit rejects does not count for the email. */
+	@Test
+	void loginRejectedByTheIpLimitIsNotCountedForTheEmail() {
+		limits.checkLogin("10.0.0.5", "a@example.com");
+		limits.checkLogin("10.0.0.5", "b@example.com");
+		limits.checkLogin("10.0.0.5", "c@example.com");
+		assertThatThrownBy(() -> limits.checkLogin("10.0.0.5", "victim@example.com"))
+				.isInstanceOf(AppException.class);
+		assertThatThrownBy(() -> limits.checkLogin("10.0.0.5", "victim@example.com"))
+				.isInstanceOf(AppException.class);
+		// The victim's per-email limit (2) is still unused.
+		limits.checkLogin("10.0.0.6", "victim@example.com");
+		limits.checkLogin("10.0.0.7", "victim@example.com");
+		assertThatThrownBy(() -> limits.checkLogin("10.0.0.8", "victim@example.com"))
+				.isInstanceOf(AppException.class);
+	}
+
 	@Test
 	void emailCooldownAllowsOneEmailPerMinutePerAddress() {
 		assertThat(limits.allowEmail("anna@example.com")).isTrue();
