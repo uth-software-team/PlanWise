@@ -4,6 +4,8 @@ name: gradle-cache
 # ci.yml runs only on pull_request, and a PR can read caches only from its own scope and its base branch,
 # so without this every PR started cold and downloaded everything from Maven Central (HTTP 429 on #170, #185, #190).
 # The setup-java step must stay identical to ci.yml so the cache key matches.
+# CI-NPM: the frontend job had the same problem with the npm cache (`npm cache is not found` on #192, #193);
+# job npm-cache saves ~/.npm the same way. Its setup-node step must stay identical to ci.yml job `frontend`.
 
 on:
   push:
@@ -38,3 +40,22 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew build pgTest --no-daemon
+
+  npm-cache:
+    name: npm-cache
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Code/frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: Code/frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: Code/frontend/package-lock.json
+
+      # npm ci fills ~/.npm; setup-node's post step saves it under the develop/main scope.
+      - name: Install
+        run: npm ci
