@@ -1950,6 +1950,11 @@ export const en = {
     tomTat: '{{rules}} availability rules · {{events}} fixed events',
     quanLyQuyTac: 'Manage availability rules',
     quanLySuKien: 'Manage events',
+    khungGio: 'Planning window: {{start}}–{{end}}',
+    doiKhungGio: 'Change window',
+    ngoaiKhungGio:
+      'Availability rules outside the planning window {{start}}–{{end}}: {{count}}. Time outside the window is not used when generating a schedule.',
+    khongDuocDung: 'Of these, {{count}} lie entirely outside the window and are not used at all.',
   },
   schedulePage: {
     khongTaiDuocChiTiet: 'Could not load the personal event details. Try refreshing the calendar.',

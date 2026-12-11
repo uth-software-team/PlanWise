@@ -56,6 +56,7 @@
 //     T42 scheduling setup card (UI/UX Phase 3, 3.1): rule/event counts, NO_AVAILABILITY_RULE link flag.
 //     T43 pending counts (UI/UX Phase 3, 3.2): exact GETs, counts read, failures hidden, account switch, newest wins.
 //     T44 group sections + breadcrumb (UI/UX Phase 3, 3.3–3.4): ?section= parsing, nav labels, collaboration root.
+//     T45 planning window on the setup card (SCH-PW-UI): rules partly / fully outside, switched-off ignored, bad window hidden.
 //     T39 task hierarchy (T07a): root/children list filters (never both), subtask create with parentTaskId, move to
 //         root sends parentTaskId null, the six hierarchy 409 texts (not stale copies), drill-down/ancestor/candidate
 //         helpers. Requests and pure logic only; the page is a manual check.
@@ -11368,6 +11369,52 @@ async function unitChecks() {
         expectEqual(nav.breadcrumbRootKey('/groups/7'), 'common.collabSpace', 'group detail root')
         expectEqual(nav.breadcrumbRootKey('/groupsx'), 'common.personalSpace', 'prefix only')
         expectEqual(nav.breadcrumbRootKey('/tasks'), 'common.personalSpace', 'personal root')
+      },
+    )
+
+    await check(
+      'T45',
+      'planning window on the setup card (SCH-PW-UI): rules partly / fully outside counted, switched-off ignored, bad window hidden',
+      async () => {
+        reset({ [KEY]: 'fake-a' })
+        await load(server)
+        const m = await server.ssrLoadModule('/src/features/schedule/schedulingSetup.ts')
+        const win = { planningStart: '08:00:00', planningEnd: '18:00:00' }
+        const rules = [
+          { id: 1, startTime: '09:00:00', endTime: '17:00:00' }, // inside
+          { id: 2, startTime: '07:00', endTime: '10:00' }, // partly before
+          { id: 3, startTime: '17:00:00', endTime: '20:00:00' }, // partly after
+          { id: 4, startTime: '19:00:00', endTime: '21:00:00' }, // fully after
+          { id: 5, startTime: '06:00:00', endTime: '08:00:00' }, // ends at start → unused
+          { id: 6, startTime: '20:00:00', endTime: '22:00:00', active: false }, // switched off
+          { id: 7, startTime: '08:00:00', endTime: '18:00:00' }, // exactly the window
+        ]
+        const s = m.setupStatus(rules, [], win)
+        expectEqual(s?.window?.start, '08:00', 'window start as HH:mm')
+        expectEqual(s?.window?.end, '18:00', 'window end as HH:mm')
+        expectEqual(s?.rulesOutside, 4, 'partly + fully outside, switched-off not counted')
+        expectEqual(s?.rulesUnused, 2, 'only rules entirely outside')
+        expectEqual(s?.activeRules, 6, 'active count unchanged')
+
+        expectEqual(m.setupStatus(rules, [], null)?.window, null, 'no profile → no window')
+        expectEqual(m.setupStatus(rules, [], null)?.rulesOutside, 0, 'no window → nothing outside')
+        const bad = m.setupStatus(rules, [], { planningStart: '18:00', planningEnd: '08:00' })
+        expectEqual(bad?.window, null, 'start ≥ end → hidden (backend does not limit)')
+        expectEqual(bad?.rulesOutside, 0, 'invalid window → nothing outside')
+        expectEqual(
+          m.setupStatus(rules, [], { planningStart: 'x', planningEnd: '18:00' })?.window,
+          null,
+          'unreadable time → hidden',
+        )
+        expectEqual(m.setupStatus(rules, []).window, null, 'old two-argument call still works')
+
+        const late = m.setupStatus(rules, [], {
+          planningStart: '08:00:00',
+          planningEnd: '23:59:59',
+        })
+        expectEqual(late?.window?.end, '23:59', 'end 23:59:59 shown as 23:59')
+        expectEqual(late?.rulesOutside, 2, 'only the rules starting before 08:00 are outside')
+        expectEqual(late?.rulesUnused, 1, 'rule ending at 08:00 unused')
       },
     )
 

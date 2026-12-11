@@ -1933,6 +1933,11 @@ export const vi = {
     tomTat: '{{rules}} quy tắc rảnh · {{events}} sự kiện cố định',
     quanLyQuyTac: 'Quản lý quy tắc rảnh',
     quanLySuKien: 'Quản lý sự kiện',
+    khungGio: 'Khung giờ lập kế hoạch: {{start}}–{{end}}',
+    doiKhungGio: 'Đổi khung giờ',
+    ngoaiKhungGio:
+      '{{count}} quy tắc rảnh nằm ngoài khung giờ lập kế hoạch {{start}}–{{end}}. Phần ngoài khung sẽ không được dùng khi tạo lịch.',
+    khongDuocDung: 'Trong đó {{count}} quy tắc nằm hẳn ngoài khung nên hoàn toàn không được dùng.',
   },
   schedulePage: {
     khongTaiDuocChiTiet: 'Không tải được chi tiết sự kiện cá nhân. Hãy thử làm mới lịch.',
