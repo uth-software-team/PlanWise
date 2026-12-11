@@ -230,8 +230,6 @@ export const MIN_COMMON_DURATION_MINUTES = 15
 export const MAX_COMMON_DURATION_MINUTES = 480
 export const MAX_COMMON_DAYS = 30
 export const DEFAULT_COMMON_DAYS = 7
-export const EXACT_PAGE_SIZE = 7
-export const ALTERNATIVE_PAGE_SIZE = 5
 
 const TIME_LOCAL_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 

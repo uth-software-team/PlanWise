@@ -152,7 +152,6 @@ export async function revokePending(invitationId: number): Promise<InvitationWri
   )
 }
 
-export const subscribeGroupInvitations = store.subscribe
 export const getGroupInvitationsSnapshot = store.get
 
 export function useGroupInvitations(): GroupInvitationsState {

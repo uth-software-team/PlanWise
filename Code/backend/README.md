@@ -49,8 +49,7 @@ src/main/java/group16/webapp/
 │   │   └── GlobalExceptionHandler.java # Bắt mọi lỗi và convert về ApiResponse chuẩn
 │   └── util/
 │       ├── SecurityUtils.java       # Lấy thông tin user hiện tại (ID, email, roles) từ JWT
-│       ├── DateUtils.java           # Kiểm tra múi giờ IANA, "hôm nay" theo múi giờ user, so sánh deadline
-│       └── FileUtils.java           # Tiện ích upload, sanitize tên file, validate extension
+│       └── DateUtils.java           # Kiểm tra múi giờ IANA, "hôm nay" theo múi giờ user, so sánh deadline
 │
 ├── config/                          # [CORE] Cấu hình hạ tầng & Security
 │   ├── SecurityConfig.java          # Cấu hình JWT Resource Server, CORS, Filter Chain, phân quyền
