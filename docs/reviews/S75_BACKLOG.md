@@ -8,7 +8,7 @@ From 2026-12-11 TV1 is the only person working on PlanWise, so no peer review is
 
 ## Result (checked by Claude 2026-12-11, develop ba63b53)
 
-- 43 PRs. For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
+- 45 PRs (43 checked 2026-12-11 on develop ba63b53, #190 and #191 added the same day). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
 - M = tree(H) when D is an ancestor of H (38 PRs); otherwise M = `git merge-tree --write-tree D H` (5 PRs: #51, #67, #94, #98, #99), because CI then ran on H and not on the merged tree; those were built on S separately (table).
 - Reviews: none, except one COMMENTED review on an old head of #48.
 - The empty diff proves only that the merge added or lost nothing. **It is not a review of the PR content.**
@@ -62,6 +62,8 @@ SHAs shortened to 10 characters; the full SHAs are in the script below.
 | #187 | GOV-34 | 2026-12-11 (kietit2k6, merge commit) | f9d4ce5a3f | f02ca61dfd | d6d4b7bbb8 | c0e0a9659f | tree(H) | docs | pass (5) | docs only |  |
 | #188 | GOV-34 | 2026-12-11 (kietit2k6, merge commit) | fbf5ab5b8c | f9d4ce5a3f | 8d2ef19860 | b815179e91 | tree(H) | frontend | pass (5) | FE format:check, lint, build on the head tree (FMT-01) |  |
 | #189 | GOV-34 | 2026-12-11 (kietit2k6, merge commit) | ba63b53396 | fbf5ab5b8c | 912b77d8c3 | d399ffe4fa | tree(H) | docs | pass (5) | docs only |  |
+| #190 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 6a2202f506 | ba63b53396 | 86f621cd96 | d284ee888f | tree(H) | docs | pass (5) | docs only | added 2026-12-11 after GOV-35 opened; no `WAIVE_PEER_REVIEW` |
+| #191 | GOV-35 | 2026-12-11 (kietit2k6, merge commit) | 8e67408217 | 6a2202f506 | 702849555b | 12dfc869ee | tree(H) | .github | pass (5) | `.github` only (new workflow); its first push run passed `build pgTest` (run 48741210151) | added 2026-12-11 after GOV-35 opened; no `WAIVE_PEER_REVIEW` |
 
 ## Re-check script (read-only)
 
@@ -111,7 +113,9 @@ for e in \
   186:f02ca61dfd29d9df74610d5efcf5f23b5578c733:de164fa435fa73fffa0e4dbcde5f30579463e58e:anc \
   187:f9d4ce5a3f66ab81966d8fb982c585ecad7f60a8:d6d4b7bbb83c0bfc29b8d61e0179f7126f9b9b0c:anc \
   188:fbf5ab5b8c5d52b8d52556405718b22e9f22a2c9:8d2ef1986017d17ea1949cdcee8d7e04511214cc:anc \
-  189:ba63b53396c4d0d8e1bcfc2849c757d3193c8627:912b77d8c3bcf7941175297e47c9fb912e368fa0:anc
+  189:ba63b53396c4d0d8e1bcfc2849c757d3193c8627:912b77d8c3bcf7941175297e47c9fb912e368fa0:anc \
+  190:6a2202f506b94020e06bed3ce7f0b165a6e092b3:86f621cd9687438fd502a2a844cdadaa7ba6f727:anc \
+  191:8e67408217c0c2d1b7e7af4ed981671ae28378ad:702849555be179af8423f01dbd7bb25d1128f970:anc
 do
   IFS=: read -r n S H how <<<"$e"
   git cat-file -e "$H" 2>/dev/null || git fetch -q origin "pull/$n/head"
