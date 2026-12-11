@@ -82,4 +82,24 @@ class RateLimiterTests {
 		assertThat(limiter.tryAcquire("new", 1, Duration.ofMinutes(1))).isTrue();
 		assertThat(limiter.tryAcquire("old-1", 1, Duration.ofMinutes(1))).isTrue();
 	}
+
+	/** AN-01: a sweep started by a short-window call keeps the counters of longer windows that are still running. */
+	@Test
+	void sweepByAShortWindowCallKeepsLongerWindowCounters() {
+		TestClock clock = new TestClock();
+		RateLimiter limiter = new RateLimiter(clock);
+		Duration fifteenMinutes = Duration.ofMinutes(15);
+		assertThat(limiter.tryAcquire("login-email:victim", 1, fifteenMinutes)).isTrue();
+		assertThat(limiter.tryAcquire("login-email:victim", 1, fifteenMinutes)).isFalse();
+		for (int i = 0; i <= RateLimiter.SWEEP_THRESHOLD; i++) {
+			limiter.tryAcquire("short-" + i, 1, Duration.ofSeconds(60));
+		}
+		clock.advance(Duration.ofSeconds(61));
+		// This call sweeps: the expired 60 s keys go, the 15 min counter stays.
+		assertThat(limiter.tryAcquire("email-cooldown:x", 1, Duration.ofSeconds(60))).isTrue();
+		assertThat(limiter.tryAcquire("short-1", 1, Duration.ofSeconds(60))).isTrue();
+		assertThat(limiter.tryAcquire("login-email:victim", 1, fifteenMinutes)).isFalse();
+		clock.advance(fifteenMinutes);
+		assertThat(limiter.tryAcquire("login-email:victim", 1, fifteenMinutes)).isTrue();
+	}
 }
