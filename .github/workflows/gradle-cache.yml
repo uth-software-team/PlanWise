@@ -1,0 +1,40 @@
+name: gradle-cache
+
+# Saves the Gradle dependency cache under the develop/main scope after each merge.
+# ci.yml runs only on pull_request, and a PR can read caches only from its own scope and its base branch,
+# so without this every PR started cold and downloaded everything from Maven Central (HTTP 429 on #170, #185, #190).
+# The setup-java step must stay identical to ci.yml so the cache key matches.
+
+on:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gradle-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  warm:
+    name: gradle-cache
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Code/backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      # build + pgTest resolves every configuration the test and pg jobs use (Testcontainers needs Docker,
+      # available on ubuntu-latest), and doubles as a post-merge check.
+      - name: Build and PostgreSQL tests
+        run: |
+          chmod +x gradlew
+          ./gradlew build pgTest --no-daemon
