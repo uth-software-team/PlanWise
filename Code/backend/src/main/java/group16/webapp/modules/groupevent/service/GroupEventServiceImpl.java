@@ -33,7 +33,7 @@ import group16.webapp.modules.groupevent.repository.GroupEventRequestRepository;
 import group16.webapp.modules.notification.api.NotificationApi;
 import group16.webapp.modules.notification.api.NotificationType;
 import group16.webapp.modules.schedule.api.ScheduleApi;
-import group16.webapp.modules.task.service.TaskContentNormalizer;
+import group16.webapp.modules.task.api.ReferenceUrls;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -425,7 +425,7 @@ public class GroupEventServiceImpl implements GroupEventService, GroupEventApi, 
                     + " characters");
         }
         if (url != null) {
-            String problem = TaskContentNormalizer.urlProblem(url);
+            String problem = ReferenceUrls.urlProblem(url);
             if (problem != null) {
                 errors.put("url", problem);
             }

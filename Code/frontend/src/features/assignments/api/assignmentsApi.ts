@@ -383,7 +383,6 @@ export function filterAssignableMembers(members: readonly Member[], query: strin
 // ---------- vocabulary (Vietnamese UI text) ----------
 
 export const PRIORITIES: readonly TaskPriority[] = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
-export const CATEGORIES: readonly TaskCategory[] = ['STUDY', 'WORK', 'PERSONAL', 'PROJECT', 'OTHER']
 
 export const PRIORITY_LABEL: Record<string, string> = {
   get LOW() {
@@ -397,23 +396,6 @@ export const PRIORITY_LABEL: Record<string, string> = {
   },
   get URGENT() {
     return i18n.t('assignmentsApi.khanCap')
-  },
-}
-export const CATEGORY_LABEL: Record<string, string> = {
-  get STUDY() {
-    return i18n.t('assignmentsApi.hocTap')
-  },
-  get WORK() {
-    return i18n.t('assignmentsApi.congViec')
-  },
-  get PERSONAL() {
-    return i18n.t('assignmentsApi.caNhan')
-  },
-  get PROJECT() {
-    return i18n.t('assignmentsApi.duAn')
-  },
-  get OTHER() {
-    return i18n.t('assignmentsApi.khac')
   },
 }
 /** Assignment status (PENDING / ACCEPTED / DECLINED / REVOKED), separate from the task status. */
