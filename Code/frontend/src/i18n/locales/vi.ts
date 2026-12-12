@@ -152,9 +152,8 @@ export const vi = {
   dashboard: {
     eyebrow: 'Không gian cá nhân',
     title: 'Tổng quan',
-    greeting: 'Tổng quan, {{name}}',
     description:
-      'Theo dõi nhanh tiến độ công việc cá nhân, nhiệm vụ được giao và các mốc hạn sắp tới.',
+      'Theo dõi nhanh tiến độ công việc cá nhân, nhiệm vụ được giao và các mốc hạn sắp tới',
     loadingSummary: 'Đang tải dữ liệu tổng quan…',
     errorSummary: 'Không thể tải dữ liệu tổng quan công việc. Vui lòng thử lại.',
     completionRate: 'Tỷ lệ hoàn thành',
@@ -2079,8 +2078,7 @@ export const vi = {
     trangTruoc: 'Trang trước',
     chuaCoCongViecNao: 'Chưa có công việc nào trong không gian của bạn',
     batDauBangCachTao:
-      'Bắt đầu bằng cách tạo công việc mới hoặc dùng Trợ lý AI để phân tích nhanh kế hoạch',
-    hocTapVaLamViec: 'học tập và làm việc.',
+      'Bắt đầu bằng cách tạo công việc mới hoặc dùng Trợ lý AI để phân tích nhanh kế hoạch học tập và làm việc',
     taoCongViecDauTien: 'Tạo công việc đầu tiên',
     taoBangTroLyAi: 'Tạo bằng Trợ lý AI',
     tienDoHoanThanh: 'Tiến độ hoàn thành',
@@ -2093,7 +2091,7 @@ export const vi = {
     quaHan: 'Quá hạn',
     thaoTacNhanh: 'Thao tác nhanh',
     chuyenNhanhSangCacPhan:
-      'Chuyển nhanh sang các phân hệ chính để sắp xếp lịch và xử lý công việc.',
+      'Chuyển nhanh sang các phân hệ chính để sắp xếp lịch và xử lý công việc',
     xemDanhSachCongViec: 'Xem danh sách công việc',
     lapLichThongMinh: 'Lập lịch thông minh',
     phanTichViecBangAi: 'Phân tích việc bằng AI',

@@ -28,7 +28,7 @@ export function NeedsReplyCard() {
         id="needs-reply-heading"
         className="flex items-center gap-2 text-base font-semibold text-foreground"
       >
-        <BellRing aria-hidden="true" className="size-4 text-primary" />
+        <BellRing aria-hidden="true" className="size-4 text-muted-foreground" />
         {t('pendingCounts.canBanPhanHoi')}
       </h2>
       <ul className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -36,7 +36,7 @@ export function NeedsReplyCard() {
           <li>
             <Link to="/groups/inbox" className={rowClass}>
               <span className="flex min-w-0 items-center gap-2">
-                <Inbox aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                <Inbox aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 {t('pendingCounts.viecDuocGiao', { count: assignments })}
               </span>
               <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
@@ -47,7 +47,7 @@ export function NeedsReplyCard() {
           <li>
             <Link to="/groups/invitations" className={rowClass}>
               <span className="flex min-w-0 items-center gap-2">
-                <MailOpen aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                <MailOpen aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 {t('pendingCounts.loiMoi', { count: invitations })}
               </span>
               <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
@@ -57,7 +57,7 @@ export function NeedsReplyCard() {
         <li>
           <Link to="/groups/events" className={rowClass}>
             <span className="flex min-w-0 items-center gap-2">
-              <Calendar aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              <Calendar aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               {t('pendingCounts.suKienNhom')}
             </span>
             <ArrowRight aria-hidden="true" className="size-4 shrink-0" />

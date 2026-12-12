@@ -152,8 +152,7 @@ export const en = {
   dashboard: {
     eyebrow: 'Personal Workspace',
     title: 'Overview',
-    greeting: 'Overview, {{name}}',
-    description: 'Track personal task progress, assigned work, and upcoming deadlines at a glance.',
+    description: 'Track personal task progress, assigned work, and upcoming deadlines at a glance',
     loadingSummary: 'Loading overview data…',
     errorSummary: 'Unable to load overview data. Please try again.',
     completionRate: 'Completion rate',
@@ -2096,8 +2095,7 @@ export const en = {
     trangTruoc: 'Previous page',
     chuaCoCongViecNao: 'There are no tasks in your workspace yet',
     batDauBangCachTao:
-      'Start by creating a new task or use the AI Assistant to quickly analyze your study',
-    hocTapVaLamViec: 'and work plan.',
+      'Start by creating a new task or use the AI Assistant to quickly analyze your study and work plan',
     taoCongViecDauTien: 'Create your first task',
     taoBangTroLyAi: 'Create with AI Assistant',
     tienDoHoanThanh: 'Completion progress',
@@ -2108,7 +2106,7 @@ export const en = {
     sapDenHan: 'Due soon',
     quaHan: 'Overdue',
     thaoTacNhanh: 'Quick actions',
-    chuyenNhanhSangCacPhan: 'Jump to the main areas to schedule and handle tasks.',
+    chuyenNhanhSangCacPhan: 'Jump to the main areas to schedule and handle tasks',
     xemDanhSachCongViec: 'View the task list',
     lapLichThongMinh: 'Smart Schedule',
     phanTichViecBangAi: 'Analyze tasks with AI',
