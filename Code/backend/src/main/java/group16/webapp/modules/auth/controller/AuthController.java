@@ -28,7 +28,9 @@ import org.springframework.web.bind.annotation.RestController;
  * (SecurityConfig). {@code @SecurityRequirements} (empty) and {@code @ResponseStatus} only align the OpenAPI document
  * with that runtime behavior; the returned ResponseEntity still sets the actual status.
  * Email-sending endpoints answer the same body for every email (no account enumeration, TV1 2026-11-30) and are
- * limited per client IP (429 TOO_MANY_REQUESTS). The client IP is the socket address: X-Forwarded-For is not trusted.
+ * limited per client IP (429 TOO_MANY_REQUESTS). The client IP is {@code getRemoteAddr()}: the socket address, or the
+ * {@code X-Forwarded-For} client when the connection comes from a trusted internal proxy
+ * ({@code server.forward-headers-strategy=native}, audit PM-01).
  */
 @RestController
 @RequestMapping("/v1/auth")
