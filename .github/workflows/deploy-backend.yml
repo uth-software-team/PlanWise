@@ -7,41 +7,47 @@ on:
       - 'Code/backend/**'
       - '.github/workflows/deploy-backend.yml'
 
+# Audit PM-03 (TV1 2026-12-12): third-party actions pinned by commit SHA (they get the SSH key and the Docker Hub
+# token); every image is also tagged with the commit SHA and the server runs that tag, so earlier images stay
+# available for a rollback (`docker image prune -f` removes only untagged images); the backend is published on
+# 127.0.0.1 only, Caddy on the host proxies https://api... to 127.0.0.1:8080.
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Login to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           context: ./Code/backend
           file: ./Code/backend/Dockerfile
           push: true
-          tags: ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:latest
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:${{ github.sha }}
 
       - name: Deploy on EC2 via SSH
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:latest
+            sudo docker pull ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:${{ github.sha }}
             sudo docker stop planwise-api || true
             sudo docker rm planwise-api || true
             sudo docker run -d \
               --name planwise-api \
               --restart always \
-              -p 8080:8080 \
+              -p 127.0.0.1:8080:8080 \
               --env-file /home/ubuntu/.env \
-              ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:latest
+              ${{ secrets.DOCKERHUB_USERNAME }}/planwise-api:${{ github.sha }}
             sudo docker image prune -f
