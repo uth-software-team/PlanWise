@@ -15,6 +15,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * In-memory sliding-window limiter (SA-01, TV1 2026-11-30). One application instance only: counters live in this
  * JVM and reset on restart (no Redis in the MVP). Keys are built by the caller, e.g. {@code "login-ip:127.0.0.1"};
  * callers should hash personal data (emails) before using it in a key.
+ *
+ * <p>Each key keeps the window of its latest call, and the sweep drops a key only when its last hit is older than
+ * that key's own window (AN-01, TV1 2026-12-11): a call with a short window never erases a counter of a longer
+ * window (e.g. the 60 s email cooldown must not reset the 15 min per-email login limit).
  */
 @Component
 public class RateLimiter {
@@ -22,7 +26,13 @@ public class RateLimiter {
     /** Above this many keys, old keys are swept so the map cannot grow without bound. */
     static final int SWEEP_THRESHOLD = 10_000;
 
-    private final Map<String, Deque<Instant>> hits = new ConcurrentHashMap<>();
+    /** Hits of one key and the window of its latest call; guarded by its own monitor. */
+    private static final class Bucket {
+        private final Deque<Instant> times = new ArrayDeque<>();
+        private Duration window = Duration.ZERO;
+    }
+
+    private final Map<String, Bucket> hits = new ConcurrentHashMap<>();
     private final Clock clock;
 
     @Autowired
@@ -45,10 +55,12 @@ public class RateLimiter {
         Instant now = clock.instant();
         Instant cutoff = now.minus(window);
         if (hits.size() > SWEEP_THRESHOLD) {
-            sweep(cutoff);
+            sweep(now);
         }
-        Deque<Instant> times = hits.computeIfAbsent(key, k -> new ArrayDeque<>());
-        synchronized (times) {
+        Bucket bucket = hits.computeIfAbsent(key, k -> new Bucket());
+        synchronized (bucket) {
+            bucket.window = window;
+            Deque<Instant> times = bucket.times;
             while (!times.isEmpty() && !times.peekFirst().isAfter(cutoff)) {
                 times.pollFirst();
             }
@@ -65,11 +77,12 @@ public class RateLimiter {
         hits.clear();
     }
 
-    private void sweep(Instant cutoff) {
+    /** Drops every key whose hits have all left that key's own window. */
+    private void sweep(Instant now) {
         hits.entrySet().removeIf(entry -> {
-            Deque<Instant> times = entry.getValue();
-            synchronized (times) {
-                return times.isEmpty() || !times.peekLast().isAfter(cutoff);
+            Bucket bucket = entry.getValue();
+            synchronized (bucket) {
+                return bucket.times.isEmpty() || !bucket.times.peekLast().isAfter(now.minus(bucket.window));
             }
         });
     }

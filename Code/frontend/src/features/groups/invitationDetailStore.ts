@@ -146,7 +146,6 @@ export function revokeCurrent(): Promise<InvitationActionResult> {
   return act(true, (invitation) => revokeInvitation(groupId, invitation.id as number))
 }
 
-export const subscribeInvitation = store.subscribe
 export const getInvitationSnapshot = store.get
 
 export function useInvitation(): InvitationDetailState {

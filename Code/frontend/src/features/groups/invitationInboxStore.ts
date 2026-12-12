@@ -78,7 +78,6 @@ export function goToInvitationPage(page: number): void {
   if (ctx && page >= 0) void load(ctx, page)
 }
 
-export const subscribeInvitationInbox = store.subscribe
 export const getInvitationInboxSnapshot = store.get
 
 export function useInvitationInbox(): InvitationInboxState {

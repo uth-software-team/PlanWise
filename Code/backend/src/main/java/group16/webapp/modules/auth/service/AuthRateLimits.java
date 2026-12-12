@@ -56,11 +56,13 @@ public class AuthRateLimits {
         }
     }
 
-    /** Throws 429 when this IP or this (normalized) email has too many recent login attempts. */
+    /**
+     * Throws 429 when this IP or this (normalized) email has too many recent login attempts. An attempt the IP limit
+     * already rejects is not counted for the email, so one IP cannot create email counters without limit (AN-01).
+     */
     public void checkLogin(String clientIp, String normalizedEmail) {
-        boolean ipOk = limiter.tryAcquire("login-ip:" + clientIp, loginPerIp, loginWindow);
-        boolean emailOk = limiter.tryAcquire("login-email:" + hash(normalizedEmail), loginPerEmail, loginWindow);
-        if (!ipOk || !emailOk) {
+        if (!limiter.tryAcquire("login-ip:" + clientIp, loginPerIp, loginWindow)
+                || !limiter.tryAcquire("login-email:" + hash(normalizedEmail), loginPerEmail, loginWindow)) {
             throw new AppException(ErrorCode.TOO_MANY_REQUESTS);
         }
     }
