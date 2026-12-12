@@ -8,8 +8,8 @@ From 2026-12-11 TV1 is the only person working on PlanWise, so no peer review is
 
 ## Result (checked by Claude 2026-12-11, develop ba63b53)
 
-- 61 PRs (43 checked 2026-12-11 on develop ba63b53; #190–#202 added the same day, #203–#207 on 2026-12-12). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
-- M = tree(H) when D is an ancestor of H (52 PRs); otherwise M = `git merge-tree --write-tree D H` (9 PRs: #51, #67, #94, #98, #99, #201, #205, #206, #207), because CI then ran on H and not on the merged tree; those were built on S separately (table).
+- 63 PRs (43 checked 2026-12-11 on develop ba63b53; #190–#202 added the same day, #203–#208 and #210 on 2026-12-12; #209, release 1.3.0 to `main`, is left to the release record). For every one: `tree(S) == M`, so **`git diff M S` is empty**, and all CI checks passed on H.
+- M = tree(H) when D is an ancestor of H (54 PRs); otherwise M = `git merge-tree --write-tree D H` (9 PRs: #51, #67, #94, #98, #99, #201, #205, #206, #207), because CI then ran on H and not on the merged tree; those were built on S separately (table).
 - Reviews: none, except one COMMENTED review on an old head of #48.
 - The empty diff proves only that the merge added or lost nothing. **It is not a review of the PR content.**
 
@@ -80,6 +80,8 @@ SHAs shortened to 10 characters; the full SHAs are in the script below.
 | #205 | GOV-35 | 2026-12-12 (kietit2k6, merge commit) | 609bb9b347 | 65e644b869 | 471dbcbc5b | 3e5b38e111 | merge-tree(D, H) | backend | pass (5) | CI on H; S differs from H only in AUDIT.md (#204); local `build pgTest` on H's code before commit (H2 1029, pg 445) | added 2026-12-12; no `WAIVE_PEER_REVIEW` |
 | #206 | GOV-35 | 2026-12-12 (kietit2k6, merge commit) | 4818e3fc68 | 609bb9b347 | 3b9c5c29fc | 7046746cb5 | merge-tree(D, H) | frontend | pass (5) | CI on H; S differs from H only in files of #204/#205; FE checks on H before commit | added 2026-12-12; no `WAIVE_PEER_REVIEW` |
 | #207 | GOV-35 | 2026-12-12 (kietit2k6, merge commit) | eeb79233c8 | 4818e3fc68 | 6f6f3ef373 | 6f857ee7ab | merge-tree(D, H) | .github | pass (5) | CI on H; S differs from H only in files of #204–#206; workflow runs only on push to `main` | added 2026-12-12; no `WAIVE_PEER_REVIEW` |
+| #208 | GOV-35 | 2026-12-12 (kietit2k6, merge commit) | a4cd87f76a | eeb79233c8 | 2e40111481 | 4baf091af6 | tree(H) | docs | pass (5) | docs only | added 2026-12-12; no `WAIVE_PEER_REVIEW` |
+| #210 | GOV-35 | 2026-12-12 (kietit2k6, merge commit) | c6e97ade35 | a4cd87f76a | 26a686400e | ef96e88e7a | tree(H) | frontend | pass (5) | FE lint, format:check, build, check:theme 18/18, check:api-client 239/239 on the head tree (UI-DB-POLISH) | added 2026-12-12; no `WAIVE_PEER_REVIEW` |
 
 ## Re-check script (read-only)
 
@@ -147,7 +149,9 @@ for e in \
   204:65e644b8698d143e795a0cf9279b682a42e32d6b:3f089b84b5993c916827824550f73323156a1ce9:anc \
   205:609bb9b347a9143b5c7a5086e787daca15b63e2c:471dbcbc5b8b0baa7f966743741d028bd73923fe:mt \
   206:4818e3fc6814140d7d46e9499db1fff90a26c876:3b9c5c29fc389040c7ae254ef381ee4dbdb71853:mt \
-  207:eeb79233c81fb53c28dc98fff02d2f8ec0eba3eb:6f6f3ef3730c751db88459cdafa3b4506bc3d93a:mt
+  207:eeb79233c81fb53c28dc98fff02d2f8ec0eba3eb:6f6f3ef3730c751db88459cdafa3b4506bc3d93a:mt \
+  208:a4cd87f76aa9d155945180b24a2fbf166f442bb6:2e401114816456ed6f40370abe851371e66f7b87:anc \
+  210:c6e97ade350a13b8ade86112a639bdca9a6cf831:26a686400eed5e0825d4cd1ed83a2c1a053f3fde:anc
 do
   IFS=: read -r n S H how <<<"$e"
   git cat-file -e "$H" 2>/dev/null || git fetch -q origin "pull/$n/head"
