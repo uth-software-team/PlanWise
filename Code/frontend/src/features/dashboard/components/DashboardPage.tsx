@@ -11,9 +11,10 @@ import {
   ExternalLink,
   Layers,
   ListTodo,
+  MessageSquareText,
   RefreshCw,
-  Sparkles,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -69,6 +70,56 @@ function tasksErrorMessage(errorCode: DashboardTasksErrorCode | undefined, error
     return i18n.t('dashboardPage.khongTaiDuocDanhSach', { errorStatus: error.status })
   }
   return i18n.t('dashboardPage.khongTheTaiDanhSach')
+}
+
+type MetricCard = {
+  metric: DashboardMetric
+  labelKey: string
+  icon: LucideIcon
+  value: number
+  hint: string
+  alert?: boolean
+}
+
+function metricCards(summary: DashboardSummary, completionRate: number): MetricCard[] {
+  return [
+    {
+      metric: 'TOTAL',
+      labelKey: 'dashboard.metrics.total',
+      icon: Layers,
+      value: summary.total,
+      hint: i18n.t('dashboardPage.caNhanAmpViecNhom'),
+    },
+    {
+      metric: 'COMPLETED',
+      labelKey: 'dashboard.metrics.completed',
+      icon: CheckCircle2,
+      value: summary.completed,
+      hint: i18n.t('dashboardPage.tyLeHoanThanhCompletionrate', { completionRate }),
+    },
+    {
+      metric: 'IN_PROGRESS',
+      labelKey: 'dashboard.metrics.inProgress',
+      icon: ListTodo,
+      value: summary.inProgress,
+      hint: i18n.t('dashboardPage.trangThaiDangLam'),
+    },
+    {
+      metric: 'DUE_SOON',
+      labelKey: 'dashboard.metrics.dueSoon',
+      icon: Clock,
+      value: summary.dueSoon,
+      hint: i18n.t('dashboardPage.canUuTienHoanTat'),
+    },
+    {
+      metric: 'OVERDUE',
+      labelKey: 'dashboard.metrics.overdue',
+      icon: AlertTriangle,
+      value: summary.overdue,
+      hint: i18n.t('dashboardPage.chuaHoanThanhSauDeadline'),
+      alert: summary.overdue > 0,
+    },
+  ]
 }
 
 export function DashboardPage() {
@@ -195,18 +246,13 @@ export function DashboardPage() {
     <section aria-labelledby="page-title" className="mx-auto w-full max-w-6xl space-y-8">
       <PageHeader
         eyebrow={t('dashboard.eyebrow')}
-        title={
-          currentUser.status === 'ready' && currentUser.user.fullName
-            ? t('dashboard.greeting', { name: currentUser.user.fullName })
-            : t('dashboard.title')
-        }
+        title={t('dashboard.title')}
         description={t('dashboard.description')}
         actions={
           <>
             <Button
               type="button"
               variant="outline"
-              className="rounded-full"
               onClick={triggerReload}
               disabled={state.status === 'loading' || listLoading}
             >
@@ -218,7 +264,7 @@ export function DashboardPage() {
               />
               {t('common.reload')}
             </Button>
-            <Button variant="brand" asChild className="rounded-full">
+            <Button variant="brand" asChild>
               <Link to="/tasks">
                 <ListTodo aria-hidden="true" className="size-4" />
                 {t('dashboard.quickActions.tasks')}
@@ -237,10 +283,7 @@ export function DashboardPage() {
           className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5"
         >
           {Array.from({ length: 5 }).map((_, index) => (
-            <div
-              key={index}
-              className="h-32 rounded-2xl border border-border bg-card p-5 shadow-2xs"
-            >
+            <div key={index} className="h-32 rounded-xl border border-border bg-card p-5">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="mt-4 h-8 w-14" />
               <Skeleton className="mt-3 h-3 w-32" />
@@ -272,137 +315,43 @@ export function DashboardPage() {
       {state.status === 'ready' && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            <button
-              type="button"
-              aria-pressed={requestedMetric === 'TOTAL'}
-              onClick={() => handleSelectMetric('TOTAL')}
-              className={cn(
-                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
-                requestedMetric === 'TOTAL'
-                  ? 'border-primary ring-2 ring-primary/20'
-                  : 'border-border',
-              )}
-            >
-              <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>{t('dashboard.metrics.total')}</span>
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <Layers aria-hidden="true" className="size-4" />
-                </span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
-                {state.summary.total}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('dashboardPage.caNhanAmpViecNhom')}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={requestedMetric === 'COMPLETED'}
-              onClick={() => handleSelectMetric('COMPLETED')}
-              className={cn(
-                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-success hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
-                requestedMetric === 'COMPLETED'
-                  ? 'border-success ring-2 ring-success/25'
-                  : 'border-success-border',
-              )}
-            >
-              <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>{t('dashboard.metrics.completed')}</span>
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-success-soft text-success">
-                  <CheckCircle2 aria-hidden="true" className="size-4" />
-                </span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
-                {state.summary.completed}
-              </p>
-              <p className="mt-1 text-xs text-success-soft-foreground">
-                {t('dashboardPage.tyLeHoanThanhCompletionrate', { completionRate })}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={requestedMetric === 'IN_PROGRESS'}
-              onClick={() => handleSelectMetric('IN_PROGRESS')}
-              className={cn(
-                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
-                requestedMetric === 'IN_PROGRESS'
-                  ? 'border-primary ring-2 ring-primary/20'
-                  : 'border-border',
-              )}
-            >
-              <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>{t('dashboard.metrics.inProgress')}</span>
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                  <ListTodo aria-hidden="true" className="size-4" />
-                </span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
-                {state.summary.inProgress}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {t('dashboardPage.trangThaiDangLam')}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={requestedMetric === 'DUE_SOON'}
-              onClick={() => handleSelectMetric('DUE_SOON')}
-              className={cn(
-                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-warning hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
-                requestedMetric === 'DUE_SOON'
-                  ? 'border-warning ring-2 ring-warning/25'
-                  : 'border-warning-border',
-              )}
-            >
-              <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>{t('dashboard.metrics.dueSoon')}</span>
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-warning-soft text-warning">
-                  <Clock aria-hidden="true" className="size-4" />
-                </span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-foreground">
-                {state.summary.dueSoon}
-              </p>
-              <p className="mt-1 text-xs text-warning-soft-foreground">
-                {t('dashboardPage.canUuTienHoanTat')}
-              </p>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={requestedMetric === 'OVERDUE'}
-              onClick={() => handleSelectMetric('OVERDUE')}
-              className={cn(
-                'cursor-pointer rounded-2xl border bg-card p-5 text-left shadow-xs transition-all hover:-translate-y-0.5 hover:border-destructive hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
-                requestedMetric === 'OVERDUE'
-                  ? 'border-destructive ring-2 ring-destructive/25'
-                  : 'border-destructive-border',
-              )}
-            >
-              <div className="flex items-center justify-between text-sm font-medium text-muted-foreground">
-                <span>{t('dashboard.metrics.overdue')}</span>
-                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-destructive-soft text-destructive">
-                  <AlertTriangle aria-hidden="true" className="size-4" />
-                </span>
-              </div>
-              <p className="mt-3 text-3xl font-bold tracking-tight text-destructive">
-                {state.summary.overdue}
-              </p>
-              <p className="mt-1 text-xs text-destructive-soft-foreground">
-                {t('dashboardPage.chuaHoanThanhSauDeadline')}
-              </p>
-            </button>
+            {metricCards(state.summary, completionRate).map((card) => {
+              const Icon = card.icon
+              const active = requestedMetric === card.metric
+              return (
+                <button
+                  key={card.metric}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectMetric(card.metric)}
+                  className={cn(
+                    'cursor-pointer rounded-xl border bg-card p-5 text-left transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none',
+                    active ? 'border-primary bg-primary/5' : 'border-border',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+                    <span>{t(card.labelKey)}</span>
+                    <Icon aria-hidden="true" className="size-4 shrink-0" />
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-3 text-3xl font-semibold tabular-nums',
+                      card.alert ? 'text-destructive' : 'text-foreground',
+                    )}
+                  >
+                    {card.value}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{card.hint}</p>
+                </button>
+              )
+            })}
           </div>
 
           {tasksState.metric !== null && (
             <section
               aria-labelledby="dashboard-metric-panel-title"
               aria-busy={listLoading}
-              className="rounded-2xl border border-border bg-card p-6 shadow-xs"
+              className="rounded-xl border border-border bg-card p-6"
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -425,7 +374,7 @@ export function DashboardPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-11 rounded-full"
+                  className="h-11"
                   onClick={clearMetricParams}
                 >
                   <X aria-hidden="true" className="size-4" />
@@ -548,7 +497,7 @@ export function DashboardPage() {
 
           {state.summary.total === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-              <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 <Layers aria-hidden="true" className="size-6" />
               </div>
               <h2 className="mt-4 text-lg font-semibold text-foreground">
@@ -556,7 +505,6 @@ export function DashboardPage() {
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
                 {t('dashboardPage.batDauBangCachTao')}
-                {t('dashboardPage.hocTapVaLamViec')}
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <Button asChild>
@@ -567,7 +515,7 @@ export function DashboardPage() {
                 </Button>
                 <Button asChild variant="outline">
                   <Link to="/ai">
-                    <Sparkles aria-hidden="true" className="size-4" />
+                    <MessageSquareText aria-hidden="true" className="size-4" />
                     {t('dashboardPage.taoBangTroLyAi')}
                   </Link>
                 </Button>
@@ -582,10 +530,10 @@ export function DashboardPage() {
                       {t('dashboardPage.tienDoHoanThanh')}
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      {t('dashboardPage.tongHopDuaTrenDanh')} (BR-15).
+                      {t('dashboardPage.tongHopDuaTrenDanh')}
                     </p>
                   </div>
-                  <span className="rounded-full bg-success-soft px-3 py-1 text-sm font-semibold text-success-soft-foreground">
+                  <span className="text-2xl font-semibold text-foreground tabular-nums">
                     {completionRate}%
                   </span>
                 </div>
@@ -599,27 +547,35 @@ export function DashboardPage() {
                   className="mt-5 h-3 w-full overflow-hidden rounded-full bg-muted"
                 >
                   <div
-                    className="h-full rounded-full bg-success transition-all duration-300"
-                    style={{ width: `${completionRate}%` }}
+                    className="h-full w-full origin-left rounded-full bg-success transition-transform duration-300 ease-out"
+                    style={{ transform: `scaleX(${completionRate / 100})` }}
                   />
                 </div>
 
                 <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-border pt-4 text-sm sm:grid-cols-4">
                   <div>
                     <dt className="text-muted-foreground">{t('dashboardPage.tongSo')}</dt>
-                    <dd className="mt-1 font-semibold text-foreground">{state.summary.total}</dd>
+                    <dd className="mt-1 tabular-nums font-semibold text-foreground">
+                      {state.summary.total}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{t('dashboardPage.hoanThanh')}</dt>
-                    <dd className="mt-1 font-semibold text-success">{state.summary.completed}</dd>
+                    <dd className="mt-1 tabular-nums font-semibold text-success">
+                      {state.summary.completed}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{t('dashboardPage.sapDenHan')}</dt>
-                    <dd className="mt-1 font-semibold text-warning">{state.summary.dueSoon}</dd>
+                    <dd className="mt-1 tabular-nums font-semibold text-warning">
+                      {state.summary.dueSoon}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-muted-foreground">{t('dashboardPage.quaHan')}</dt>
-                    <dd className="mt-1 font-semibold text-destructive">{state.summary.overdue}</dd>
+                    <dd className="mt-1 tabular-nums font-semibold text-destructive">
+                      {state.summary.overdue}
+                    </dd>
                   </div>
                 </dl>
               </div>
@@ -641,7 +597,10 @@ export function DashboardPage() {
                   >
                     <Link to="/tasks">
                       <span className="flex min-w-0 items-center gap-2">
-                        <ListTodo aria-hidden="true" className="size-4 text-primary" />
+                        <ListTodo
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
                         {t('dashboardPage.xemDanhSachCongViec')}
                       </span>
                       <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
@@ -654,7 +613,10 @@ export function DashboardPage() {
                   >
                     <Link to="/schedule">
                       <span className="flex min-w-0 items-center gap-2">
-                        <CalendarDays aria-hidden="true" className="size-4 text-primary" />
+                        <CalendarDays
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
                         {t('dashboardPage.lapLichThongMinh')}
                       </span>
                       <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
@@ -667,7 +629,10 @@ export function DashboardPage() {
                   >
                     <Link to="/ai">
                       <span className="flex min-w-0 items-center gap-2">
-                        <Sparkles aria-hidden="true" className="size-4 text-primary" />
+                        <MessageSquareText
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
                         {t('dashboardPage.phanTichViecBangAi')}
                       </span>
                       <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
